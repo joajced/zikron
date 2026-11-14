@@ -15,15 +15,15 @@ if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
 endif()
 
 add_library(zikron_core STATIC
-  src/Card.cpp
   src/Deck.cpp
   src/Uuid.cpp
+  src/cards/Card.cpp
   src/scheduling/Scheduler.cpp
   src/scheduling/SchedulingState.cpp
   src/scheduling/IntervalKind.cpp
-  include/zikron/Card.hpp
   include/zikron/Deck.hpp
   include/zikron/Uuid.hpp
+  include/zikron/cards/Card.hpp
   include/zikron/revlog/RevlogReviewKind.hpp
   include/zikron/scheduling/FsrsMemoryState.hpp
   include/zikron/scheduling/IntervalKind.hpp
