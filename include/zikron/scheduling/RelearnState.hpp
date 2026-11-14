@@ -1,5 +1,7 @@
 #pragma once
 
+#include <zikron/revlog/RevlogReviewKind.hpp>
+#include <zikron/scheduling/IntervalKind.hpp>
 #include <zikron/scheduling/LearnState.hpp>
 #include <zikron/scheduling/ReviewState.hpp>
 
@@ -9,16 +11,16 @@ struct RelearnState {
   LearnState learning_;
   ReviewState review_;
 
-  // TODO: Enable when the interval, review-log and scheduling types exist.
-  /*
-  IntervalKind getIntervalKind() const {
+  IntervalKind getIntervalKind() const noexcept {
     return learning_.getIntervalKind();
   }
 
-  RevlogReviewKind getRevlogKind() const {
-    return RevlogReviewKind::RELEARNING;
+  revlog::RevlogReviewKind getRevlogKind() const noexcept {
+    return revlog::RevlogReviewKind::RELEARNING;
   }
 
+  // TODO: Enable when StateContext and SchedulingStates exist.
+  /*
   SchedulingStates nextStates(const StateContext& context) const;
   */
 };

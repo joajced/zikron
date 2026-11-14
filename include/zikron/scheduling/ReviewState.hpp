@@ -1,5 +1,7 @@
 #pragma once
 
+#include <zikron/revlog/RevlogReviewKind.hpp>
+#include <zikron/scheduling/IntervalKind.hpp>
 #include <zikron/scheduling/FsrsMemoryState.hpp>
 
 import std;
@@ -18,19 +20,19 @@ struct ReviewState {
     return static_cast<std::int64_t>(elapsedDays_) - scheduledDays_;
   }
 
-  // TODO: Enable when the interval, review-log and scheduling types exist.
-  /*
-  IntervalKind getIntervalKind() const {
+  IntervalKind getIntervalKind() const noexcept {
     return IntervalKind::inDays(scheduledDays_);
   }
 
-  RevlogReviewKind getRevlogKind() const {
+  revlog::RevlogReviewKind getRevlogKind() const noexcept {
     // Anki also labels early reviews as Filtered in the review log.
     return getDaysLate() < 0
-      ? RevlogReviewKind::FILTERED
-      : RevlogReviewKind::REVIEW;
+      ? revlog::RevlogReviewKind::FILTERED
+      : revlog::RevlogReviewKind::REVIEW;
   }
 
+  // TODO: Enable when StateContext and SchedulingStates exist.
+  /*
   SchedulingStates nextStates(const StateContext& context) const;
   */
 };

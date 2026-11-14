@@ -19,11 +19,14 @@ add_library(zikron_core STATIC
   src/Deck.cpp
   src/Uuid.cpp
   src/scheduling/CardState.cpp
+  src/scheduling/IntervalKind.cpp
   include/zikron/Card.hpp
   include/zikron/Deck.hpp
   include/zikron/Uuid.hpp
+  include/zikron/revlog/RevlogReviewKind.hpp
   include/zikron/scheduling/CardState.hpp
   include/zikron/scheduling/FsrsMemoryState.hpp
+  include/zikron/scheduling/IntervalKind.hpp
   include/zikron/scheduling/LearnState.hpp
   include/zikron/scheduling/NewState.hpp
   include/zikron/scheduling/RelearnState.hpp

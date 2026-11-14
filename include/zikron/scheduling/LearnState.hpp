@@ -1,5 +1,7 @@
 #pragma once
 
+#include <zikron/revlog/RevlogReviewKind.hpp>
+#include <zikron/scheduling/IntervalKind.hpp>
 #include <zikron/scheduling/FsrsMemoryState.hpp>
 
 import std;
@@ -12,16 +14,16 @@ struct LearnState {
   std::uint32_t elapsedSecs_{0};
   std::optional<FsrsMemoryState> memoryState_;
 
-  // TODO: Enable when the interval, review-log and scheduling types exist.
-  /*
-  IntervalKind getIntervalKind() const {
+  IntervalKind getIntervalKind() const noexcept {
     return IntervalKind::inSecs(scheduledSecs_);
   }
 
-  RevlogReviewKind getRevlogKind() const {
-    return RevlogReviewKind::LEARNING;
+  revlog::RevlogReviewKind getRevlogKind() const noexcept {
+    return revlog::RevlogReviewKind::LEARNING;
   }
 
+  // TODO: Enable when StateContext and SchedulingStates exist.
+  /*
   SchedulingStates nextStates(const StateContext& context) const;
   */
 };

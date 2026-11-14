@@ -1,6 +1,8 @@
 #pragma once
 
 #include <zikron/Card.hpp>
+#include <zikron/revlog/RevlogReviewKind.hpp>
+#include <zikron/scheduling/IntervalKind.hpp>
 #include <zikron/scheduling/NewState.hpp>
 #include <zikron/scheduling/LearnState.hpp>
 #include <zikron/scheduling/ReviewState.hpp>
@@ -22,10 +24,11 @@ public:
   std::optional<ReviewState> getReviewState() const;
   bool isLeech() const;
 
-  // TODO: Enable when the interval, review-log and scheduling types exist.
-  /*
   IntervalKind getIntervalKind() const;
-  RevlogReviewKind getRevlogKind() const;
+  revlog::RevlogReviewKind getRevlogKind() const;
+
+  // TODO: Enable when StateContext and SchedulingStates exist.
+  /*
   SchedulingStates nextStates(const StateContext& context) const;
   */
 

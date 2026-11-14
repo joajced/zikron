@@ -24,10 +24,6 @@ zikron::CardType zikron::scheduling::CardState::getCardType() const noexcept {
   return cardType_;
 }
 
-// TODO: Enable the dispatch below as the supporting types are implemented.
-// This follows Anki's scheduler/states/normal.rs. Names of the missing
-// types' members and methods describe their intended API.
-/*
 zikron::scheduling::IntervalKind zikron::scheduling::CardState::getIntervalKind() const {
   switch (cardType_) {
     case CardType::NEW:
@@ -42,7 +38,7 @@ zikron::scheduling::IntervalKind zikron::scheduling::CardState::getIntervalKind(
   throw std::logic_error{"Unknown card type."};
 }
 
-zikron::scheduling::RevlogReviewKind zikron::scheduling::CardState::getRevlogKind() const {
+zikron::revlog::RevlogReviewKind zikron::scheduling::CardState::getRevlogKind() const {
   switch (cardType_) {
     case CardType::NEW:
       return newState_.getRevlogKind();
@@ -56,6 +52,8 @@ zikron::scheduling::RevlogReviewKind zikron::scheduling::CardState::getRevlogKin
   throw std::logic_error{"Unknown card type."};
 }
 
+// TODO: Enable when StateContext and SchedulingStates exist.
+/*
 zikron::scheduling::SchedulingStates zikron::scheduling::CardState::nextStates(
     const StateContext& context) const {
   switch (cardType_) {
