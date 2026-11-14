@@ -14,7 +14,14 @@ if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
   message(FATAL_ERROR "C++23 import std is unavailable. Use the WSL Clang 19/libc++ presets.")
 endif()
 
-add_executable(zikron src/main.cpp)
+add_executable(zikron
+  src/main.cpp
+  src/Card.cpp
+  include/zikron/Card.hpp
+)
+
+target_include_directories(zikron PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
 target_compile_features(zikron PRIVATE cxx_std_23)
 set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
 

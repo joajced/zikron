@@ -1,0 +1,11 @@
+#include <zikron/Card.hpp>
+
+using Clock = std::chrono::system_clock;
+
+zikron::Card::Card()
+  : id_{0} // TODO: Decide logic. Auto-increment?
+  , deckId_{0}
+  , cardType_{0} // TODO: Enum?
+  , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
+  , dateModified_{dateCreated_}
+{}
