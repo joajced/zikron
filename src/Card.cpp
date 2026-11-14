@@ -3,14 +3,14 @@
 using Clock = std::chrono::system_clock;
 
 zikron::Card::Card(int deckId)
-  : id_{0} // TODO: Decide logic. Auto-increment?
+  : id_{Uuid::generateV4()}
   , deckId_{deckId}
   , cardType_{zikron::CardType::NEW}
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
 {}
 
-int zikron::Card::getId() const noexcept {
+zikron::Uuid zikron::Card::getId() const noexcept {
   return id_;
 }
 

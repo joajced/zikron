@@ -14,13 +14,14 @@ if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
   message(FATAL_ERROR "C++23 import std is unavailable. Use the WSL Clang 19/libc++ presets.")
 endif()
 
-add_executable(zikron
+add_library(zikron_core STATIC
   src/Card.cpp
   src/Deck.cpp
-  src/main.cpp
+  src/Uuid.cpp
   src/scheduling/CardState.cpp
   include/zikron/Card.hpp
   include/zikron/Deck.hpp
+  include/zikron/Uuid.hpp
   include/zikron/scheduling/CardState.hpp
   include/zikron/scheduling/FsrsMemoryState.hpp
   include/zikron/scheduling/LearnState.hpp
@@ -29,9 +30,13 @@ add_executable(zikron
   include/zikron/scheduling/ReviewState.hpp
 )
 
-target_include_directories(zikron PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(zikron_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
-target_compile_features(zikron PRIVATE cxx_std_23)
+target_compile_features(zikron_core PUBLIC cxx_std_23)
+set_target_properties(zikron_core PROPERTIES CXX_MODULE_STD ON)
+
+add_executable(zikron src/main.cpp)
+target_link_libraries(zikron PRIVATE zikron_core)
 set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
 
 include(CTest)

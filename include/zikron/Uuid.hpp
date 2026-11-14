@@ -1,0 +1,20 @@
+#pragma once
+
+import std;
+
+namespace zikron {
+
+class Uuid {
+public:
+  static Uuid generateV4();
+
+  std::string toString() const;
+  bool operator==(const Uuid& other) const noexcept = default;
+
+private:
+  explicit Uuid(const std::array<std::uint8_t, 16>& bytes);
+
+  std::array<std::uint8_t, 16> bytes_;
+};
+
+}

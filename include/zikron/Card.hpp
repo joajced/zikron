@@ -1,5 +1,6 @@
 #pragma once
 
+#include <zikron/Uuid.hpp>
 #include <zikron/scheduling/FsrsMemoryState.hpp>
 
 import std;
@@ -19,7 +20,7 @@ class Card {
 public:
   Card(int deckId);
 
-  int getId() const noexcept;
+  Uuid getId() const noexcept;
   int getDeckId() const noexcept;
   CardType getCardType() const noexcept;
   TimestampSecs getDateCreated() const noexcept;
@@ -29,7 +30,7 @@ public:
   void setDateModified(const TimestampSecs timestamp);
 
 private:
-  int id_;
+  Uuid id_;
   int deckId_;
   CardType cardType_;
   TimestampSecs dateCreated_;
