@@ -12,3 +12,9 @@ compile_commands.json
 
 # Local application database
 /data/
+
+# Svelte / Vite
+web/node_modules/
+web/dist/
+web/.vite/
+web/*.tsbuildinfo
