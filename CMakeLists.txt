@@ -40,9 +40,24 @@ target_include_directories(zikron_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inclu
 target_compile_features(zikron_core PUBLIC cxx_std_23)
 set_target_properties(zikron_core PROPERTIES CXX_MODULE_STD ON)
 
+# SQLite integration
+find_package(SQLite3 REQUIRED)
+
+add_library(zikron_storage STATIC
+  src/storage/CardRepository.cpp
+  include/zikron/storage/CardRepository.hpp
+)
+
+target_link_libraries(zikron_storage
+  PUBLIC zikron_core
+  PRIVATE SQLite3::SQLite3
+)
+
 add_executable(zikron src/main.cpp)
 target_link_libraries(zikron PRIVATE zikron_core)
+target_link_libraries(zikron PRIVATE zikron_storage)
 set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
+set_target_properties(zikron_storage PROPERTIES CXX_MODULE_STD ON)
 
 include(CTest)
 if(BUILD_TESTING)
