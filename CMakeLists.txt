@@ -18,19 +18,21 @@ add_library(zikron_core STATIC
   src/Card.cpp
   src/Deck.cpp
   src/Uuid.cpp
+  src/scheduling/Scheduler.cpp
   src/scheduling/SchedulingState.cpp
   src/scheduling/IntervalKind.cpp
   include/zikron/Card.hpp
   include/zikron/Deck.hpp
   include/zikron/Uuid.hpp
   include/zikron/revlog/RevlogReviewKind.hpp
-  include/zikron/scheduling/SchedulingState.hpp
   include/zikron/scheduling/FsrsMemoryState.hpp
   include/zikron/scheduling/IntervalKind.hpp
   include/zikron/scheduling/LearnState.hpp
   include/zikron/scheduling/NewState.hpp
   include/zikron/scheduling/RelearnState.hpp
   include/zikron/scheduling/ReviewState.hpp
+  include/zikron/scheduling/Scheduler.hpp
+  include/zikron/scheduling/SchedulingState.hpp
 )
 
 target_include_directories(zikron_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
