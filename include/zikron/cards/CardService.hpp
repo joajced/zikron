@@ -9,7 +9,7 @@ public:
   /**
    * @brief Create a card in the specified deck.
    */
-  void createCard(int deckId);
+  void createCard(std::int64_t deckId);
 
 private:
   zikron::storage::CardRepository repository_;

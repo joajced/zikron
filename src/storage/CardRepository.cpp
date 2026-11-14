@@ -1,6 +1,8 @@
 #include <zikron/storage/CardRepository.hpp>
 #include <sqlite3.h>
 
+#include "DeckSchema.hpp"
+
 namespace zikron::storage {
 
 CardRepository::CardRepository(const std::filesystem::path& databasePath) {
@@ -48,18 +50,7 @@ void CardRepository::execute(const char* sql) {
 }
 
 void CardRepository::createDecksTable() {
-  execute(R"sql(
-    CREATE TABLE IF NOT EXISTS decks (
-      id INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      date_created INTEGER NOT NULL,
-      date_modified INTEGER NOT NULL
-    );
-    INSERT INTO decks (id, name, date_created, date_modified)
-    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER),
-                         CAST(strftime('%s', 'now') AS INTEGER))
-    ON CONFLICT(id) DO NOTHING;
-  )sql");
+  execute(detail::deckSchema);
 }
 
 void CardRepository::createCardsTable() {
@@ -130,7 +121,7 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
   };
   const auto id = card.getId().toString();
   bind(sqlite3_bind_text(rawStatement, 1, id.c_str(), -1, SQLITE_TRANSIENT));
-  bind(sqlite3_bind_int(rawStatement, 2, card.getDeckId()));
+  bind(sqlite3_bind_int64(rawStatement, 2, card.getDeckId()));
   bind(sqlite3_bind_int64(rawStatement, 3, card.getDateCreated().time_since_epoch().count()));
   bind(sqlite3_bind_int64(rawStatement, 4, card.getDateModified().time_since_epoch().count()));
 
