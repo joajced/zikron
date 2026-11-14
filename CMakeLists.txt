@@ -66,10 +66,6 @@ add_library(zikron_services STATIC
 target_link_libraries(zikron_services PUBLIC zikron_core zikron_storage)
 set_target_properties(zikron_services PROPERTIES CXX_MODULE_STD ON)
 
-add_executable(zikron src/main.cpp)
-target_link_libraries(zikron PRIVATE zikron_services)
-set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
-
 include(cmake/HttpDependencies.cmake)
 add_executable(zikron_server
   src/server/main.cpp
