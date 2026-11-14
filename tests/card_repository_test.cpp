@@ -2,6 +2,7 @@
 #include <sqlite3.h>
 
 #include <zikron/storage/CardRepository.hpp>
+#include <zikron/storage/DeckRepository.hpp>
 
 namespace {
 
@@ -11,6 +12,7 @@ protected:
     directory_ = std::filesystem::temp_directory_path()
       / ("zikron-repository-" + zikron::Uuid::generateV4().toString());
     path_ = directory_ / "cards.sqlite3";
+    zikron::storage::DeckRepository decks{path_};
     repository_ = std::make_unique<zikron::storage::CardRepository>(path_);
     ASSERT_EQ(sqlite3_open(path_.string().c_str(), &inspection_), SQLITE_OK);
   }
@@ -40,7 +42,7 @@ protected:
   sqlite3* inspection_{nullptr};
 };
 
-TEST_F(CardRepositoryTest, CreatesTablesAndReopeningPreservesDefaultDeck) {
+TEST_F(CardRepositoryTest, CreatesCardsTableAndPreservesExistingDeck) {
   EXPECT_TRUE(std::filesystem::exists(path_));
   EXPECT_EQ(query("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('cards','decks')"), "2");
   EXPECT_EQ(query("SELECT name FROM decks WHERE id=1"), "Default");
@@ -50,6 +52,16 @@ TEST_F(CardRepositoryTest, CreatesTablesAndReopeningPreservesDefaultDeck) {
   repository_ = std::make_unique<zikron::storage::CardRepository>(path_);
   EXPECT_EQ(query("SELECT count(*) FROM decks"), "1");
   EXPECT_EQ(query("SELECT name FROM decks WHERE id=1"), "Renamed");
+}
+
+TEST_F(CardRepositoryTest, DoesNotCreateDecksTable) {
+  ASSERT_EQ(sqlite3_exec(inspection_, "DROP TABLE decks", nullptr, nullptr, nullptr), SQLITE_OK);
+  repository_.reset();
+  repository_ = std::make_unique<zikron::storage::CardRepository>(path_);
+  EXPECT_EQ(query("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='decks'"), "0");
+  zikron::cards::Card card{1};
+  EXPECT_FALSE(repository_->saveCard(card));
+  EXPECT_FALSE(repository_->getLastError().empty());
 }
 
 TEST_F(CardRepositoryTest, SavePersistsIdentityAndUpdatesWithoutDuplicates) {

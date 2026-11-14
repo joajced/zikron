@@ -1,8 +1,6 @@
 #include <zikron/storage/DeckRepository.hpp>
 #include <sqlite3.h>
 
-#include "DeckSchema.hpp"
-
 namespace zikron::storage {
 
 DeckRepository::DeckRepository(const std::filesystem::path& databasePath) {
@@ -41,7 +39,19 @@ void DeckRepository::createDatabase(const std::filesystem::path& databasePath) {
 }
 
 void DeckRepository::createDecksTable() {
-  if (sqlite3_exec(database_, detail::deckSchema, nullptr, nullptr, nullptr) != SQLITE_OK) {
+  constexpr auto sql = R"sql(
+    CREATE TABLE IF NOT EXISTS decks (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      date_created INTEGER NOT NULL,
+      date_modified INTEGER NOT NULL
+    );
+    INSERT INTO decks (id, name, date_created, date_modified)
+    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER),
+                         CAST(strftime('%s', 'now') AS INTEGER))
+    ON CONFLICT(id) DO NOTHING;
+  )sql";
+  if (sqlite3_exec(database_, sql, nullptr, nullptr, nullptr) != SQLITE_OK) {
     throw std::runtime_error{sqlite3_errmsg(database_)};
   }
 }
