@@ -70,6 +70,15 @@ add_executable(zikron src/main.cpp)
 target_link_libraries(zikron PRIVATE zikron_services)
 set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
 
+include(cmake/HttpDependencies.cmake)
+add_executable(zikron_server
+  src/server/main.cpp
+  src/http/ApiController.cpp
+  include/zikron/http/ApiController.hpp
+)
+target_link_libraries(zikron_server PRIVATE zikron_services drogon)
+set_target_properties(zikron_server PROPERTIES CXX_MODULE_STD ON)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

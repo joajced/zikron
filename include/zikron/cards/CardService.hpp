@@ -6,10 +6,12 @@ namespace zikron::cards {
 
 class CardService {
 public:
+  explicit CardService(const std::filesystem::path& databasePath = "data/zikron.sqlite3");
+
   /**
    * @brief Create a card in the specified deck.
    */
-  void createCard(std::int64_t deckId);
+  Card createCard(std::int64_t deckId);
 
 private:
   zikron::storage::CardRepository repository_;
