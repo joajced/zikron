@@ -3,6 +3,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/Dependencies.cmake)
 add_executable(zikron_tests
   cli_test.cpp
   card_test.cpp
+  scheduling_state_test.cpp
 )
 target_compile_features(zikron_tests PRIVATE cxx_std_23)
 target_link_libraries(zikron_tests PRIVATE zikron_core GTest::gtest_main)

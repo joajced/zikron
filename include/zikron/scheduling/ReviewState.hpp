@@ -11,9 +11,7 @@ namespace zikron::scheduling {
 struct ReviewState {
   std::uint32_t scheduledDays_{0};
   std::uint32_t elapsedDays_{0};
-  float easeFactor_{2.5f};
   std::uint32_t lapses_{0};
-  bool leeched_{false};
   std::optional<FsrsMemoryState> memoryState_;
 
   std::int64_t getDaysLate() const noexcept {
