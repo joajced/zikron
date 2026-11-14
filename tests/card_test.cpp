@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
-#include <zikron/Card.hpp>
+#include <zikron/cards/Card.hpp>
 
 namespace {
 
 TEST(Card, NewCardHasVersion4Uuid) {
-  const zikron::Card card{1};
+  const zikron::cards::Card card{1};
 
   // The version and variant positions are part of the UUID wire format.
   const std::regex uuidV4{
@@ -15,8 +15,8 @@ TEST(Card, NewCardHasVersion4Uuid) {
 }
 
 TEST(Card, SeparatelyCreatedCardsHaveDifferentIds) {
-  const zikron::Card first{1};
-  const zikron::Card second{1};
+  const zikron::cards::Card first{1};
+  const zikron::cards::Card second{1};
 
   // A regression check for constant IDs or accidentally reused generator state,
   // not a statistical test of randomness.
@@ -24,7 +24,7 @@ TEST(Card, SeparatelyCreatedCardsHaveDifferentIds) {
 }
 
 TEST(Card, IdIsPreservedWhenEditedOrCopied) {
-  zikron::Card card{1};
+  zikron::cards::Card card{1};
   const auto originalId = card.getId();
 
   card.setDeckId(2);

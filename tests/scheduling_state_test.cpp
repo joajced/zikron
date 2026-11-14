@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <zikron/Card.hpp>
+#include <zikron/cards/Card.hpp>
 
 namespace {
 
@@ -8,7 +8,7 @@ using namespace zikron::scheduling;
 using zikron::revlog::RevlogReviewKind;
 
 TEST(SchedulingState, NewCardOwnsNewState) {
-  const zikron::Card card{1};
+  const zikron::cards::Card card{1};
   const auto& state = card.getSchedulingState();
 
   EXPECT_TRUE(std::holds_alternative<NewState>(state.getState()));
@@ -19,7 +19,7 @@ TEST(SchedulingState, NewCardOwnsNewState) {
 }
 
 TEST(SchedulingState, VisitAndQueriesFollowTheActiveAlternative) {
-  zikron::Card card{1};
+  zikron::cards::Card card{1};
   const auto id = card.getId();
   const LearnState learning{
     .remainingSteps_ = 2,
@@ -67,7 +67,7 @@ TEST(SchedulingState, VisitAndQueriesFollowTheActiveAlternative) {
 }
 
 TEST(SchedulingState, CardOwnsItsStateAndCopiesAreIndependent) {
-  zikron::Card card{1};
+  zikron::cards::Card card{1};
   ReviewState review{.scheduledDays_ = 7};
   card.setSchedulingState(review);
   review.scheduledDays_ = 30;

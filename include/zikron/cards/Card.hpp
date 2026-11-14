@@ -7,7 +7,7 @@ import std;
 
 using TimestampSecs = std::chrono::sys_seconds;
 
-namespace zikron {
+namespace zikron::cards {
 
 class Card {
 public:
