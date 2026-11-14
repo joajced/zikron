@@ -1,0 +1,11 @@
+# Visual Studio
+.vs/
+
+# Generated build output
+build/
+out/
+cmake-build-*/
+
+# CMake
+CMakeUserPresets.json
+compile_commands.json

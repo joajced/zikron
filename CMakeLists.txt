@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 4.3)
+
+# Match sentinet's CMake 4.3 import-std gate; recheck it before upgrading CMake.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.4")
+  message(FATAL_ERROR "Use CMake 4.3.x: the experimental import std gate is version-specific.")
+endif()
+set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "451f2fe2-a8a2-47c3-bc32-94786d8fc91b")
+
+project(zikron LANGUAGES CXX)
+
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
+  message(FATAL_ERROR "C++23 import std is unavailable. Use the WSL Clang 19/libc++ presets.")
+endif()
+
+add_executable(zikron src/main.cpp)
+target_compile_features(zikron PRIVATE cxx_std_23)
+set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
