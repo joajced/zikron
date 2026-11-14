@@ -20,6 +20,7 @@ add_executable(zikron
   src/Deck.cpp
   include/zikron/Card.hpp
   include/zikron/Deck.hpp
+  include/zikron/scheduling/FsrsMemoryState.hpp
 )
 
 target_include_directories(zikron PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

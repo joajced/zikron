@@ -10,24 +10,28 @@ zikron::Card::Card(int deckId)
   , dateModified_{dateCreated_}
 {}
 
-int zikron::Card::getId() const {
+int zikron::Card::getId() const noexcept {
   return id_;
 }
 
-int zikron::Card::getDeckId() const {
+int zikron::Card::getDeckId() const noexcept {
   return deckId_;
 }
 
-zikron::CardType zikron::Card::getCardType() const {
+zikron::CardType zikron::Card::getCardType() const noexcept {
   return cardType_;
 }
 
-TimestampSecs zikron::Card::getDateCreated() const {
+TimestampSecs zikron::Card::getDateCreated() const noexcept {
   return dateCreated_;
 }
 
-TimestampSecs zikron::Card::getDateModified() const {
+TimestampSecs zikron::Card::getDateModified() const noexcept {
   return dateModified_;
+}
+
+const std::optional<zikron::scheduling::FsrsMemoryState>& zikron::Card::getMemoryState() const noexcept {
+  return memoryState_;
 }
 
 void zikron::Card::setDeckId(const int deckId) {

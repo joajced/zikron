@@ -1,5 +1,7 @@
 #pragma once
 
+#include <zikron/scheduling/FsrsMemoryState.hpp>
+
 import std;
 
 using TimestampSecs = std::chrono::sys_seconds;
@@ -17,11 +19,12 @@ class Card {
 public:
   Card(int deckId);
 
-  int getId() const;
-  int getDeckId() const;
-  CardType getCardType() const;
-  TimestampSecs getDateCreated() const;
-  TimestampSecs getDateModified() const;
+  int getId() const noexcept;
+  int getDeckId() const noexcept;
+  CardType getCardType() const noexcept;
+  TimestampSecs getDateCreated() const noexcept;
+  TimestampSecs getDateModified() const noexcept;
+  const std::optional<scheduling::FsrsMemoryState>& getMemoryState() const noexcept;
   void setDeckId(const int deckId);
   void setDateModified(const TimestampSecs timestamp);
 
@@ -31,6 +34,7 @@ private:
   CardType cardType_;
   TimestampSecs dateCreated_;
   TimestampSecs dateModified_;
+  std::optional<zikron::scheduling::FsrsMemoryState> memoryState_;
 };
 
 }
