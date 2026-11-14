@@ -18,14 +18,12 @@ add_library(zikron_core STATIC
   src/Deck.cpp
   src/Uuid.cpp
   src/cards/Card.cpp
-  src/cards/CardService.cpp
   src/scheduling/Scheduler.cpp
   src/scheduling/SchedulingState.cpp
   src/scheduling/IntervalKind.cpp
   include/zikron/Deck.hpp
   include/zikron/Uuid.hpp
   include/zikron/cards/Card.hpp
-  include/zikron/cards/CardService.hpp
   include/zikron/revlog/RevlogReviewKind.hpp
   include/zikron/scheduling/FsrsMemoryState.hpp
   include/zikron/scheduling/IntervalKind.hpp
@@ -55,11 +53,18 @@ target_link_libraries(zikron_storage
   PRIVATE SQLite3::SQLite3
 )
 
-add_executable(zikron src/main.cpp)
-target_link_libraries(zikron PRIVATE zikron_core)
-target_link_libraries(zikron PRIVATE zikron_storage)
-set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
 set_target_properties(zikron_storage PROPERTIES CXX_MODULE_STD ON)
+
+add_library(zikron_services STATIC
+  src/cards/CardService.cpp
+  include/zikron/cards/CardService.hpp
+)
+target_link_libraries(zikron_services PUBLIC zikron_core zikron_storage)
+set_target_properties(zikron_services PROPERTIES CXX_MODULE_STD ON)
+
+add_executable(zikron src/main.cpp)
+target_link_libraries(zikron PRIVATE zikron_services)
+set_target_properties(zikron PROPERTIES CXX_MODULE_STD ON)
 
 include(CTest)
 if(BUILD_TESTING)
