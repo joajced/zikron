@@ -17,7 +17,9 @@ endif()
 add_executable(zikron
   src/main.cpp
   src/Card.cpp
+  src/Deck.cpp
   include/zikron/Card.hpp
+  include/zikron/Deck.hpp
 )
 
 target_include_directories(zikron PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
