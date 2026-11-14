@@ -72,6 +72,7 @@ void CardRepository::createCardsTable() {
 
 bool CardRepository::saveCard(const zikron::cards::Card& card) {
   lastError_.clear();
+  lastSaveError_ = SaveError::Database;
   constexpr auto sql = R"sql(
     INSERT INTO cards (
       id, deck_id, date_created, date_modified, state, new_position,
@@ -169,10 +170,18 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
     return false;
   }
   if (sqlite3_step(rawStatement) != SQLITE_DONE) {
+    if (sqlite3_extended_errcode(database_) == SQLITE_CONSTRAINT_FOREIGNKEY) {
+      lastSaveError_ = SaveError::MissingDeck;
+    }
     lastError_ = sqlite3_errmsg(database_);
     return false;
   }
+  lastSaveError_ = SaveError::None;
   return true;
+}
+
+CardRepository::SaveError CardRepository::getLastSaveError() const noexcept {
+  return lastSaveError_;
 }
 
 const std::string& CardRepository::getLastError() const noexcept {
