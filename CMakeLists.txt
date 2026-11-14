@@ -15,12 +15,18 @@ if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
 endif()
 
 add_executable(zikron
-  src/main.cpp
   src/Card.cpp
   src/Deck.cpp
+  src/main.cpp
+  src/scheduling/CardState.cpp
   include/zikron/Card.hpp
   include/zikron/Deck.hpp
+  include/zikron/scheduling/CardState.hpp
   include/zikron/scheduling/FsrsMemoryState.hpp
+  include/zikron/scheduling/LearnState.hpp
+  include/zikron/scheduling/NewState.hpp
+  include/zikron/scheduling/RelearnState.hpp
+  include/zikron/scheduling/ReviewState.hpp
 )
 
 target_include_directories(zikron PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
