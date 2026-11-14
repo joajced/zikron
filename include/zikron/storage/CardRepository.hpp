@@ -21,7 +21,6 @@ public:
 private:
   // Temporary bootstrap responsibilities; move out when storage grows.
   void createDatabase(const std::filesystem::path& databasePath);
-  void createDecksTable();
   void createCardsTable();
   void execute(const char* sql);
 

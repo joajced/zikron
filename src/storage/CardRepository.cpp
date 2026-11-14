@@ -1,8 +1,6 @@
 #include <zikron/storage/CardRepository.hpp>
 #include <sqlite3.h>
 
-#include "DeckSchema.hpp"
-
 namespace zikron::storage {
 
 CardRepository::CardRepository(const std::filesystem::path& databasePath) {
@@ -10,7 +8,6 @@ CardRepository::CardRepository(const std::filesystem::path& databasePath) {
     createDatabase(databasePath);
     execute("PRAGMA foreign_keys = ON");
     execute("BEGIN");
-    createDecksTable();
     createCardsTable();
     execute("COMMIT");
   } catch (...) {
@@ -47,10 +44,6 @@ void CardRepository::execute(const char* sql) {
   if (sqlite3_exec(database_, sql, nullptr, nullptr, nullptr) != SQLITE_OK) {
     throw std::runtime_error{sqlite3_errmsg(database_)};
   }
-}
-
-void CardRepository::createDecksTable() {
-  execute(detail::deckSchema);
 }
 
 void CardRepository::createCardsTable() {

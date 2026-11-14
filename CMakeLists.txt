@@ -46,7 +46,6 @@ find_package(SQLite3 REQUIRED)
 add_library(zikron_storage STATIC
   src/storage/CardRepository.cpp
   src/storage/DeckRepository.cpp
-  src/storage/DeckSchema.hpp
   include/zikron/storage/DeckRepository.hpp
   include/zikron/storage/CardRepository.hpp
 )
