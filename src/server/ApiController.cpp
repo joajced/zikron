@@ -1,7 +1,7 @@
-#include <zikron/http/ApiController.hpp>
+#include <zikron/server/ApiController.hpp>
 #include <trantor/net/EventLoop.h>
 
-namespace zikron::http {
+namespace zikron::server {
 namespace {
 
 void respond(const ApiController::Callback& callback, drogon::HttpStatusCode status,

@@ -78,8 +78,8 @@ find_package(jsoncpp CONFIG REQUIRED)
 
 add_executable(zikron_server
   src/server/main.cpp
-  src/http/ApiController.cpp
-  include/zikron/http/ApiController.hpp
+  src/server/ApiController.cpp
+  include/zikron/server/ApiController.hpp
 )
 target_link_libraries(zikron_server PRIVATE
   zikron_services

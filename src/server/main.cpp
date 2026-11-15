@@ -1,5 +1,5 @@
 #include <drogon/drogon.h>
-#include <zikron/http/ApiController.hpp>
+#include <zikron/server/ApiController.hpp>
 
 int main(int argc, char* argv[]) {
   try {
@@ -16,7 +16,7 @@ int main(int argc, char* argv[]) {
         throw std::invalid_argument{"Port must be between 1 and 65535"};
       }
     }
-    auto controller = std::make_shared<zikron::http::ApiController>(databasePath);
+    auto controller = std::make_shared<zikron::server::ApiController>(databasePath);
     drogon::app().registerController(controller);
     drogon::app().setLogLevel(trantor::Logger::kWarn);
     drogon::app().setClientMaxBodySize(64 * 1024);

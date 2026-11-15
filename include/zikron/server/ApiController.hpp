@@ -5,7 +5,7 @@
 #include <zikron/decks/DeckService.hpp>
 #include <zikron/cards/CardService.hpp>
 
-namespace zikron::http {
+namespace zikron::server {
 
 class ApiController : public drogon::HttpController<ApiController, false> {
 public:
