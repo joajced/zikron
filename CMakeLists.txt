@@ -6,8 +6,14 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.4")
 endif()
 set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "451f2fe2-a8a2-47c3-bc32-94786d8fc91b")
 
+option(BUILD_TESTING "Build Zikron tests" ON)
+if(BUILD_TESTING)
+  list(APPEND VCPKG_MANIFEST_FEATURES tests)
+endif()
+
 project(zikron LANGUAGES CXX)
 
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
@@ -41,7 +47,7 @@ target_compile_features(zikron_core PUBLIC cxx_std_23)
 set_target_properties(zikron_core PROPERTIES CXX_MODULE_STD ON)
 
 # SQLite integration
-find_package(SQLite3 REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 add_library(zikron_storage STATIC
   src/storage/CardRepository.cpp
@@ -52,7 +58,7 @@ add_library(zikron_storage STATIC
 
 target_link_libraries(zikron_storage
   PUBLIC zikron_core
-  PRIVATE SQLite3::SQLite3
+  PRIVATE unofficial::sqlite3::sqlite3
 )
 
 set_target_properties(zikron_storage PROPERTIES CXX_MODULE_STD ON)
@@ -66,13 +72,21 @@ add_library(zikron_services STATIC
 target_link_libraries(zikron_services PUBLIC zikron_core zikron_storage)
 set_target_properties(zikron_services PROPERTIES CXX_MODULE_STD ON)
 
-include(cmake/HttpDependencies.cmake)
+find_package(Drogon CONFIG REQUIRED)
+find_package(Trantor CONFIG REQUIRED)
+find_package(jsoncpp CONFIG REQUIRED)
+
 add_executable(zikron_server
   src/server/main.cpp
   src/http/ApiController.cpp
   include/zikron/http/ApiController.hpp
 )
-target_link_libraries(zikron_server PRIVATE zikron_services drogon)
+target_link_libraries(zikron_server PRIVATE
+  zikron_services
+  Drogon::Drogon
+  Trantor::Trantor
+  JsonCpp::JsonCpp
+)
 set_target_properties(zikron_server PROPERTIES CXX_MODULE_STD ON)
 
 include(CTest)

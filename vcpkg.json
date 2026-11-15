@@ -1,0 +1,26 @@
+{
+  "name": "zikron",
+  "builtin-baseline": "8f363bdc11359ede4bc51e5eb32a2617538049c8",
+  "dependencies": [
+    {
+      "name": "drogon",
+      "default-features": false
+    },
+    "jsoncpp",
+    "sqlite3",
+    "trantor"
+  ],
+  "features": {
+    "tests": {
+      "description": "Libraries used by the Zikron tests",
+      "dependencies": [
+        "gtest"
+      ]
+    }
+  },
+  "vcpkg-configuration": {
+    "overlay-triplets": [
+      "cmake/triplets"
+    ]
+  }
+}
