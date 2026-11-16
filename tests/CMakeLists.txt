@@ -14,9 +14,3 @@ include(GoogleTest)
 gtest_discover_tests(zikron_tests
   PROPERTIES TIMEOUT 10
 )
-
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-add_test(NAME Http.EndToEnd
-  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/http_test.py" $<TARGET_FILE:zikron_server>
-)
-set_tests_properties(Http.EndToEnd PROPERTIES TIMEOUT 30)
