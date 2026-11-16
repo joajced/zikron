@@ -13,8 +13,10 @@ public:
    */
   Deck createDeck(std::string name);
 
+  Deck getDeckById(std::int64_t deckId);
+
 private:
-  zikron::storage::DeckRepository repository_;
+  zikron::storage::DeckRepository deckRepository_;
 };
 
 }

@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="zikron-http-") as directory:
                 if process.poll() is not None:
                     raise RuntimeError("Server exited during startup")
                 try:
-                    assert request("GET", "/api/health") == (200, {"status": "ok"})
+                    assert request("GET", "/api/decks/1") == (200, {"id": 1, "name": "Default"})
                     break
                 except OSError:
                     if time.monotonic() >= deadline:
@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory(prefix="zikron-http-") as directory:
 
             status, deck = request("POST", "/api/decks", {"name": "Japanese"})
             assert status == 201, (status, deck)
+            assert request("GET", f"/api/decks/{deck['id']}") == (200, deck)
+            assert request("GET", "/api/decks/999999")[0] == 404
             status, card = request("POST", "/api/cards", {"deckId": deck["id"]})
             assert status == 201, (status, card)
             assert uuid.UUID(card["id"]).version == 4
