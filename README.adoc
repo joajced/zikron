@@ -2,62 +2,6 @@
 
 Better flashcards.
 
-== HTTP API
+== Documentation
 
-The Drogon server listens on `http://127.0.0.1:8080` by default.
-In Visual Studio, select `zikron_server` as the startup target.
-Alternatively, run these commands from the project directory in WSL:
-
-[source,bash]
-----
-cmake --preset debug
-cmake --build --preset debug --target zikron_server
-./build/debug/zikron_server
-----
-
-Optional arguments: `zikron_server [database-path] [port]`.
-The default database is `data/zikron.sqlite3`, relative to the working directory.
-The server creates the database, tables, and a default deck with ID `1` on first use.
-
-=== Endpoints
-
-Send POST bodies with `Content-Type: application/json`.
-
-[cols="1,2,3,3",options="header"]
-|===
-|Method |Path |Request body |Success response
-|POST |`/api/decks` |`{"name":"Japanese"}` |`201` with `{"id":2,"name":"Japanese"}`
-|GET |`/api/decks/{id}` |None |`200` with `{"id":2,"name":"Japanese"}`
-|POST |`/api/cards` |`{"deckId":2}` |`201` with `{"id":"<UUID>","deckId":2}`
-|===
-
-Deck IDs are database-assigned integers; use the returned ID when creating cards.
-Card IDs are UUID v4 strings. The IDs above are examples.
-Deck names must not be blank, and `deckId` must be a positive integer referencing an existing deck.
-The API supports deck and card creation and looking up a deck by ID.
-
-=== Examples
-
-[source,bash]
-----
-curl -X POST http://127.0.0.1:8080/api/decks \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Japanese"}'
-
-# Replace 2 with the ID returned when creating the deck.
-curl http://127.0.0.1:8080/api/decks/2
-
-curl -X POST http://127.0.0.1:8080/api/cards \
-  -H 'Content-Type: application/json' \
-  -d '{"deckId":2}'
-----
-
-=== Errors
-
-* `400 Bad Request`: malformed JSON, missing or invalid fields, or a blank deck name.
-* `404 Not Found`: the requested deck does not exist, or the route is unknown.
-* `405 Method Not Allowed`: the route does not support the HTTP method.
-* `500 Internal Server Error`: an unexpected failure while processing the request.
-
-Controller errors return a JSON object such as `{"error":"Deck does not exist"}`.
-Framework-generated errors may use a different response format.
+link:docs/http-api.adoc[HTTP API reference]
