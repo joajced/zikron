@@ -6,7 +6,7 @@ namespace zikron::decks {
 
 class DeckService {
 public:
-  explicit DeckService(const std::filesystem::path& databasePath = "data/zikron.sqlite3");
+  explicit DeckService(storage::DeckRepository& repository) noexcept;
 
   /**
    * @brief Create a named deck and return it with its database-assigned ID.
@@ -16,7 +16,7 @@ public:
   Deck getDeckById(std::int64_t deckId);
 
 private:
-  zikron::storage::DeckRepository deckRepository_;
+  zikron::storage::DeckRepository& deckRepository_;
 };
 
 }

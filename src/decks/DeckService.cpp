@@ -2,8 +2,8 @@
 
 namespace zikron::decks {
 
-DeckService::DeckService(const std::filesystem::path& databasePath)
-  : deckRepository_{databasePath}
+DeckService::DeckService(storage::DeckRepository& repository) noexcept
+  : deckRepository_{repository}
 {}
 
 Deck DeckService::createDeck(std::string name) {

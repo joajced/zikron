@@ -20,11 +20,12 @@ void error(const ApiController::Callback& callback, drogon::HttpStatusCode statu
 
 }
 
-ApiController::ApiController(const std::filesystem::path& databasePath)
-  : cardService_{databasePath}
-  , deckService_{databasePath} {
-  worker_.run();
-}
+ApiController::ApiController(cards::CardService& cardService, decks::DeckService& deckService,
+                             trantor::EventLoop& worker) noexcept
+  : cardService_{cardService}
+  , deckService_{deckService}
+  , worker_{worker}
+{}
 
 void ApiController::createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) {
   const auto json{request->getJsonObject()};
@@ -35,7 +36,7 @@ void ApiController::createDeck(const drogon::HttpRequestPtr& request, Callback&&
   }
 
   auto name{(*json)["name"].asString()};
-  worker_.getLoop()->queueInLoop([this, name = std::move(name), callback = std::move(callback)] {
+  worker_.queueInLoop([this, name = std::move(name), callback = std::move(callback)] {
     try {
       const auto deck = deckService_.createDeck(name);
       Json::Value body;
@@ -52,7 +53,7 @@ void ApiController::createDeck(const drogon::HttpRequestPtr& request, Callback&&
 }
 
 void ApiController::getDeckById(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t deckId) {
-  worker_.getLoop()->queueInLoop([this, deckId, callback = std::move(callback)] {
+  worker_.queueInLoop([this, deckId, callback = std::move(callback)] {
     try {
       // 1. Fetch deck
       const auto foundDeck = deckService_.getDeckById(deckId);
@@ -80,7 +81,7 @@ void ApiController::createCard(const drogon::HttpRequestPtr& request, Callback&&
   }
 
   const auto deckId = (*json)["deckId"].asInt64();
-  worker_.getLoop()->queueInLoop([this, deckId, callback = std::move(callback)] {
+  worker_.queueInLoop([this, deckId, callback = std::move(callback)] {
     try {
       const auto card = cardService_.createCard(deckId);
       Json::Value body;

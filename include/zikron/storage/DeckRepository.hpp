@@ -4,14 +4,14 @@
 
 import std;
 
-struct sqlite3;
-
 namespace zikron::storage {
+
+class SqliteDatabase;
 
 class DeckRepository {
 public:
-  explicit DeckRepository(const std::filesystem::path& databasePath = "data/zikron.sqlite3"); // TODO: Evaluate hard-coded path
-  ~DeckRepository();
+  // The database must outlive this repository.
+  explicit DeckRepository(SqliteDatabase& database) noexcept;
 
   DeckRepository(const DeckRepository&) = delete;
   DeckRepository& operator=(const DeckRepository&) = delete;
@@ -32,11 +32,7 @@ public:
   const std::string& getLastError() const noexcept;
 
 private:
-  // Temporary bootstrap responsibilities; move out when storage grows.
-  void createDatabase(const std::filesystem::path& databasePath);
-  void createDecksTable();
-
-  sqlite3* database_{nullptr};
+  SqliteDatabase& database_;
   std::string lastError_;
 };
 

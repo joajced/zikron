@@ -2,8 +2,8 @@
 
 namespace zikron::cards {
 
-CardService::CardService(const std::filesystem::path& databasePath)
-  : repository_{databasePath}
+CardService::CardService(storage::CardRepository& repository) noexcept
+  : repository_{repository}
 {}
 
 Card CardService::createCard(std::int64_t deckId) {

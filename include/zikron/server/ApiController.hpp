@@ -1,15 +1,18 @@
 #pragma once
 
 #include <drogon/HttpController.h>
-#include <trantor/net/EventLoopThread.h>
 #include <zikron/cards/CardService.hpp>
 #include <zikron/decks/DeckService.hpp>
+namespace trantor {
+class EventLoop;
+}
 
 namespace zikron::server {
 
 class ApiController : public drogon::HttpController<ApiController, false> {
 public:
-  explicit ApiController(const std::filesystem::path& databasePath);
+  ApiController(cards::CardService& cardService, decks::DeckService& deckService,
+                trantor::EventLoop& worker) noexcept;
 
   METHOD_LIST_BEGIN
   ADD_METHOD_TO(ApiController::createDeck, "/api/decks", drogon::Post);
@@ -23,9 +26,9 @@ public:
   void createCard(const drogon::HttpRequestPtr& request, Callback&& callback);
 
 private:
-  cards::CardService cardService_;
-  decks::DeckService deckService_;
-  trantor::EventLoopThread worker_; // Destroy the worker before its services so pending work cannot outlive them.
+  cards::CardService& cardService_;
+  decks::DeckService& deckService_;
+  trantor::EventLoop& worker_;
 };
 
 }

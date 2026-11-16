@@ -13,8 +13,9 @@ cmake --build --preset debug --target zikron_server
 ./build/debug/zikron_server
 ----
 
-Optional arguments: `zikron_server [database-path] [port]`.
-The default database is `data/zikron.sqlite3`, relative to the working directory.
+Optional port argument: `zikron_server [port]`.
+The server resolves `databasePath` from link:../include/zikron/server/ServerConfig.hpp[ServerConfig.hpp]
+relative to the working directory.
 The server creates the database, tables, and a default deck with ID `1` on first use.
 
 == Endpoints

@@ -52,8 +52,10 @@ find_package(unofficial-sqlite3 CONFIG REQUIRED)
 add_library(zikron_storage STATIC
   src/storage/CardRepository.cpp
   src/storage/DeckRepository.cpp
+  src/storage/SqliteDatabase.cpp
   include/zikron/storage/DeckRepository.hpp
   include/zikron/storage/CardRepository.hpp
+  include/zikron/storage/SqliteDatabase.hpp
 )
 
 target_link_libraries(zikron_storage
@@ -80,6 +82,7 @@ add_executable(zikron_server
   src/server/main.cpp
   src/server/ApiController.cpp
   include/zikron/server/ApiController.hpp
+  include/zikron/server/ServerConfig.hpp
 )
 target_link_libraries(zikron_server PRIVATE
   zikron_services
