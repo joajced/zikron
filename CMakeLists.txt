@@ -92,6 +92,9 @@ target_link_libraries(zikron_server PRIVATE
 )
 set_target_properties(zikron_server PROPERTIES CXX_MODULE_STD ON)
 
+add_subdirectory(web)
+add_dependencies(zikron_server zikron_web)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

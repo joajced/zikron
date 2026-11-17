@@ -18,6 +18,12 @@ int main(int argc, char* argv[]) {
         throw std::invalid_argument{"Port must be between 1 and 65535"};
       }
     }
+    const auto webRoot = std::filesystem::read_symlink("/proc/self/exe").parent_path()
+      / zikron::server::config::webDirectory;
+    if (!std::filesystem::is_regular_file(webRoot / "index.html")) {
+      throw std::runtime_error{"Frontend assets are missing. Build zikron_server and keep web-dist beside it."};
+    }
+
     zikron::storage::SqliteDatabase database{zikron::server::config::databasePath};
     zikron::storage::CardRepository cardRepository{database};
     zikron::storage::DeckRepository deckRepository{database};
@@ -32,10 +38,11 @@ int main(int argc, char* argv[]) {
     drogon::app().registerController(controller);
     drogon::app().setLogLevel(trantor::Logger::kWarn);
     drogon::app().setClientMaxBodySize(64 * 1024);
-    drogon::app().setUploadPath(zikron::server::config::uploadPath);
+    drogon::app().setDocumentRoot(webRoot.string());
+    drogon::app().setUploadPath(std::filesystem::absolute(zikron::server::config::uploadPath).string());
     drogon::app().addListener("127.0.0.1", static_cast<std::uint16_t>(port));
     drogon::app().setThreadNum(1);
-    drogon::app().setFileTypes({});
+    drogon::app().setFileTypes({"html", "js", "css"});
     drogon::app().setImplicitPageEnable(false);
     std::println("Zikron HTTP server: http://127.0.0.1:{}", port);
     drogon::app().run();
