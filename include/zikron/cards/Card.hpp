@@ -17,17 +17,32 @@ public:
   std::int64_t getDeckId() const noexcept;
   TimestampSecs getDateCreated() const noexcept;
   TimestampSecs getDateModified() const noexcept;
+  const std::map<std::int64_t, std::string>& getFields() const noexcept;
+  const std::set<std::string>& getTags() const noexcept;
   const scheduling::SchedulingState& getSchedulingState() const noexcept;
-  std::optional<scheduling::FsrsMemoryState> getMemoryState() const;
+
+  // TODO: The Card class just gets and sets the fields and tags, no questions asked.
+  // The business logic is in the service layer; that's where the CardService verifies
+  // what field has to be inserted, modified, deleted, etc.
+
   void setDeckId(const std::int64_t deckId);
   void setDateModified(const TimestampSecs timestamp);
-  void setSchedulingState(const scheduling::SchedulingState& state);
+  void setFields(std::map<std::int64_t, std::string> fields);
+  void setTags(std::set<std::string> tags);
+  void setSchedulingState(const scheduling::SchedulingState& schedulingState);
 
 private:
+  /* Metadata */
   Uuid id_;
   std::int64_t deckId_;
   TimestampSecs dateCreated_;
   TimestampSecs dateModified_;
+
+  /* Content */
+  std::map<std::int64_t, std::string> fields_; // field ID (definition) -> field content (HTML)
+  std::set<std::string> tags_;
+
+  /* Scheduling information */
   scheduling::SchedulingState schedulingState_;
 };
 

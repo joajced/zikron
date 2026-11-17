@@ -13,7 +13,7 @@ TEST(SchedulingState, NewCardOwnsNewState) {
 
   EXPECT_TRUE(std::holds_alternative<NewState>(state.getState()));
   EXPECT_FALSE(state.getReviewState().has_value());
-  EXPECT_FALSE(card.getMemoryState().has_value());
+  EXPECT_FALSE(card.getSchedulingState().getMemoryState().has_value());
   EXPECT_EQ(state.getIntervalKind().asRevlogInterval(), 0);
   EXPECT_EQ(state.getRevlogKind(), RevlogReviewKind::LEARNING);
 }
@@ -34,8 +34,8 @@ TEST(SchedulingState, VisitAndQueriesFollowTheActiveAlternative) {
   EXPECT_EQ(visitedInterval, -600);
   EXPECT_FALSE(card.getSchedulingState().getReviewState().has_value());
   EXPECT_EQ(card.getSchedulingState().getRevlogKind(), RevlogReviewKind::LEARNING);
-  ASSERT_TRUE(card.getMemoryState().has_value());
-  EXPECT_FLOAT_EQ(card.getMemoryState()->stability_, 1.0f);
+  ASSERT_TRUE(card.getSchedulingState().getMemoryState().has_value());
+  EXPECT_FLOAT_EQ(card.getSchedulingState().getMemoryState()->stability_, 1.0f);
 
   const ReviewState review{
     .scheduledDays_ = 7,
@@ -48,20 +48,20 @@ TEST(SchedulingState, VisitAndQueriesFollowTheActiveAlternative) {
   EXPECT_EQ(card.getSchedulingState().getRevlogKind(), RevlogReviewKind::FILTERED);
   ASSERT_TRUE(card.getSchedulingState().getReviewState().has_value());
   EXPECT_EQ(card.getSchedulingState().getReviewState()->scheduledDays_, 7u);
-  ASSERT_TRUE(card.getMemoryState().has_value());
-  EXPECT_FLOAT_EQ(card.getMemoryState()->stability_, 7.0f);
+  ASSERT_TRUE(card.getSchedulingState().getMemoryState().has_value());
+  EXPECT_FLOAT_EQ(card.getSchedulingState().getMemoryState()->stability_, 7.0f);
 
   card.setSchedulingState(RelearnState{.learning_ = learning, .review_ = review});
   EXPECT_EQ(card.getSchedulingState().getIntervalKind().asRevlogInterval(), -600);
   EXPECT_EQ(card.getSchedulingState().getRevlogKind(), RevlogReviewKind::RELEARNING);
   ASSERT_TRUE(card.getSchedulingState().getReviewState().has_value());
   EXPECT_EQ(card.getSchedulingState().getReviewState()->scheduledDays_, 7u);
-  ASSERT_TRUE(card.getMemoryState().has_value());
-  EXPECT_FLOAT_EQ(card.getMemoryState()->stability_, 1.0f);
+  ASSERT_TRUE(card.getSchedulingState().getMemoryState().has_value());
+  EXPECT_FLOAT_EQ(card.getSchedulingState().getMemoryState()->stability_, 1.0f);
 
   card.setSchedulingState(NewState{.position_ = 42});
   EXPECT_EQ(std::get<NewState>(card.getSchedulingState().getState()).position_, 42u);
-  EXPECT_FALSE(card.getMemoryState().has_value());
+  EXPECT_FALSE(card.getSchedulingState().getMemoryState().has_value());
   EXPECT_FALSE(card.getSchedulingState().getReviewState().has_value());
   EXPECT_EQ(card.getId(), id);
 }

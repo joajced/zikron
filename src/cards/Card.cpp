@@ -28,12 +28,16 @@ TimestampSecs Card::getDateModified() const noexcept {
   return dateModified_;
 }
 
-const zikron::scheduling::SchedulingState& Card::getSchedulingState() const noexcept {
-  return schedulingState_;
+const std::map<std::int64_t, std::string>& Card::getFields() const noexcept {
+  return fields_;
 }
 
-std::optional<zikron::scheduling::FsrsMemoryState> Card::getMemoryState() const {
-  return schedulingState_.getMemoryState();
+const std::set<std::string>& Card::getTags() const noexcept {
+  return tags_;
+}
+
+const zikron::scheduling::SchedulingState& Card::getSchedulingState() const noexcept {
+  return schedulingState_;
 }
 
 void Card::setDeckId(const std::int64_t deckId) {
@@ -44,8 +48,16 @@ void Card::setDateModified(const TimestampSecs timestamp) {
   dateModified_ = timestamp;
 }
 
-void Card::setSchedulingState(const scheduling::SchedulingState& state) {
-  schedulingState_ = state;
+void Card::setFields(std::map<std::int64_t, std::string> fields) {
+  fields_ = std::move(fields);
+}
+
+void Card::setTags(std::set<std::string> tags) {
+  tags_ = std::move(tags);
+}
+
+void Card::setSchedulingState(const scheduling::SchedulingState& schedulingState) {
+  schedulingState_ = schedulingState;
 }
 
 }
