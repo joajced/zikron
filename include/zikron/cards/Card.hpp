@@ -17,7 +17,8 @@ public:
   std::int64_t getDeckId() const noexcept;
   TimestampSecs getDateCreated() const noexcept;
   TimestampSecs getDateModified() const noexcept;
-  const std::map<std::int64_t, std::string>& getFields() const noexcept;
+  std::int64_t getCardTypeId() const noexcept;
+  const std::map<Uuid, std::string>& getFields() const noexcept;
   const std::set<std::string>& getTags() const noexcept;
   const scheduling::SchedulingState& getSchedulingState() const noexcept;
 
@@ -27,7 +28,8 @@ public:
 
   void setDeckId(const std::int64_t deckId);
   void setDateModified(const TimestampSecs timestamp);
-  void setFields(std::map<std::int64_t, std::string> fields);
+  void setCardTypeId(const std::int64_t cardTypeId);
+  void setFields(std::map<Uuid, std::string> fields);
   void setTags(std::set<std::string> tags);
   void setSchedulingState(const scheduling::SchedulingState& schedulingState);
 
@@ -37,9 +39,10 @@ private:
   std::int64_t deckId_;
   TimestampSecs dateCreated_;
   TimestampSecs dateModified_;
+  std::int64_t cardTypeId_;
 
   /* Content */
-  std::map<std::int64_t, std::string> fields_; // field ID (definition) -> field content (HTML)
+  std::map<Uuid, std::string> fields_; // global field UUID -> field content (HTML)
   std::set<std::string> tags_;
 
   /* Scheduling information */

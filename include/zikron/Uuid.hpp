@@ -10,6 +10,7 @@ public:
 
   std::string toString() const;
   bool operator==(const Uuid& other) const noexcept = default;
+  std::strong_ordering operator<=>(const Uuid& other) const noexcept = default;
 
 private:
   explicit Uuid(const std::array<std::uint8_t, 16>& bytes);

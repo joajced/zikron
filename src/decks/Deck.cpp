@@ -5,7 +5,8 @@ using Clock = std::chrono::system_clock;
 namespace zikron::decks {
 
 Deck::Deck(std::string name)
-  : name_{std::move(name)}
+  : id_{0}
+  , name_{std::move(name)}
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
 {}

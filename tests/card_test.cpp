@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <zikron/cards/Card.hpp>
+#include <zikron/cards/CardType.hpp>
+#include <zikron/cards/CardTypeService.hpp>
 
 namespace {
 
@@ -33,6 +35,49 @@ TEST(Card, IdIsPreservedWhenEditedOrCopied) {
 
   const auto copy = card;
   EXPECT_EQ(copy.getId(), originalId);
+}
+
+TEST(CardTypeService, RenamingFieldPreservesItsUuidAndCardValues) {
+  zikron::cards::CardType type{"Basic"};
+  zikron::cards::CardTypeService service;
+  const auto frontId = zikron::Uuid::generateV4();
+  const auto backId = zikron::Uuid::generateV4();
+  type.setFieldDefinitions({{frontId, "Front"}, {backId, "Back"}});
+  zikron::cards::Card card{1};
+  card.setFields({{frontId, "<b>Bonjour</b>"}, {backId, "Hello"}});
+
+  service.renameField(type, frontId, "Question");
+
+  EXPECT_EQ(type.getFieldDefinitions().at(frontId), "Question");
+  EXPECT_EQ(type.getFieldDefinitions().at(backId), "Back");
+  EXPECT_EQ(card.getFields().at(frontId), "<b>Bonjour</b>");
+  EXPECT_EQ(card.getFields().at(backId), "Hello");
+
+  zikron::cards::CardType otherType{"Vocabulary"};
+  const auto wordId = zikron::Uuid::generateV4();
+  otherType.setFieldDefinitions({{wordId, "Word"}});
+  EXPECT_NE(wordId, frontId);
+  EXPECT_NE(wordId, backId);
+  EXPECT_EQ(otherType.getFieldDefinitions().at(wordId), "Word");
+  EXPECT_EQ(type.getFieldDefinitions().at(frontId), "Question");
+}
+
+TEST(CardTypeService, DuplicateNamesAndUnknownUuidsLeaveDefinitionsUnchanged) {
+  zikron::cards::CardType type{"Basic"};
+  zikron::cards::CardTypeService service;
+  const auto frontId = zikron::Uuid::generateV4();
+  const auto backId = zikron::Uuid::generateV4();
+  const auto missingId = zikron::Uuid::generateV4();
+  type.setFieldDefinitions({{frontId, "Front"}, {backId, "Back"}});
+  const auto original = type.getFieldDefinitions();
+
+  EXPECT_THROW(service.renameField(type, frontId, "Back"), std::invalid_argument);
+  EXPECT_EQ(type.getFieldDefinitions(), original);
+  EXPECT_THROW(service.renameField(type, missingId, "Question"), std::out_of_range);
+  EXPECT_EQ(type.getFieldDefinitions(), original);
+
+  EXPECT_NO_THROW(service.renameField(type, frontId, "Front"));
+  EXPECT_EQ(type.getFieldDefinitions(), original);
 }
 
 }

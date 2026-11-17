@@ -9,6 +9,7 @@ Card::Card(std::int64_t deckId)
   , deckId_{deckId}
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
+  , cardTypeId_{0}
   , schedulingState_{scheduling::NewState{}}
 {}
 
@@ -28,7 +29,11 @@ TimestampSecs Card::getDateModified() const noexcept {
   return dateModified_;
 }
 
-const std::map<std::int64_t, std::string>& Card::getFields() const noexcept {
+std::int64_t Card::getCardTypeId() const noexcept {
+  return cardTypeId_;
+}
+
+const std::map<Uuid, std::string>& Card::getFields() const noexcept {
   return fields_;
 }
 
@@ -48,7 +53,11 @@ void Card::setDateModified(const TimestampSecs timestamp) {
   dateModified_ = timestamp;
 }
 
-void Card::setFields(std::map<std::int64_t, std::string> fields) {
+void Card::setCardTypeId(const std::int64_t cardTypeId) {
+  cardTypeId_ = cardTypeId;
+}
+
+void Card::setFields(std::map<Uuid, std::string> fields) {
   fields_ = std::move(fields);
 }
 

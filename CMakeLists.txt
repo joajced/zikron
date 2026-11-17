@@ -23,12 +23,14 @@ endif()
 add_library(zikron_core STATIC
   src/Uuid.cpp
   src/cards/Card.cpp
+  src/cards/CardType.cpp
   src/decks/Deck.cpp
   src/scheduling/Scheduler.cpp
   src/scheduling/SchedulingState.cpp
   src/scheduling/IntervalKind.cpp
   include/zikron/Uuid.hpp
   include/zikron/cards/Card.hpp
+  include/zikron/cards/CardType.hpp
   include/zikron/decks/Deck.hpp
   include/zikron/revlog/RevlogReviewKind.hpp
   include/zikron/scheduling/FsrsMemoryState.hpp
@@ -67,8 +69,10 @@ set_target_properties(zikron_storage PROPERTIES CXX_MODULE_STD ON)
 
 add_library(zikron_services STATIC
   src/cards/CardService.cpp
+  src/cards/CardTypeService.cpp
   src/decks/DeckService.cpp
   include/zikron/cards/CardService.hpp
+  include/zikron/cards/CardTypeService.hpp
   include/zikron/decks/DeckService.hpp
 )
 target_link_libraries(zikron_services PUBLIC zikron_core zikron_storage)

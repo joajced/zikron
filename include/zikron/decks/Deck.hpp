@@ -24,7 +24,7 @@ public:
 private:
   friend class zikron::storage::DeckRepository;
 
-  std::int64_t id_{0}; // Assigned by the database on first save.
+  std::int64_t id_; // Assigned by the database on first save.
   std::string name_;
   TimestampSecs dateCreated_;
   TimestampSecs dateModified_;
