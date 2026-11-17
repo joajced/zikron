@@ -3,6 +3,7 @@
 
 #include <zikron/decks/DeckService.hpp>
 #include <zikron/storage/CardRepository.hpp>
+#include <zikron/storage/SqliteDatabase.hpp>
 
 namespace {
 
@@ -12,16 +13,24 @@ protected:
     directory_ = std::filesystem::temp_directory_path()
       / ("zikron-decks-" + zikron::Uuid::generateV4().toString());
     path_ = directory_ / "zikron.sqlite3";
-    repository_ = std::make_unique<zikron::storage::DeckRepository>(path_);
+    reopenDatabase();
     ASSERT_EQ(sqlite3_open(path_.string().c_str(), &inspection_), SQLITE_OK);
   }
 
   void TearDown() override {
     if (inspection_) sqlite3_close(inspection_);
     repository_.reset();
+    database_.reset();
     std::error_code error;
     std::filesystem::remove(path_, error);
     std::filesystem::remove(directory_, error);
+  }
+
+  void reopenDatabase() {
+    repository_.reset();
+    database_.reset();
+    database_ = std::make_unique<zikron::storage::SqliteDatabase>(path_);
+    repository_ = std::make_unique<zikron::storage::DeckRepository>(*database_);
   }
 
   std::string query(const char* sql) {
@@ -37,6 +46,7 @@ protected:
 
   std::filesystem::path directory_;
   std::filesystem::path path_;
+  std::unique_ptr<zikron::storage::SqliteDatabase> database_;
   std::unique_ptr<zikron::storage::DeckRepository> repository_;
   sqlite3* inspection_{nullptr};
 };
@@ -55,23 +65,30 @@ TEST_F(DeckRepositoryTest, AssignsIdsAndUpdatesWithoutDuplicates) {
   first.setDateModified(zikron::decks::TimestampSecs{std::chrono::seconds{123}});
   ASSERT_TRUE(repository_->saveDeck(first));
   EXPECT_EQ(first.getId(), id);
-  repository_.reset();
-  repository_ = std::make_unique<zikron::storage::DeckRepository>(path_);
+  reopenDatabase();
   EXPECT_EQ(query("SELECT count(*) FROM decks"), "3");
   EXPECT_EQ(query("SELECT name FROM decks WHERE id=2"), "French's vocabulary");
   EXPECT_EQ(query("SELECT date_modified FROM decks WHERE id=2"), "123");
   EXPECT_EQ(query("SELECT date_created FROM decks WHERE id=2"),
             std::to_string(created.time_since_epoch().count()));
+
+  const auto loaded = repository_->findDeckById(id);
+  ASSERT_TRUE(loaded.has_value());
+  EXPECT_EQ(loaded->getId(), id);
+  EXPECT_EQ(loaded->getName(), "French's vocabulary");
+  EXPECT_EQ(loaded->getDateCreated(), created);
+  EXPECT_EQ(loaded->getDateModified(), first.getDateModified());
+  EXPECT_FALSE(repository_->findDeckById(-1).has_value());
 }
 
 TEST_F(DeckRepositoryTest, ServiceCreatesDecksThatCardsCanReferenceWith64BitIds) {
   ASSERT_EQ(sqlite3_exec(inspection_,
     "INSERT INTO decks VALUES (2147483648, 'Large ID', 0, 0)",
     nullptr, nullptr, nullptr), SQLITE_OK);
-  zikron::decks::DeckService service{path_};
+  zikron::decks::DeckService service{*repository_};
   const auto deck = service.createDeck("Vocabulary");
   EXPECT_GT(deck.getId(), std::numeric_limits<int>::max());
-  zikron::storage::CardRepository cards{path_};
+  zikron::storage::CardRepository cards{*database_};
   zikron::cards::Card card{deck.getId()};
   ASSERT_TRUE(cards.saveCard(card)) << cards.getLastError();
   EXPECT_EQ(query("SELECT deck_id FROM cards"), std::to_string(deck.getId()));

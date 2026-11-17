@@ -1,0 +1,133 @@
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  font-family: "DM Sans", system-ui, sans-serif;
+  color: #182726;
+  background: #f1f5f3;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 5vw, 4rem);
+}
+
+h1 {
+  margin: 0 0 1.5rem;
+  font-size: 2rem;
+  letter-spacing: -0.04em;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+}
+
+section {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid #d3dfdb;
+  border-radius: 0.875rem;
+  background: #fff;
+}
+
+.current-deck {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 1.5rem;
+  background: #dcece5;
+}
+
+.current-deck h2 {
+  margin-bottom: 0.375rem;
+  color: #35584f;
+  font-size: 0.9375rem;
+}
+
+.deck-details {
+  min-width: 0;
+}
+
+.deck-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.5rem, 5vw, 2.125rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.deck-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+
+label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+input,
+button {
+  min-height: 2.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: 0.5rem 0.625rem;
+  border-color: #8da69c;
+  color: inherit;
+}
+
+button {
+  padding: 0.5rem 0.875rem;
+  background: #175846;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #104233;
+}
+
+button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid #166b54;
+  outline-offset: 3px;
+}
+
+.feedback {
+  margin: 0.625rem 0 0;
+  font-size: 0.875rem;
+}
+
+.feedback.error {
+  color: #a22b21;
+}

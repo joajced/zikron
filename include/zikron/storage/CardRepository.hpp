@@ -2,16 +2,16 @@
 
 #include <zikron/cards/Card.hpp>
 
-struct sqlite3;
-
 namespace zikron::storage {
+
+class SqliteDatabase;
 
 class CardRepository {
 public:
   enum class SaveError { None, MissingDeck, Database };
 
-  explicit CardRepository(const std::filesystem::path& databasePath = "data/zikron.sqlite3");
-  ~CardRepository();
+  // The database must outlive this repository.
+  explicit CardRepository(SqliteDatabase& database) noexcept;
 
   CardRepository(const CardRepository&) = delete;
   CardRepository& operator=(const CardRepository&) = delete;
@@ -22,12 +22,7 @@ public:
   SaveError getLastSaveError() const noexcept;
 
 private:
-  // Temporary bootstrap responsibilities; move out when storage grows.
-  void createDatabase(const std::filesystem::path& databasePath);
-  void createCardsTable();
-  void execute(const char* sql);
-
-  sqlite3* database_{nullptr};
+  SqliteDatabase& database_;
   std::string lastError_;
   SaveError lastSaveError_{SaveError::None};
 };
