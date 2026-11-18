@@ -64,7 +64,7 @@ private:
   friend class SqliteDatabase;
   explicit SqliteTransaction(SqliteDatabase& database);
   SqliteDatabase& database_;
-  bool active_{true};
+  bool active_;
 };
 
 class SqliteDatabase {

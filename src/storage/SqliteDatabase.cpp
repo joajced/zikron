@@ -141,6 +141,7 @@ std::int64_t SqliteDatabase::changedRows() const noexcept {
 
 SqliteTransaction::SqliteTransaction(SqliteDatabase& database)
   : database_{database}
+  , active_{true}
 {
   database_.execute("BEGIN IMMEDIATE");
 }

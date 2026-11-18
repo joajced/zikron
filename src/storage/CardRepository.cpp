@@ -40,6 +40,7 @@ std::optional<scheduling::FsrsMemoryState> readMemory(SqliteStatement& statement
 
 CardRepository::CardRepository(SqliteDatabase& database) noexcept
   : database_{database}
+  , lastSaveError_{SaveError::None}
 {}
 
 bool CardRepository::saveCard(const zikron::cards::Card& card) {

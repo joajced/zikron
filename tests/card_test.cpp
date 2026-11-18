@@ -39,14 +39,13 @@ TEST(Card, IdIsPreservedWhenEditedOrCopied) {
 
 TEST(CardTypeService, RenamingFieldPreservesItsUuidAndCardValues) {
   zikron::cards::CardType type{"Basic"};
-  zikron::cards::CardTypeService service;
   const auto frontId = zikron::Uuid::generateV4();
   const auto backId = zikron::Uuid::generateV4();
   type.setFieldDefinitions({{frontId, "Front"}, {backId, "Back"}});
   zikron::cards::Card card{1, 1};
   card.setFields({{frontId, "<b>Bonjour</b>"}, {backId, "Hello"}});
 
-  service.renameField(type, frontId, "Question");
+  zikron::cards::CardTypeService::renameField(type, frontId, "Question");
 
   EXPECT_EQ(type.getFieldDefinitions().at(frontId), "Question");
   EXPECT_EQ(type.getFieldDefinitions().at(backId), "Back");
@@ -64,19 +63,18 @@ TEST(CardTypeService, RenamingFieldPreservesItsUuidAndCardValues) {
 
 TEST(CardTypeService, DuplicateNamesAndUnknownUuidsLeaveDefinitionsUnchanged) {
   zikron::cards::CardType type{"Basic"};
-  zikron::cards::CardTypeService service;
   const auto frontId = zikron::Uuid::generateV4();
   const auto backId = zikron::Uuid::generateV4();
   const auto missingId = zikron::Uuid::generateV4();
   type.setFieldDefinitions({{frontId, "Front"}, {backId, "Back"}});
   const auto original = type.getFieldDefinitions();
 
-  EXPECT_THROW(service.renameField(type, frontId, "Back"), std::invalid_argument);
+  EXPECT_THROW(zikron::cards::CardTypeService::renameField(type, frontId, "Back"), std::invalid_argument);
   EXPECT_EQ(type.getFieldDefinitions(), original);
-  EXPECT_THROW(service.renameField(type, missingId, "Question"), std::out_of_range);
+  EXPECT_THROW(zikron::cards::CardTypeService::renameField(type, missingId, "Question"), std::out_of_range);
   EXPECT_EQ(type.getFieldDefinitions(), original);
 
-  EXPECT_NO_THROW(service.renameField(type, frontId, "Front"));
+  EXPECT_NO_THROW(zikron::cards::CardTypeService::renameField(type, frontId, "Front"));
   EXPECT_EQ(type.getFieldDefinitions(), original);
 }
 

@@ -33,7 +33,7 @@ private:
 
   SqliteDatabase& database_;
   std::string lastError_;
-  SaveError lastSaveError_{SaveError::None};
+  SaveError lastSaveError_;
 };
 
 }

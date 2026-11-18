@@ -2,6 +2,7 @@
 #include <sqlite3.h>
 
 #include <zikron/cards/CardService.hpp>
+#include <zikron/cards/CardTypeService.hpp>
 #include <zikron/storage/CardRepository.hpp>
 #include <zikron/storage/CardTypeRepository.hpp>
 #include <zikron/storage/SqliteDatabase.hpp>
@@ -463,13 +464,72 @@ TEST_F(CardRepositoryTest, TransactionsRollbackUncommittedChangesAndRecoverAfter
 TEST_F(CardRepositoryTest, ServiceRequiresAnExistingTypeAndValidDeck) {
   zikron::storage::CardTypeRepository types{*database_};
   zikron::cards::CardService service{*repository_, types};
-  EXPECT_THROW(service.createCard(1, 0), std::invalid_argument);
-  EXPECT_THROW(service.createCard(1, 999), std::out_of_range);
-  EXPECT_THROW(service.createCard(999, 1), std::out_of_range);
+  EXPECT_THROW(service.createCard(1, 0, {}, {}), std::invalid_argument);
+  EXPECT_THROW(service.createCard(1, 999, {}, {}), std::out_of_range);
+  EXPECT_THROW(service.createCard(999, 1, {}, {}), std::out_of_range);
   EXPECT_EQ(query("SELECT count(*) FROM cards"), "0");
-  const auto card = service.createCard(1, 1);
+  const auto card = service.createCard(1, 1, {}, {});
   EXPECT_EQ(card.getCardTypeId(), 1);
   EXPECT_TRUE(repository_->findCardById(card.getId()));
+}
+
+TEST_F(CardRepositoryTest, TypeServiceCreatesValidTypesAndPersistsRenames) {
+  zikron::storage::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  EXPECT_THROW(service.createCardType(" ", {"Front"}), std::invalid_argument);
+  EXPECT_THROW(service.createCardType("Invalid", {"Front", "Front"}), std::invalid_argument);
+  EXPECT_THROW(service.createCardType("Invalid", {" "}), std::invalid_argument);
+  EXPECT_EQ(query("SELECT count(*) FROM card_types"), "1");
+  const auto type = service.createCardType("Vocabulary", {"Word", "Translation"});
+  ASSERT_EQ(type.getFieldDefinitions().size(), 2);
+  const auto first = type.getFieldDefinitions().begin()->first;
+  const auto second = std::next(type.getFieldDefinitions().begin())->first;
+  zikron::cards::CardService cards{*repository_, types};
+  const auto card = cards.createCard(1, type.getId(), {{first, "<b>Bonjour</b>"}}, {"French"});
+  const auto renamed = service.renameField(type.getId(), first, "Question");
+  EXPECT_EQ(renamed.getFieldDefinitions().at(first), "Question");
+  EXPECT_EQ(service.getCardTypeById(type.getId()).getFieldDefinitions(), renamed.getFieldDefinitions());
+  EXPECT_EQ(cards.getCardById(card.getId()).getFields().at(first), "<b>Bonjour</b>");
+  EXPECT_THROW(service.renameField(type.getId(), first, renamed.getFieldDefinitions().at(second)),
+               std::invalid_argument);
+  EXPECT_THROW(service.renameField(type.getId(), first, " "), std::invalid_argument);
+  EXPECT_THROW(service.renameField(type.getId(), zikron::Uuid::generateV4(), "Missing"),
+               std::out_of_range);
+  EXPECT_EQ(service.getCardTypeById(type.getId()).getFieldDefinitions(), renamed.getFieldDefinitions());
+  EXPECT_THROW(service.getCardTypeById(0), std::invalid_argument);
+  EXPECT_THROW(service.getCardTypeById(999), std::out_of_range);
+}
+
+TEST_F(CardRepositoryTest, CardServiceValidatesContentAndExposesCompleteCollections) {
+  zikron::storage::CardTypeRepository types{*database_};
+  zikron::cards::CardService service{*repository_, types};
+  const auto fieldId = types.findCardTypeById(1)->getFieldDefinitions().begin()->first;
+  auto card = service.createCard(1, 1, {{fieldId, "Original"}}, {"initial"});
+  card.setDateModified(TimestampSecs{std::chrono::seconds{123}});
+  ASSERT_TRUE(repository_->saveCard(card));
+  const auto invalidField = zikron::Uuid::generateV4();
+  EXPECT_THROW(service.createCard(1, 1, {{invalidField, "Invalid"}}, {}), std::invalid_argument);
+  EXPECT_THROW(service.updateCardContent(card.getId(), {{invalidField, "Invalid"}}, {}),
+               std::invalid_argument);
+  EXPECT_EQ(service.getCardById(card.getId()).getFields(), card.getFields());
+  const auto updated = service.updateCardContent(card.getId(), {{fieldId, "<p>Updated</p>"}}, {"new"});
+  EXPECT_EQ(updated.getId(), card.getId());
+  EXPECT_EQ(updated.getDateCreated(), card.getDateCreated());
+  EXPECT_GT(updated.getDateModified(), card.getDateModified());
+  EXPECT_EQ(updated.getFields().at(fieldId), "<p>Updated</p>");
+  ASSERT_EQ(service.getCardsByDeckId(1).size(), 1);
+  ASSERT_EQ(service.getCardsByCardTypeId(1).size(), 1);
+  EXPECT_EQ(service.getCardsByDeckId(1)[0].getTags(), updated.getTags());
+  EXPECT_EQ(service.getCardsByCardTypeId(1)[0].getFields(), updated.getFields());
+  EXPECT_TRUE(service.getCardsByDeckId(999).empty());
+  EXPECT_TRUE(service.getCardsByCardTypeId(999).empty());
+  EXPECT_THROW(service.getCardsByDeckId(0), std::invalid_argument);
+  EXPECT_THROW(service.getCardsByCardTypeId(-1), std::invalid_argument);
+  EXPECT_THROW(service.getCardById(zikron::Uuid::generateV4()), std::out_of_range);
+  EXPECT_THROW(service.updateCardContent(zikron::Uuid::generateV4(), {}, {}), std::out_of_range);
+  const auto cleared = service.updateCardContent(card.getId(), {}, {});
+  EXPECT_TRUE(cleared.getFields().empty());
+  EXPECT_TRUE(cleared.getTags().empty());
 }
 
 }

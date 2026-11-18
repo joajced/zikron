@@ -7,24 +7,70 @@ CardService::CardService(storage::CardRepository& repository, storage::CardTypeR
   , cardTypes_{cardTypes}
 {}
 
-Card CardService::createCard(std::int64_t deckId, std::int64_t cardTypeId) {
+void CardService::validateFields(std::int64_t cardTypeId,
+                                 const std::map<Uuid, std::string>& fields) {
+  const auto type = cardTypes_.findCardTypeById(cardTypeId);
+  if (!type) throw std::out_of_range{"Card type does not exist"};
+  for (const auto& [fieldId, value] : fields) {
+    if (!type->getFieldDefinitions().contains(fieldId)) {
+      throw std::invalid_argument{"Field does not belong to the card type"};
+    }
+  }
+}
+
+void CardService::saveCard(const Card& card) {
+  if (!repository_.saveCard(card)) {
+    switch (repository_.getLastSaveError()) {
+      case storage::CardRepository::SaveError::MissingDeck:
+        throw std::out_of_range{"Deck does not exist"};
+      case storage::CardRepository::SaveError::MissingCardType:
+        throw std::out_of_range{"Card type does not exist"};
+      case storage::CardRepository::SaveError::InvalidField:
+        throw std::invalid_argument{"Field does not belong to the card type"};
+      default:
+        throw std::runtime_error{repository_.getLastError()};
+    }
+  }
+}
+
+Card CardService::createCard(std::int64_t deckId, std::int64_t cardTypeId,
+                             std::map<Uuid, std::string> fields, std::set<std::string> tags) {
   if (deckId <= 0 || cardTypeId <= 0) {
     throw std::invalid_argument{"Deck ID and card type ID must be positive"};
   }
-  if (!cardTypes_.findCardTypeById(cardTypeId)) {
-    throw std::out_of_range{"Card type does not exist"};
-  }
+  validateFields(cardTypeId, fields);
   Card card{deckId, cardTypeId};
-  if (!repository_.saveCard(card)) {
-    if (repository_.getLastSaveError() == storage::CardRepository::SaveError::MissingDeck) {
-      throw std::out_of_range{"Deck does not exist"};
-    }
-    if (repository_.getLastSaveError() == storage::CardRepository::SaveError::MissingCardType) {
-      throw std::out_of_range{"Card type does not exist"};
-    }
-    throw std::runtime_error{repository_.getLastError()};
-  }
+  card.setFields(std::move(fields));
+  card.setTags(std::move(tags));
+  saveCard(card);
   return card;
-};
+}
+
+Card CardService::getCardById(const Uuid& cardId) {
+  auto card = repository_.findCardById(cardId);
+  if (!card) throw std::out_of_range{"Card does not exist"};
+  return std::move(*card);
+}
+
+std::vector<Card> CardService::getCardsByDeckId(std::int64_t deckId) {
+  if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+  return repository_.findCardsByDeckId(deckId);
+}
+
+std::vector<Card> CardService::getCardsByCardTypeId(std::int64_t cardTypeId) {
+  if (cardTypeId <= 0) throw std::invalid_argument{"Card type ID must be positive"};
+  return repository_.findCardsByCardTypeId(cardTypeId);
+}
+
+Card CardService::updateCardContent(const Uuid& cardId, std::map<Uuid, std::string> fields,
+                                    std::set<std::string> tags) {
+  auto card = getCardById(cardId);
+  validateFields(card.getCardTypeId(), fields);
+  card.setFields(std::move(fields));
+  card.setTags(std::move(tags));
+  card.setDateModified(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+  saveCard(card);
+  return card;
+}
 
 }
