@@ -30,6 +30,9 @@ public:
   // True means a row is available. False means the query is complete.
   bool step();
 
+  bool isNull(int column) const noexcept;
+  double columnDouble(int column) const noexcept;
+
   // Read the current row after a successful step. Column positions start at 0.
   std::int64_t columnInt64(int column) const noexcept;
   std::string columnText(int column) const;
@@ -45,6 +48,25 @@ private:
   std::unique_ptr<sqlite3_stmt, StatementDeleter> statement_;
 };
 
+class SqliteDatabase;
+
+class SqliteTransaction {
+public:
+  ~SqliteTransaction();
+  SqliteTransaction(const SqliteTransaction&) = delete;
+  SqliteTransaction& operator=(const SqliteTransaction&) = delete;
+  SqliteTransaction(SqliteTransaction&&) = delete;
+  SqliteTransaction& operator=(SqliteTransaction&&) = delete;
+
+  void commit();
+
+private:
+  friend class SqliteDatabase;
+  explicit SqliteTransaction(SqliteDatabase& database);
+  SqliteDatabase& database_;
+  bool active_;
+};
+
 class SqliteDatabase {
 public:
   explicit SqliteDatabase(const std::filesystem::path& databasePath);
@@ -55,10 +77,14 @@ public:
 
   // The database must outlive statements prepared on its connection.
   SqliteStatement prepare(const char* sql);
+  // Transactions cannot be nested. The database must outlive the transaction.
+  SqliteTransaction beginTransaction();
   std::int64_t lastInsertId() const noexcept;
   std::int64_t changedRows() const noexcept;
 
 private:
+  friend class SqliteTransaction;
+
   struct ConnectionDeleter {
     void operator()(sqlite3* connection) const noexcept;
   };

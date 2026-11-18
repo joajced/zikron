@@ -89,7 +89,7 @@ TEST_F(DeckRepositoryTest, ServiceCreatesDecksThatCardsCanReferenceWith64BitIds)
   const auto deck = service.createDeck("Vocabulary");
   EXPECT_GT(deck.getId(), std::numeric_limits<int>::max());
   zikron::storage::CardRepository cards{*database_};
-  zikron::cards::Card card{deck.getId()};
+  zikron::cards::Card card{deck.getId(), 1};
   ASSERT_TRUE(cards.saveCard(card)) << cards.getLastError();
   EXPECT_EQ(query("SELECT deck_id FROM cards"), std::to_string(deck.getId()));
   EXPECT_THROW(service.createDeck(" \t\n"), std::invalid_argument);

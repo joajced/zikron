@@ -1,0 +1,26 @@
+#pragma once
+
+#include <zikron/cards/CardType.hpp>
+#include <zikron/storage/CardTypeRepository.hpp>
+
+namespace zikron::cards {
+
+class CardTypeService {
+public:
+  explicit CardTypeService(storage::CardTypeRepository& repository) noexcept;
+  CardType createCardType(std::string name, std::vector<std::string> fieldNames);
+  CardType getCardTypeById(std::int64_t cardTypeId);
+  CardType renameField(std::int64_t cardTypeId, const Uuid& fieldId, std::string name);
+
+  /**
+   * @brief Rename a field while preserving its UUID and existing card values.
+   * @throws std::out_of_range if the field is not part of this type.
+   * @throws std::invalid_argument if field names would not be unique.
+   */
+  static void renameField(CardType& cardType, const Uuid& fieldId, std::string name);
+
+private:
+  storage::CardTypeRepository& repository_;
+};
+
+}

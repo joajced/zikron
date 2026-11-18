@@ -14,6 +14,7 @@ bool DeckRepository::saveDeck(zikron::decks::Deck& deck) {
     ? "INSERT INTO decks (name, date_created, date_modified) VALUES (?1, ?2, ?3)"
     : "UPDATE decks SET name=?1, date_modified=?3 WHERE id=?4";
   try {
+    auto transaction = database_.beginTransaction();
     auto statement = database_.prepare(sql);
     statement.bindText(1, deck.getName());
     if (inserting) {
@@ -24,12 +25,14 @@ bool DeckRepository::saveDeck(zikron::decks::Deck& deck) {
     statement.bindInt64(3, deck.getDateModified().time_since_epoch().count());
     statement.execute();
 
-    if (inserting) {
-      deck.id_ = database_.lastInsertId();
-    } else if (database_.changedRows() == 0) {
+    if (!inserting && database_.changedRows() == 0) {
       lastError_ = "Deck does not exist in this database";
       return false;
     }
+    decks::Deck saved{inserting ? database_.lastInsertId() : deck.getId(),
+                      deck.getName(), deck.getDateCreated(), deck.getDateModified()};
+    transaction.commit();
+    deck = std::move(saved);
   } catch (const SqliteError& error) {
     lastError_ = error.what();
     return false;
@@ -47,11 +50,10 @@ std::optional<zikron::decks::Deck> DeckRepository::findDeckById(std::int64_t id)
     return std::nullopt;
   }
 
-  decks::Deck deck{statement.columnText(1)};
-  deck.id_ = statement.columnInt64(0);
-  deck.dateCreated_ = decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}};
-  deck.dateModified_ = decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}};
-  return deck;
+  return decks::Deck{
+    statement.columnInt64(0), statement.columnText(1),
+    decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}},
+    decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}};
 }
 
 const std::string& DeckRepository::getLastError() const noexcept {

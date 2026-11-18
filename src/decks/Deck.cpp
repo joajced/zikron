@@ -5,9 +5,17 @@ using Clock = std::chrono::system_clock;
 namespace zikron::decks {
 
 Deck::Deck(std::string name)
-  : name_{std::move(name)}
+  : id_{0}
+  , name_{std::move(name)}
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
+{}
+
+Deck::Deck(std::int64_t id, std::string name, TimestampSecs dateCreated, TimestampSecs dateModified)
+  : id_{id}
+  , name_{std::move(name)}
+  , dateCreated_{dateCreated}
+  , dateModified_{dateModified}
 {}
 
 std::int64_t Deck::getId() const noexcept {
