@@ -23,6 +23,8 @@ public:
   const std::map<Uuid, std::string>& getFields() const noexcept;
   const std::set<std::string>& getTags() const noexcept;
   const scheduling::SchedulingState& getSchedulingState() const noexcept;
+  std::optional<TimestampSecs> getDueDate() const noexcept;
+  std::optional<TimestampSecs> getLastReviewDate() const noexcept;
 
   // TODO: The Card class just gets and sets the fields and tags, no questions asked.
   // The business logic is in the service layer; that's where the CardService verifies
@@ -34,6 +36,8 @@ public:
   void setFields(std::map<Uuid, std::string> fields);
   void setTags(std::set<std::string> tags);
   void setSchedulingState(const scheduling::SchedulingState& schedulingState);
+  void setDueDate(const TimestampSecs dueDate);
+  void setLastReviewDate(const TimestampSecs lastReviewDate);
 
 private:
   /* Metadata */
@@ -49,6 +53,8 @@ private:
 
   /* Scheduling information */
   scheduling::SchedulingState schedulingState_;
+  std::optional<TimestampSecs> dueDate_;
+  std::optional<TimestampSecs> lastReviewDate_;
 };
 
 }

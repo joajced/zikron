@@ -51,8 +51,16 @@ const std::set<std::string>& Card::getTags() const noexcept {
   return tags_;
 }
 
-const zikron::scheduling::SchedulingState& Card::getSchedulingState() const noexcept {
+const scheduling::SchedulingState& Card::getSchedulingState() const noexcept {
   return schedulingState_;
+}
+
+std::optional<TimestampSecs> Card::getDueDate() const noexcept {
+  return dueDate_;
+}
+
+std::optional<TimestampSecs> Card::getLastReviewDate() const noexcept {
+  return lastReviewDate_;
 }
 
 void Card::setDeckId(const std::int64_t deckId) {
@@ -77,6 +85,14 @@ void Card::setTags(std::set<std::string> tags) {
 
 void Card::setSchedulingState(const scheduling::SchedulingState& schedulingState) {
   schedulingState_ = schedulingState;
+}
+
+void Card::setDueDate(const TimestampSecs dueDate) {
+  dueDate_ = dueDate;
+}
+
+void Card::setLastReviewDate(const TimestampSecs lastReviewDate) {
+  lastReviewDate_ = lastReviewDate;
 }
 
 }
