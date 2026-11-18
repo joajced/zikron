@@ -47,3 +47,28 @@ std::string zikron::Uuid::toString() const {
   }
   return text;
 }
+
+zikron::Uuid zikron::Uuid::fromString(std::string_view text) {
+  if (text.size() != 36) {
+    throw std::invalid_argument{"Expected a UUID in xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx format"};
+  }
+  const auto hex = [](char digit) -> std::uint8_t {
+    if (digit >= '0' && digit <= '9') return digit - '0';
+    if (digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
+    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
+    throw std::invalid_argument{"Invalid UUID hexadecimal digit"};
+  };
+  std::array<std::uint8_t, 16> bytes{};
+  std::size_t offset{0};
+  for (std::size_t index{0}; index < bytes.size(); ++index) {
+    if (index == 4 || index == 6 || index == 8 || index == 10) {
+      if (text[offset++] != '-') {
+        throw std::invalid_argument{"Invalid UUID separator"};
+      }
+    }
+    const auto high = hex(text[offset++]);
+    const auto low = hex(text[offset++]);
+    bytes[index] = static_cast<std::uint8_t>((high << 4) | low);
+  }
+  return Uuid{bytes};
+}

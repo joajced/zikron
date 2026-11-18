@@ -2,6 +2,41 @@
 #include <zikron/storage/SqliteDatabase.hpp>
 
 namespace zikron::storage {
+namespace {
+
+constexpr auto selectCard = R"sql(
+  SELECT id, deck_id, date_created, date_modified, state, new_position,
+         remaining_steps, scheduled_secs, elapsed_secs,
+         scheduled_days, elapsed_days, lapses,
+         learning_stability, learning_difficulty, review_stability, review_difficulty,
+         card_type_id
+  FROM cards
+)sql";
+
+std::uint32_t readUnsigned(SqliteStatement& statement, int column) {
+  const auto value = statement.columnInt64(column);
+  if (statement.isNull(column) || value < 0
+      || value > std::numeric_limits<std::uint32_t>::max()) {
+    throw std::runtime_error{"Invalid stored scheduling integer"};
+  }
+  return static_cast<std::uint32_t>(value);
+}
+
+std::optional<scheduling::FsrsMemoryState> readMemory(SqliteStatement& statement, int column) {
+  if (statement.isNull(column) && statement.isNull(column + 1)) return std::nullopt;
+  const auto stability = statement.columnDouble(column);
+  const auto difficulty = statement.columnDouble(column + 1);
+  if (statement.isNull(column) || statement.isNull(column + 1)
+      || !std::isfinite(stability) || !std::isfinite(difficulty)
+      || std::abs(stability) > std::numeric_limits<float>::max()
+      || std::abs(difficulty) > std::numeric_limits<float>::max()) {
+    throw std::runtime_error{"Invalid stored memory state"};
+  }
+  return scheduling::FsrsMemoryState{
+    static_cast<float>(stability), static_cast<float>(difficulty)};
+}
+
+}
 
 CardRepository::CardRepository(SqliteDatabase& database) noexcept
   : database_{database}
@@ -15,10 +50,11 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
       id, deck_id, date_created, date_modified, state, new_position,
       remaining_steps, scheduled_secs, elapsed_secs,
       scheduled_days, elapsed_days, lapses,
-      learning_stability, learning_difficulty, review_stability, review_difficulty
-    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+      learning_stability, learning_difficulty, review_stability, review_difficulty, card_type_id
+    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
     ON CONFLICT(id) DO UPDATE SET
       deck_id = excluded.deck_id,
+      card_type_id = excluded.card_type_id,
       date_modified = excluded.date_modified,
       state = excluded.state,
       new_position = excluded.new_position,
@@ -35,7 +71,43 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
   )sql";
 
   try {
+    auto transaction = database_.beginTransaction();
+    auto deck = database_.prepare("SELECT 1 FROM decks WHERE id=?1");
+    deck.bindInt64(1, card.getDeckId());
+    if (!deck.step()) {
+      lastSaveError_ = SaveError::MissingDeck;
+      lastError_ = "Deck does not exist";
+      return false;
+    }
+    auto type = database_.prepare("SELECT 1 FROM card_types WHERE id=?1");
+    type.bindInt64(1, card.getCardTypeId());
+    if (!type.step()) {
+      lastSaveError_ = SaveError::MissingCardType;
+      lastError_ = "Card type does not exist";
+      return false;
+    }
+    for (const auto& [id, value] : card.getFields()) {
+      auto definition = database_.prepare(
+        "SELECT 1 FROM card_type_fields WHERE card_type_id=?1 AND id=?2");
+      definition.bindInt64(1, card.getCardTypeId());
+      definition.bindText(2, id.toString());
+      if (!definition.step()) {
+        lastSaveError_ = SaveError::InvalidField;
+        lastError_ = "Field does not belong to the card type";
+        return false;
+      }
+    }
+
+    // Remove old content before updating the type reference. Rollback restores it on failure.
+    auto removeFields = database_.prepare("DELETE FROM card_field_values WHERE card_id=?1");
+    removeFields.bindText(1, card.getId().toString());
+    removeFields.execute();
+    auto removeTags = database_.prepare("DELETE FROM card_tags WHERE card_id=?1");
+    removeTags.bindText(1, card.getId().toString());
+    removeTags.execute();
+
     auto statement = database_.prepare(sql);
+    statement.bindInt64(17, card.getCardTypeId());
     statement.bindText(1, card.getId().toString());
     statement.bindInt64(2, card.getDeckId());
     statement.bindInt64(3, card.getDateCreated().time_since_epoch().count());
@@ -88,15 +160,103 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
       return false;
     }
     statement.execute();
-  } catch (const SqliteError& error) {
-    if (error.isForeignKeyViolation()) {
-      lastSaveError_ = SaveError::MissingDeck;
+    for (const auto& [id, value] : card.getFields()) {
+      auto field = database_.prepare(
+        "INSERT INTO card_field_values (card_id, card_type_id, field_id, value)"
+        " VALUES (?1, ?2, ?3, ?4)");
+      field.bindText(1, card.getId().toString());
+      field.bindInt64(2, card.getCardTypeId());
+      field.bindText(3, id.toString());
+      field.bindText(4, value);
+      field.execute();
     }
+    for (const auto& tag : card.getTags()) {
+      auto statement = database_.prepare("INSERT INTO card_tags (card_id, tag) VALUES (?1, ?2)");
+      statement.bindText(1, card.getId().toString());
+      statement.bindText(2, tag);
+      statement.execute();
+    }
+    transaction.commit();
+  } catch (const SqliteError& error) {
     lastError_ = error.what();
     return false;
   }
   lastSaveError_ = SaveError::None;
   return true;
+}
+
+cards::Card CardRepository::readCard(SqliteStatement& statement) {
+  cards::Card result{
+    Uuid::fromString(statement.columnText(0)),
+    statement.columnInt64(1), statement.columnInt64(16),
+    TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}},
+    TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}};
+  const auto learning = [&] {
+    return scheduling::LearnState{
+      .remainingSteps_=readUnsigned(statement, 6),
+      .scheduledSecs_=readUnsigned(statement, 7),
+      .elapsedSecs_=readUnsigned(statement, 8),
+      .memoryState_=readMemory(statement, 12)};
+  };
+  const auto review = [&] {
+    return scheduling::ReviewState{
+      .scheduledDays_=readUnsigned(statement, 9),
+      .elapsedDays_=readUnsigned(statement, 10),
+      .lapses_=readUnsigned(statement, 11),
+      .memoryState_=readMemory(statement, 14)};
+  };
+  if (statement.isNull(4)) throw std::runtime_error{"Missing stored card state"};
+  switch (statement.columnInt64(4)) {
+    case 0: result.setSchedulingState(scheduling::NewState{.position_=readUnsigned(statement, 5)}); break;
+    case 1: result.setSchedulingState(learning()); break;
+    case 2: result.setSchedulingState(review()); break;
+    case 3: result.setSchedulingState(scheduling::RelearnState{.learning_=learning(), .review_=review()}); break;
+    default: throw std::runtime_error{"Unknown stored card state"};
+  }
+  auto fields = database_.prepare(
+    "SELECT field_id, value FROM card_field_values WHERE card_id=?1");
+  fields.bindText(1, result.getId().toString());
+  while (fields.step()) {
+    result.fields_.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
+  }
+  auto tags = database_.prepare("SELECT tag FROM card_tags WHERE card_id=?1");
+  tags.bindText(1, result.getId().toString());
+  while (tags.step()) result.tags_.insert(tags.columnText(0));
+  return result;
+}
+
+std::optional<cards::Card> CardRepository::findCardById(const Uuid& id) {
+  auto transaction = database_.beginTransaction();
+  const auto sql = std::string{selectCard} + " WHERE id=?1";
+  auto statement = database_.prepare(sql.c_str());
+  statement.bindText(1, id.toString());
+  if (!statement.step()) {
+    transaction.commit();
+    return std::nullopt;
+  }
+  auto result = readCard(statement);
+  transaction.commit();
+  return result;
+}
+
+std::vector<cards::Card> CardRepository::findCards(const char* sql, std::int64_t id) {
+  auto transaction = database_.beginTransaction();
+  auto statement = database_.prepare(sql);
+  statement.bindInt64(1, id);
+  std::vector<cards::Card> result;
+  while (statement.step()) result.push_back(readCard(statement));
+  transaction.commit();
+  return result;
+}
+
+std::vector<cards::Card> CardRepository::findCardsByDeckId(std::int64_t deckId) {
+  const auto sql = std::string{selectCard} + " WHERE deck_id=?1 ORDER BY date_created, id";
+  return findCards(sql.c_str(), deckId);
+}
+
+std::vector<cards::Card> CardRepository::findCardsByCardTypeId(std::int64_t cardTypeId) {
+  const auto sql = std::string{selectCard} + " WHERE card_type_id=?1 ORDER BY date_created, id";
+  return findCards(sql.c_str(), cardTypeId);
 }
 
 CardRepository::SaveError CardRepository::getLastSaveError() const noexcept {

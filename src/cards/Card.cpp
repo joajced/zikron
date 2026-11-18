@@ -4,12 +4,22 @@ using Clock = std::chrono::system_clock;
 
 namespace zikron::cards {
 
-Card::Card(std::int64_t deckId)
+Card::Card(std::int64_t deckId, std::int64_t cardTypeId)
   : id_{Uuid::generateV4()}
   , deckId_{deckId}
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
-  , cardTypeId_{0}
+  , cardTypeId_{cardTypeId}
+  , schedulingState_{scheduling::NewState{}}
+{}
+
+Card::Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
+           TimestampSecs dateCreated, TimestampSecs dateModified)
+  : id_{id}
+  , deckId_{deckId}
+  , dateCreated_{dateCreated}
+  , dateModified_{dateModified}
+  , cardTypeId_{cardTypeId}
   , schedulingState_{scheduling::NewState{}}
 {}
 

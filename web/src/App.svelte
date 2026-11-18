@@ -8,17 +8,18 @@
   let activeDeck = $state<Deck | null>(null);
   let lookupId = $state('1');
   let deckName = $state('');
+  let cardTypeId = $state('1');
   let pending = $state<Action | null>(null);
   let feedback = $state<Feedback | null>(null);
 
-  function parseDeckId(value: string): string {
+  function parseId(value: string): string {
     const text = value.trim();
     if (!/^\d{1,19}$/.test(text)) {
       throw new Error('Enter a positive whole number.');
     }
     const id = BigInt(text);
     if (id <= 0n || id > 9223372036854775807n) {
-      throw new Error('Enter a valid positive deck ID.');
+      throw new Error('Enter a valid positive ID.');
     }
     return id.toString();
   }
@@ -69,7 +70,7 @@
 
   function findDeck() {
     return run('lookup', async () => {
-      const id = parseDeckId(lookupId);
+      const id = parseId(lookupId);
       const deck = await request<Deck>(`/api/decks/${id}`);
       activeDeck = { ...deck, id };
     });
@@ -91,8 +92,9 @@
   function createCard() {
     return run('card', async () => {
       if (!activeDeck?.id) return;
-      const deckId = parseDeckId(activeDeck.id);
-      await request('/api/cards', `{"deckId":${deckId}}`);
+      const deckId = parseId(activeDeck.id);
+      const typeId = parseId(cardTypeId);
+      await request('/api/cards', `{"deckId":${deckId},"cardTypeId":${typeId}}`);
       return 'Card created.';
     });
   }
@@ -111,6 +113,8 @@
       </p>
     </div>
     <div class="card-action">
+      <label for="card-type-id">Card type ID</label>
+      <input id="card-type-id" bind:value={cardTypeId} inputmode="numeric" required />
       <button type="button" onclick={createCard} disabled={pending !== null || !activeDeck?.id}>
         {pending === 'card' ? 'Creating…' : 'Create card'}
       </button>

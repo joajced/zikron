@@ -4,6 +4,10 @@
 
 import std;
 
+namespace zikron::storage {
+class CardTypeRepository;
+}
+
 namespace zikron::cards {
 
 class CardType {
@@ -19,7 +23,9 @@ public:
   void setFieldDefinitions(std::map<Uuid, std::string> fieldDefinitions);
 
 private:
-  std::int64_t id_; // TODO: Pre-fill DB with default types (to be defined)
+  friend class zikron::storage::CardTypeRepository;
+
+  std::int64_t id_; // Assigned by the database on first save.
   std::string name_;
   std::map<Uuid, std::string> fieldDefinitions_;
 };

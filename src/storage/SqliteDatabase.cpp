@@ -1,5 +1,6 @@
 #include <zikron/storage/SqliteDatabase.hpp>
 #include <sqlite3.h>
+#include <zikron/Uuid.hpp>
 
 namespace zikron::storage {
 namespace {
@@ -62,6 +63,14 @@ bool SqliteStatement::step() {
     return false;
   }
   throwSqliteError(sqlite3_db_handle(statement_.get()));
+}
+
+bool SqliteStatement::isNull(int column) const noexcept {
+  return sqlite3_column_type(statement_.get(), column) == SQLITE_NULL;
+}
+
+double SqliteStatement::columnDouble(int column) const noexcept {
+  return sqlite3_column_double(statement_.get(), column);
 }
 
 std::int64_t SqliteStatement::columnInt64(int column) const noexcept {
@@ -130,9 +139,32 @@ std::int64_t SqliteDatabase::changedRows() const noexcept {
   return sqlite3_changes64(connection_.get());
 }
 
+SqliteTransaction::SqliteTransaction(SqliteDatabase& database)
+  : database_{database}
+{
+  database_.execute("BEGIN IMMEDIATE");
+}
+
+SqliteTransaction::~SqliteTransaction() {
+  if (active_) {
+    sqlite3_exec(database_.connection_.get(), "ROLLBACK", nullptr, nullptr, nullptr);
+  }
+}
+
+void SqliteTransaction::commit() {
+  if (!active_) {
+    throw std::logic_error{"Transaction has already committed"};
+  }
+  database_.execute("COMMIT");
+  active_ = false;
+}
+
+SqliteTransaction SqliteDatabase::beginTransaction() {
+  return SqliteTransaction{*this};
+}
+
 void SqliteDatabase::initializeSchema() {
-  // Closing the connection during construction failure rolls back the schema.
-  execute("BEGIN IMMEDIATE");
+  auto transaction = beginTransaction();
   execute(R"sql(
     CREATE TABLE IF NOT EXISTS decks (
       id INTEGER PRIMARY KEY,
@@ -146,9 +178,21 @@ void SqliteDatabase::initializeSchema() {
     ON CONFLICT(id) DO NOTHING;
   )sql");
   execute(R"sql(
+    CREATE TABLE IF NOT EXISTS card_types (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS card_type_fields (
+      id TEXT PRIMARY KEY NOT NULL,
+      card_type_id INTEGER NOT NULL REFERENCES card_types(id),
+      name TEXT NOT NULL,
+      UNIQUE (card_type_id, name),
+      UNIQUE (card_type_id, id)
+    );
     CREATE TABLE IF NOT EXISTS cards (
       id TEXT PRIMARY KEY NOT NULL,
       deck_id INTEGER NOT NULL REFERENCES decks(id),
+      card_type_id INTEGER NOT NULL REFERENCES card_types(id),
       date_created INTEGER NOT NULL,
       date_modified INTEGER NOT NULL,
       state INTEGER NOT NULL CHECK (state BETWEEN 0 AND 3),
@@ -162,11 +206,39 @@ void SqliteDatabase::initializeSchema() {
       learning_stability REAL,
       learning_difficulty REAL,
       review_stability REAL,
-      review_difficulty REAL
+      review_difficulty REAL,
+      UNIQUE (id, card_type_id)
     );
-    CREATE INDEX IF NOT EXISTS cards_deck_id ON cards(deck_id);
+    CREATE INDEX IF NOT EXISTS cards_deck_id ON cards(deck_id, date_created, id);
+    CREATE INDEX IF NOT EXISTS cards_card_type_id ON cards(card_type_id, date_created, id);
+    CREATE TABLE IF NOT EXISTS card_field_values (
+      card_id TEXT NOT NULL,
+      card_type_id INTEGER NOT NULL,
+      field_id TEXT NOT NULL,
+      value TEXT NOT NULL,
+      PRIMARY KEY (card_id, field_id),
+      FOREIGN KEY (card_id, card_type_id) REFERENCES cards(id, card_type_id) ON DELETE CASCADE,
+      FOREIGN KEY (card_type_id, field_id) REFERENCES card_type_fields(card_type_id, id)
+    );
+    CREATE INDEX IF NOT EXISTS card_field_values_definition
+      ON card_field_values(card_type_id, field_id);
+    CREATE TABLE IF NOT EXISTS card_tags (
+      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      tag TEXT NOT NULL,
+      PRIMARY KEY (card_id, tag)
+    );
   )sql");
-  execute("COMMIT");
+  auto basic = prepare("SELECT id FROM card_types WHERE id=1");
+  if (!basic.step()) {
+    execute("INSERT INTO card_types (id, name) VALUES (1, 'Basic')");
+    for (const auto name : {"Front", "Back"}) {
+      auto field = prepare("INSERT INTO card_type_fields (id, card_type_id, name) VALUES (?1, 1, ?2)");
+      field.bindText(1, Uuid::generateV4().toString());
+      field.bindText(2, name);
+      field.execute();
+    }
+  }
+  transaction.commit();
 }
 
 void SqliteDatabase::execute(const char* sql) {

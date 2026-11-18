@@ -27,7 +27,8 @@ int main(int argc, char* argv[]) {
     zikron::storage::SqliteDatabase database{zikron::server::config::databasePath};
     zikron::storage::CardRepository cardRepository{database};
     zikron::storage::DeckRepository deckRepository{database};
-    zikron::cards::CardService cardService{cardRepository};
+    zikron::storage::CardTypeRepository cardTypeRepository{database};
+    zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
     zikron::decks::DeckService deckService{deckRepository};
 
     // Stop the worker before the services and their storage leave scope.

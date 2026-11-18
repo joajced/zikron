@@ -53,10 +53,12 @@ find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 add_library(zikron_storage STATIC
   src/storage/CardRepository.cpp
+  src/storage/CardTypeRepository.cpp
   src/storage/DeckRepository.cpp
   src/storage/SqliteDatabase.cpp
   include/zikron/storage/DeckRepository.hpp
   include/zikron/storage/CardRepository.hpp
+  include/zikron/storage/CardTypeRepository.hpp
   include/zikron/storage/SqliteDatabase.hpp
 )
 
