@@ -217,12 +217,16 @@ cards::Card CardRepository::readCard(SqliteStatement& statement) {
   auto fields = database_.prepare(
     "SELECT field_id, value FROM card_field_values WHERE card_id=?1");
   fields.bindText(1, result.getId().toString());
+  std::map<Uuid, std::string> values;
   while (fields.step()) {
-    result.fields_.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
+    values.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
   }
+  result.setFields(std::move(values));
   auto tags = database_.prepare("SELECT tag FROM card_tags WHERE card_id=?1");
   tags.bindText(1, result.getId().toString());
-  while (tags.step()) result.tags_.insert(tags.columnText(0));
+  std::set<std::string> names;
+  while (tags.step()) names.insert(tags.columnText(0));
+  result.setTags(std::move(names));
   return result;
 }
 

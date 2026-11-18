@@ -2,10 +2,6 @@
 
 import std;
 
-namespace zikron::storage {
-class DeckRepository;
-}
-
 namespace zikron::decks {
 
 using TimestampSecs = std::chrono::sys_seconds;
@@ -13,6 +9,7 @@ using TimestampSecs = std::chrono::sys_seconds;
 class Deck {
 public:
   explicit Deck(std::string name = {});
+  Deck(std::int64_t id, std::string name, TimestampSecs dateCreated, TimestampSecs dateModified);
 
   std::int64_t getId() const noexcept;
   const std::string& getName() const noexcept;
@@ -22,8 +19,6 @@ public:
   void setDateModified(const TimestampSecs timestamp);
 
 private:
-  friend class zikron::storage::DeckRepository;
-
   std::int64_t id_; // Assigned by the database on first save.
   std::string name_;
   TimestampSecs dateCreated_;

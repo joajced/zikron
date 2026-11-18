@@ -7,6 +7,12 @@ CardType::CardType(std::string name)
   , name_{std::move(name)}
 {}
 
+CardType::CardType(std::int64_t id, std::string name, std::map<Uuid, std::string> fieldDefinitions)
+  : id_{id}
+  , name_{std::move(name)}
+  , fieldDefinitions_{std::move(fieldDefinitions)}
+{}
+
 std::int64_t CardType::getId() const noexcept {
   return id_;
 }

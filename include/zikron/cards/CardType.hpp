@@ -4,15 +4,12 @@
 
 import std;
 
-namespace zikron::storage {
-class CardTypeRepository;
-}
-
 namespace zikron::cards {
 
 class CardType {
 public:
   explicit CardType(std::string name = {});
+  CardType(std::int64_t id, std::string name, std::map<Uuid, std::string> fieldDefinitions);
 
   std::int64_t getId() const noexcept;
   const std::string& getName() const noexcept;
@@ -23,8 +20,6 @@ public:
   void setFieldDefinitions(std::map<Uuid, std::string> fieldDefinitions);
 
 private:
-  friend class zikron::storage::CardTypeRepository;
-
   std::int64_t id_; // Assigned by the database on first save.
   std::string name_;
   std::map<Uuid, std::string> fieldDefinitions_;

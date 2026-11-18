@@ -11,6 +11,13 @@ Deck::Deck(std::string name)
   , dateModified_{dateCreated_}
 {}
 
+Deck::Deck(std::int64_t id, std::string name, TimestampSecs dateCreated, TimestampSecs dateModified)
+  : id_{id}
+  , name_{std::move(name)}
+  , dateCreated_{dateCreated}
+  , dateModified_{dateModified}
+{}
+
 std::int64_t Deck::getId() const noexcept {
   return id_;
 }

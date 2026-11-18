@@ -72,8 +72,9 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
       field.bindInt64(3, typeId);
       field.execute();
     }
+    cards::CardType saved{typeId, cardType.getName(), cardType.getFieldDefinitions()};
     transaction.commit();
-    cardType.id_ = typeId;
+    cardType = std::move(saved);
     return true;
   } catch (const SqliteError& error) {
     lastError_ = error.what();
@@ -89,14 +90,14 @@ std::optional<cards::CardType> CardTypeRepository::findCardTypeById(std::int64_t
     transaction.commit();
     return std::nullopt;
   }
-  cards::CardType result{type.columnText(1)};
-  result.id_ = type.columnInt64(0);
+  std::map<Uuid, std::string> definitions;
   auto fields = database_.prepare(
     "SELECT id, name FROM card_type_fields WHERE card_type_id=?1");
   fields.bindInt64(1, id);
   while (fields.step()) {
-    result.fieldDefinitions_.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
+    definitions.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
   }
+  cards::CardType result{type.columnInt64(0), type.columnText(1), std::move(definitions)};
   transaction.commit();
   return result;
 }

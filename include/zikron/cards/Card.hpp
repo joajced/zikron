@@ -7,15 +7,13 @@ import std;
 
 using TimestampSecs = std::chrono::sys_seconds;
 
-namespace zikron::storage {
-class CardRepository;
-}
-
 namespace zikron::cards {
 
 class Card {
 public:
   Card(std::int64_t deckId, std::int64_t cardTypeId);
+  Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
+       TimestampSecs dateCreated, TimestampSecs dateModified);
 
   Uuid getId() const noexcept;
   std::int64_t getDeckId() const noexcept;
@@ -38,11 +36,6 @@ public:
   void setSchedulingState(const scheduling::SchedulingState& schedulingState);
 
 private:
-  friend class zikron::storage::CardRepository;
-
-  Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
-       TimestampSecs dateCreated, TimestampSecs dateModified);
-
   /* Metadata */
   Uuid id_;
   std::int64_t deckId_;
