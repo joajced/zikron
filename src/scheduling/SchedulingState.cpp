@@ -1,28 +1,28 @@
 #include <zikron/scheduling/SchedulingState.hpp>
 
-zikron::scheduling::SchedulingState::SchedulingState(const NewState& state)
+namespace zikron::scheduling {
+
+SchedulingState::SchedulingState(const NewState& state)
   : state_{state}
 {}
 
-zikron::scheduling::SchedulingState::SchedulingState(const LearnState& state)
+SchedulingState::SchedulingState(const LearnState& state)
   : state_{state}
 {}
 
-zikron::scheduling::SchedulingState::SchedulingState(const ReviewState& state)
+SchedulingState::SchedulingState(const ReviewState& state)
   : state_{state}
 {}
 
-zikron::scheduling::SchedulingState::SchedulingState(const RelearnState& state)
+SchedulingState::SchedulingState(const RelearnState& state)
   : state_{state}
 {}
 
-const zikron::scheduling::SchedulingState::State&
-zikron::scheduling::SchedulingState::getState() const noexcept {
+const SchedulingState::State& SchedulingState::getState() const noexcept {
   return state_;
 }
 
-std::optional<zikron::scheduling::ReviewState>
-zikron::scheduling::SchedulingState::getReviewState() const {
+std::optional<ReviewState> SchedulingState::getReviewState() const {
   return std::visit([](const auto& state) -> std::optional<ReviewState> {
     using StateType = std::remove_cvref_t<decltype(state)>;
     if constexpr (std::is_same_v<StateType, ReviewState>) {
@@ -35,8 +35,7 @@ zikron::scheduling::SchedulingState::getReviewState() const {
   }, state_);
 }
 
-std::optional<zikron::scheduling::FsrsMemoryState>
-zikron::scheduling::SchedulingState::getMemoryState() const {
+std::optional<FsrsMemoryState> SchedulingState::getMemoryState() const {
   return std::visit([](const auto& state) -> std::optional<FsrsMemoryState> {
     using StateType = std::remove_cvref_t<decltype(state)>;
     if constexpr (std::is_same_v<StateType, NewState>) {
@@ -50,16 +49,16 @@ zikron::scheduling::SchedulingState::getMemoryState() const {
   }, state_);
 }
 
-zikron::scheduling::IntervalKind
-zikron::scheduling::SchedulingState::getIntervalKind() const {
+IntervalKind SchedulingState::getIntervalKind() const {
   return std::visit([](const auto& state) {
     return state.getIntervalKind();
   }, state_);
 }
 
-zikron::revlog::RevlogReviewKind
-zikron::scheduling::SchedulingState::getRevlogKind() const {
+revlog::RevlogReviewKind SchedulingState::getRevlogKind() const {
   return std::visit([](const auto& state) {
     return state.getRevlogKind();
   }, state_);
+}
+
 }

@@ -1,13 +1,14 @@
-#include <zikron/Uuid.hpp>
-
-#include <cerrno>
 #include <sys/random.h>
+#include <zikron/Uuid.hpp>
+#include <cerrno>
 
-zikron::Uuid::Uuid(const std::array<std::uint8_t, 16>& bytes)
+namespace zikron {
+
+Uuid::Uuid(const std::array<std::uint8_t, 16>& bytes)
   : bytes_{bytes}
 {}
 
-zikron::Uuid zikron::Uuid::generateV4() {
+Uuid Uuid::generateV4() {
   std::array<std::uint8_t, 16> bytes{};
   std::size_t filled{0};
 
@@ -34,7 +35,7 @@ zikron::Uuid zikron::Uuid::generateV4() {
   return Uuid{bytes};
 }
 
-std::string zikron::Uuid::toString() const {
+std::string Uuid::toString() const {
   constexpr char digits[] = "0123456789abcdef";
   std::string text;
   text.reserve(36);
@@ -48,7 +49,7 @@ std::string zikron::Uuid::toString() const {
   return text;
 }
 
-zikron::Uuid zikron::Uuid::fromString(std::string_view text) {
+Uuid Uuid::fromString(std::string_view text) {
   if (text.size() != 36) {
     throw std::invalid_argument{"Expected a UUID in xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx format"};
   }
@@ -71,4 +72,6 @@ zikron::Uuid zikron::Uuid::fromString(std::string_view text) {
     bytes[index] = static_cast<std::uint8_t>((high << 4) | low);
   }
   return Uuid{bytes};
+}
+
 }
