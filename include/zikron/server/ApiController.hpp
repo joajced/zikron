@@ -17,7 +17,9 @@ public:
 
   METHOD_LIST_BEGIN
   ADD_METHOD_TO(ApiController::createDeck, "/api/decks", drogon::Post);
+  ADD_METHOD_TO(ApiController::getAllDecks, "/api/decks", drogon::Get);
   ADD_METHOD_TO(ApiController::getDeckById, "/api/decks/{id}", drogon::Get);
+  ADD_METHOD_TO(ApiController::renameDeck, "/api/decks/{deckId}", drogon::Patch);
   ADD_METHOD_TO(ApiController::createCard, "/api/cards", drogon::Post);
   ADD_METHOD_TO(ApiController::getCardById, "/api/cards/{cardId}", drogon::Get);
   ADD_METHOD_TO(ApiController::getCardsByDeckId, "/api/decks/{deckId}/cards", drogon::Get);
@@ -29,8 +31,10 @@ public:
   METHOD_LIST_END
 
   using Callback = std::function<void(const drogon::HttpResponsePtr&)>;
+  void getAllDecks(const drogon::HttpRequestPtr& request, Callback&& callback);
   void createDeck(const drogon::HttpRequestPtr& request, Callback&& callback);
   void getDeckById(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t deckId);
+  void renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t deckId);
   void createCard(const drogon::HttpRequestPtr& request, Callback&& callback);
 
   void getCardById(const drogon::HttpRequestPtr& request, Callback&& callback, std::string cardId);

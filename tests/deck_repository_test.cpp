@@ -113,4 +113,41 @@ TEST_F(DeckRepositoryTest, FailedSavesPreserveIdentityAndReportErrors) {
   EXPECT_EQ(query("SELECT count(*) FROM decks"), "1");
 }
 
+TEST_F(DeckRepositoryTest, ListsDecksWithStableIdsNamesAndTimestamps) {
+  zikron::decks::Deck first{"Deutsch"};
+  zikron::decks::Deck second{"Türkçe"};
+  ASSERT_TRUE(repository_->saveDeck(first));
+  ASSERT_TRUE(repository_->saveDeck(second));
+  reopenDatabase();
+  const auto decks = repository_->findAllDecks();
+  ASSERT_EQ(decks.size(), 3);
+  EXPECT_EQ(decks[0].getId(), 1);
+  EXPECT_EQ(decks[1].getId(), first.getId());
+  EXPECT_EQ(decks[1].getName(), first.getName());
+  EXPECT_EQ(decks[1].getDateCreated(), first.getDateCreated());
+  EXPECT_EQ(decks[1].getDateModified(), first.getDateModified());
+  EXPECT_EQ(decks[2].getId(), second.getId());
+  EXPECT_EQ(decks[2].getName(), second.getName());
+  zikron::decks::DeckService service{*repository_};
+  EXPECT_EQ(service.getAllDecks().size(), decks.size());
+}
+
+TEST_F(DeckRepositoryTest, ServiceRenamesWithoutChangingIdentityOrCards) {
+  zikron::decks::DeckService service{*repository_};
+  const auto deck = service.createDeck("Original");
+  const auto created = deck.getDateCreated();
+  zikron::storage::CardRepository cards{*database_};
+  zikron::cards::Card card{deck.getId(), 1};
+  ASSERT_TRUE(cards.saveCard(card));
+  const auto renamed = service.renameDeck(deck.getId(), "French's vocabulary");
+  EXPECT_EQ(renamed.getId(), deck.getId());
+  EXPECT_EQ(renamed.getDateCreated(), created);
+  EXPECT_EQ(repository_->findDeckById(deck.getId())->getName(), "French's vocabulary");
+  EXPECT_TRUE(cards.findCardById(card.getId()));
+  EXPECT_THROW(service.renameDeck(deck.getId(), " \t\n"), std::invalid_argument);
+  EXPECT_THROW(service.renameDeck(999, "Missing"), std::out_of_range);
+  EXPECT_THROW(service.renameDeck(0, "Invalid"), std::invalid_argument);
+  EXPECT_EQ(repository_->findDeckById(deck.getId())->getName(), "French's vocabulary");
+}
+
 }

@@ -146,6 +146,19 @@ ApiController::ApiController(cards::CardService& cardService, decks::DeckService
   , worker_{worker}
 {}
 
+void ApiController::getAllDecks(const drogon::HttpRequestPtr&, Callback&& callback) {
+  enqueue(std::move(callback), drogon::k200OK, [this] {
+    Json::Value result{Json::arrayValue};
+    for (const auto& deck : deckService_.getAllDecks()) {
+      Json::Value item;
+      item["id"] = Json::Int64{deck.getId()};
+      item["name"] = deck.getName();
+      result.append(std::move(item));
+    }
+    return result;
+  });
+}
+
 void ApiController::createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) {
   const auto json{request->getJsonObject()};
 
@@ -188,6 +201,17 @@ void ApiController::getDeckById(const drogon::HttpRequestPtr& request, Callback&
       LOG_ERROR << exception.what();
       error(callback, drogon::k500InternalServerError, exception.what());
     }
+  });
+}
+
+void ApiController::renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t deckId) {
+  enqueue(std::move(callback), drogon::k200OK, [this, deckId, body = requestBody(request)] {
+    requireObject(body);
+    const auto deck = deckService_.renameDeck(deckId, readName(body));
+    Json::Value result;
+    result["id"] = Json::Int64{deck.getId()};
+    result["name"] = deck.getName();
+    return result;
   });
 }
 

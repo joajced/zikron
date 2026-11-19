@@ -13,7 +13,9 @@ public:
    */
   Deck createDeck(std::string name);
 
+  std::vector<Deck> getAllDecks();
   Deck getDeckById(std::int64_t deckId);
+  Deck renameDeck(std::int64_t deckId, std::string name);
 
 private:
   zikron::storage::DeckRepository& deckRepository_;

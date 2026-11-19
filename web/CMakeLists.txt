@@ -26,6 +26,7 @@ add_custom_command(
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/index.html"
     "${CMAKE_CURRENT_SOURCE_DIR}/vite.config.ts"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tsconfig.json"
     "${CMAKE_CURRENT_BINARY_DIR}"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DIR}/src"
@@ -34,6 +35,7 @@ add_custom_command(
     "${CMAKE_CURRENT_BINARY_DIR}/npm-install.stamp"
     "${CMAKE_CURRENT_SOURCE_DIR}/index.html"
     "${CMAKE_CURRENT_SOURCE_DIR}/vite.config.ts"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tsconfig.json"
     ${web_sources}
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
   COMMENT "Building the Svelte frontend"

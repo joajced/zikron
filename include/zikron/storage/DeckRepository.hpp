@@ -29,6 +29,8 @@ public:
    */
   std::optional<zikron::decks::Deck> findDeckById(std::int64_t id);
 
+  std::vector<decks::Deck> findAllDecks();
+
   const std::string& getLastError() const noexcept;
 
 private:

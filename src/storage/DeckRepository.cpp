@@ -56,6 +56,18 @@ std::optional<zikron::decks::Deck> DeckRepository::findDeckById(std::int64_t id)
     decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}};
 }
 
+std::vector<decks::Deck> DeckRepository::findAllDecks() {
+  auto statement = database_.prepare(
+    "SELECT id, name, date_created, date_modified FROM decks ORDER BY id");
+  std::vector<decks::Deck> result;
+  while (statement.step()) {
+    result.emplace_back(statement.columnInt64(0), statement.columnText(1),
+      decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}},
+      decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}});
+  }
+  return result;
+}
+
 const std::string& DeckRepository::getLastError() const noexcept {
   return lastError_;
 }
