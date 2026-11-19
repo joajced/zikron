@@ -3,7 +3,6 @@
   import DOMPurify from 'dompurify';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import Heatmap from './Heatmap.svelte';
   import { request, readStored, writeStored, type Deck, type Card, type CardType } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
@@ -243,7 +242,6 @@
 {/if}
 {#if feedback}<p class="page-feedback" role="status">{feedback}</p>{/if}
 {#if view === 'decks'}
-  <Heatmap />
   <section class="deck-panel" aria-label="Decks">
     <div class="deck-table" role="table" aria-label="Your decks" aria-describedby="preview-counts">
       <div role="rowgroup">

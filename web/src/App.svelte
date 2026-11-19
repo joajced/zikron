@@ -2,11 +2,11 @@
   import { onMount } from 'svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
+  import Activity from './components/Activity.svelte';
   import Icon from './components/Icon.svelte';
   import { readStored, writeStored } from './lib/api';
   const tabs: Record<string, { title: string; icon: string; description: string }> = {
     browse: { title: 'Browse', icon: 'database_search', description: 'Your card browser will live here.' },
-    stats: { title: 'Stats', icon: 'monitoring', description: 'Your review history and progress will live here.' },
     sync: { title: 'Sync', icon: 'sync', description: 'Synchronization will be available here.' },
     settings: { title: 'Settings', icon: 'settings', description: 'Your app and scheduling preferences will live here.' },
     help: { title: 'Help', icon: 'help', description: 'Guides and help will live here.' }
@@ -17,8 +17,8 @@
   function route() {
     if (location.hash === '#main-content') return;
     const value = location.hash.replace(/^#\/?/, '').split('/')[0];
-    active = Object.hasOwn(tabs, value) ? value : 'review';
-    document.title = 'Zikron · ' + (tabs[active]?.title ?? 'Review');
+    active = value === 'activity' || value === 'stats' ? 'activity' : Object.hasOwn(tabs, value) ? value : 'review';
+    document.title = 'Zikron · ' + (active === 'activity' ? 'Activity' : tabs[active]?.title ?? 'Review');
   }
   onMount(() => {
     const saved = readStored<string>(localStorage, 'zikron.theme', 'dark');
@@ -39,7 +39,9 @@
   <main id="main-content" tabindex="-1">
     <!-- Keep Review mounted: tab navigation must not discard the current session. -->
     <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} /></div>
-    {#if tabs[active]}
+    {#if active === 'activity'}
+      <Activity />
+    {:else if tabs[active]}
       <div class="page-header"><h1>{tabs[active].title}</h1></div>
       <section class="placeholder-panel">
         <Icon name={tabs[active].icon} size={40} />
