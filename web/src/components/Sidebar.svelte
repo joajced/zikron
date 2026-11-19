@@ -16,7 +16,7 @@
 <aside class="sidebar">
   <nav aria-label="Main navigation">
     {#each tabs as tab}
-      <a href="#/{tab.id}" class:active={active === tab.id}
+      <a href="#/{tab.id}" draggable="false" class:active={active === tab.id}
          aria-current={active === tab.id ? 'page' : undefined}>
         <span class="nav-icon"><Icon name={tab.icon} size={26} /></span>
         <span>{tab.label}</span>
