@@ -16,7 +16,7 @@ public:
   TimestampSecs getDateCreated() const noexcept;
   TimestampSecs getDateModified() const noexcept;
   void setName(std::string name);
-  void setDateModified(const TimestampSecs timestamp);
+  void setDateModified(TimestampSecs timestamp);
 
 private:
   std::int64_t id_; // Assigned by the database on first save.

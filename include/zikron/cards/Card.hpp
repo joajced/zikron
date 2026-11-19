@@ -30,14 +30,14 @@ public:
   // The business logic is in the service layer; that's where the CardService verifies
   // what field has to be inserted, modified, deleted, etc.
 
-  void setDeckId(const std::int64_t deckId);
-  void setDateModified(const TimestampSecs timestamp);
-  void setCardTypeId(const std::int64_t cardTypeId);
+  void setDeckId(std::int64_t deckId);
+  void setDateModified(TimestampSecs timestamp);
+  void setCardTypeId(std::int64_t cardTypeId);
   void setFields(std::map<Uuid, std::string> fields);
   void setTags(std::set<std::string> tags);
   void setSchedulingState(const scheduling::SchedulingState& schedulingState);
-  void setDueDate(const TimestampSecs dueDate);
-  void setLastReviewDate(const TimestampSecs lastReviewDate);
+  void setDueDate(TimestampSecs dueDate);
+  void setLastReviewDate(TimestampSecs lastReviewDate);
 
 private:
   /* Metadata */

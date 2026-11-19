@@ -1,4 +1,5 @@
-# Visual Studio
+# IDE
+.idea/
 .vs/
 
 # Generated build output
