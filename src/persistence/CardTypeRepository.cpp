@@ -1,7 +1,7 @@
-#include <zikron/storage/CardTypeRepository.hpp>
-#include <zikron/storage/SqliteDatabase.hpp>
+#include <zikron/persistence/CardTypeRepository.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 
-namespace zikron::storage {
+namespace zikron::persistence {
 
 CardTypeRepository::CardTypeRepository(SqliteDatabase& database) noexcept
   : database_{database}

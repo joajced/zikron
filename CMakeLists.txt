@@ -51,23 +51,23 @@ set_target_properties(zikron_core PROPERTIES CXX_MODULE_STD ON)
 # SQLite integration
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
-add_library(zikron_storage STATIC
-  src/storage/CardRepository.cpp
-  src/storage/CardTypeRepository.cpp
-  src/storage/DeckRepository.cpp
-  src/storage/SqliteDatabase.cpp
-  include/zikron/storage/DeckRepository.hpp
-  include/zikron/storage/CardRepository.hpp
-  include/zikron/storage/CardTypeRepository.hpp
-  include/zikron/storage/SqliteDatabase.hpp
+add_library(zikron_persistence STATIC
+  src/persistence/CardRepository.cpp
+  src/persistence/CardTypeRepository.cpp
+  src/persistence/DeckRepository.cpp
+  src/persistence/SqliteDatabase.cpp
+  include/zikron/persistence/DeckRepository.hpp
+  include/zikron/persistence/CardRepository.hpp
+  include/zikron/persistence/CardTypeRepository.hpp
+  include/zikron/persistence/SqliteDatabase.hpp
 )
 
-target_link_libraries(zikron_storage
+target_link_libraries(zikron_persistence
   PUBLIC zikron_core
   PRIVATE unofficial::sqlite3::sqlite3
 )
 
-set_target_properties(zikron_storage PROPERTIES CXX_MODULE_STD ON)
+set_target_properties(zikron_persistence PROPERTIES CXX_MODULE_STD ON)
 
 add_library(zikron_services STATIC
   src/cards/CardService.cpp
@@ -77,7 +77,7 @@ add_library(zikron_services STATIC
   include/zikron/cards/CardTypeService.hpp
   include/zikron/decks/DeckService.hpp
 )
-target_link_libraries(zikron_services PUBLIC zikron_core zikron_storage)
+target_link_libraries(zikron_services PUBLIC zikron_core zikron_persistence)
 set_target_properties(zikron_services PROPERTIES CXX_MODULE_STD ON)
 
 find_package(Drogon CONFIG REQUIRED)

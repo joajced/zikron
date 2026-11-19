@@ -2,7 +2,7 @@
 
 #include <zikron/cards/CardType.hpp>
 
-namespace zikron::storage {
+namespace zikron::persistence {
 
 class SqliteDatabase;
 

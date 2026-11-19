@@ -1,12 +1,12 @@
 #pragma once
 
-#include <zikron/storage/DeckRepository.hpp>
+#include <zikron/persistence/DeckRepository.hpp>
 
 namespace zikron::decks {
 
 class DeckService {
 public:
-  explicit DeckService(storage::DeckRepository& repository) noexcept;
+  explicit DeckService(persistence::DeckRepository& repository) noexcept;
 
   /**
    * @brief Create a named deck and return it with its database-assigned ID.
@@ -18,7 +18,7 @@ public:
   Deck renameDeck(std::int64_t deckId, std::string name);
 
 private:
-  zikron::storage::DeckRepository& deckRepository_;
+  zikron::persistence::DeckRepository& deckRepository_;
 };
 
 }

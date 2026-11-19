@@ -1,13 +1,13 @@
 #pragma once
 
-#include <zikron/storage/CardRepository.hpp>
-#include <zikron/storage/CardTypeRepository.hpp>
+#include <zikron/persistence/CardRepository.hpp>
+#include <zikron/persistence/CardTypeRepository.hpp>
 
 namespace zikron::cards {
 
 class CardService {
 public:
-  CardService(storage::CardRepository& repository, storage::CardTypeRepository& cardTypes) noexcept;
+  CardService(persistence::CardRepository& repository, persistence::CardTypeRepository& cardTypes) noexcept;
 
   /**
    * @brief Create a card in the specified deck with an existing card type.
@@ -25,8 +25,8 @@ private:
   void validateFields(std::int64_t cardTypeId, const std::map<Uuid, std::string>& fields);
   void saveCard(const Card& card);
 
-  zikron::storage::CardRepository& repository_;
-  zikron::storage::CardTypeRepository& cardTypes_;
+  zikron::persistence::CardRepository& repository_;
+  zikron::persistence::CardTypeRepository& cardTypes_;
 };
 
 }

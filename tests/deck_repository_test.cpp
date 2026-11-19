@@ -2,8 +2,8 @@
 #include <sqlite3.h>
 
 #include <zikron/decks/DeckService.hpp>
-#include <zikron/storage/CardRepository.hpp>
-#include <zikron/storage/SqliteDatabase.hpp>
+#include <zikron/persistence/CardRepository.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 
 namespace {
 
@@ -29,8 +29,8 @@ protected:
   void reopenDatabase() {
     repository_.reset();
     database_.reset();
-    database_ = std::make_unique<zikron::storage::SqliteDatabase>(path_);
-    repository_ = std::make_unique<zikron::storage::DeckRepository>(*database_);
+    database_ = std::make_unique<zikron::persistence::SqliteDatabase>(path_);
+    repository_ = std::make_unique<zikron::persistence::DeckRepository>(*database_);
   }
 
   std::string query(const char* sql) {
@@ -46,8 +46,8 @@ protected:
 
   std::filesystem::path directory_;
   std::filesystem::path path_;
-  std::unique_ptr<zikron::storage::SqliteDatabase> database_;
-  std::unique_ptr<zikron::storage::DeckRepository> repository_;
+  std::unique_ptr<zikron::persistence::SqliteDatabase> database_;
+  std::unique_ptr<zikron::persistence::DeckRepository> repository_;
   sqlite3* inspection_{nullptr};
 };
 
@@ -88,7 +88,7 @@ TEST_F(DeckRepositoryTest, ServiceCreatesDecksThatCardsCanReferenceWith64BitIds)
   zikron::decks::DeckService service{*repository_};
   const auto deck = service.createDeck("Vocabulary");
   EXPECT_GT(deck.getId(), std::numeric_limits<int>::max());
-  zikron::storage::CardRepository cards{*database_};
+  zikron::persistence::CardRepository cards{*database_};
   zikron::cards::Card card{deck.getId(), 1};
   ASSERT_TRUE(cards.saveCard(card)) << cards.getLastError();
   EXPECT_EQ(query("SELECT deck_id FROM cards"), std::to_string(deck.getId()));
@@ -136,7 +136,7 @@ TEST_F(DeckRepositoryTest, ServiceRenamesWithoutChangingIdentityOrCards) {
   zikron::decks::DeckService service{*repository_};
   const auto deck = service.createDeck("Original");
   const auto created = deck.getDateCreated();
-  zikron::storage::CardRepository cards{*database_};
+  zikron::persistence::CardRepository cards{*database_};
   zikron::cards::Card card{deck.getId(), 1};
   ASSERT_TRUE(cards.saveCard(card));
   const auto renamed = service.renameDeck(deck.getId(), "French's vocabulary");

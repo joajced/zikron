@@ -4,7 +4,7 @@
 
 import std;
 
-namespace zikron::storage {
+namespace zikron::persistence {
 
 class SqliteDatabase;
 

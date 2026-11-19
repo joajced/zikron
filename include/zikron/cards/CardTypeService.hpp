@@ -1,13 +1,13 @@
 #pragma once
 
 #include <zikron/cards/CardType.hpp>
-#include <zikron/storage/CardTypeRepository.hpp>
+#include <zikron/persistence/CardTypeRepository.hpp>
 
 namespace zikron::cards {
 
 class CardTypeService {
 public:
-  explicit CardTypeService(storage::CardTypeRepository& repository) noexcept;
+  explicit CardTypeService(persistence::CardTypeRepository& repository) noexcept;
   CardType createCardType(std::string name, std::vector<std::string> fieldNames);
   CardType getCardTypeById(std::int64_t cardTypeId);
   CardType renameField(std::int64_t cardTypeId, const Uuid& fieldId, std::string name);
@@ -20,7 +20,7 @@ public:
   static void renameField(CardType& cardType, const Uuid& fieldId, std::string name);
 
 private:
-  storage::CardTypeRepository& repository_;
+  persistence::CardTypeRepository& repository_;
 };
 
 }

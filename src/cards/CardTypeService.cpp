@@ -11,7 +11,7 @@ void validateName(std::string_view name) {
 
 }
 
-CardTypeService::CardTypeService(storage::CardTypeRepository& repository) noexcept
+CardTypeService::CardTypeService(persistence::CardTypeRepository& repository) noexcept
   : repository_{repository}
 {}
 

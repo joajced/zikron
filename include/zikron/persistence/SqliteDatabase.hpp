@@ -5,7 +5,7 @@ import std;
 struct sqlite3;
 struct sqlite3_stmt;
 
-namespace zikron::storage {
+namespace zikron::persistence {
 
 class SqliteError : public std::runtime_error {
 public:

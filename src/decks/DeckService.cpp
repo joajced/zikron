@@ -2,7 +2,7 @@
 
 namespace zikron::decks {
 
-DeckService::DeckService(storage::DeckRepository& repository) noexcept
+DeckService::DeckService(persistence::DeckRepository& repository) noexcept
   : deckRepository_{repository}
 {}
 

@@ -2,7 +2,7 @@
 #include <trantor/net/EventLoopThread.h>
 #include <zikron/server/ApiController.hpp>
 #include <zikron/server/ServerConfig.hpp>
-#include <zikron/storage/SqliteDatabase.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 
 int main(int argc, char* argv[]) {
   try {
@@ -24,15 +24,15 @@ int main(int argc, char* argv[]) {
       throw std::runtime_error{"Frontend assets are missing. Build zikron_server and keep web-dist beside it."};
     }
 
-    zikron::storage::SqliteDatabase database{zikron::server::config::databasePath};
-    zikron::storage::CardRepository cardRepository{database};
-    zikron::storage::DeckRepository deckRepository{database};
-    zikron::storage::CardTypeRepository cardTypeRepository{database};
+    zikron::persistence::SqliteDatabase database{zikron::server::config::databasePath};
+    zikron::persistence::CardRepository cardRepository{database};
+    zikron::persistence::DeckRepository deckRepository{database};
+    zikron::persistence::CardTypeRepository cardTypeRepository{database};
     zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
     zikron::decks::DeckService deckService{deckRepository};
     zikron::cards::CardTypeService cardTypeService{cardTypeRepository};
 
-    // Stop the worker before the services and their storage leave scope.
+    // Stop the worker before the services and their persistence leave scope.
     trantor::EventLoopThread worker;
     worker.run();
     auto controller = std::make_shared<zikron::server::ApiController>(

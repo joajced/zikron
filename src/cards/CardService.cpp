@@ -2,7 +2,7 @@
 
 namespace zikron::cards {
 
-CardService::CardService(storage::CardRepository& repository, storage::CardTypeRepository& cardTypes) noexcept
+CardService::CardService(persistence::CardRepository& repository, persistence::CardTypeRepository& cardTypes) noexcept
   : repository_{repository}
   , cardTypes_{cardTypes}
 {}
@@ -21,11 +21,11 @@ void CardService::validateFields(std::int64_t cardTypeId,
 void CardService::saveCard(const Card& card) {
   if (!repository_.saveCard(card)) {
     switch (repository_.getLastSaveError()) {
-      case storage::CardRepository::SaveError::MissingDeck:
+      case persistence::CardRepository::SaveError::MissingDeck:
         throw std::out_of_range{"Deck does not exist"};
-      case storage::CardRepository::SaveError::MissingCardType:
+      case persistence::CardRepository::SaveError::MissingCardType:
         throw std::out_of_range{"Card type does not exist"};
-      case storage::CardRepository::SaveError::InvalidField:
+      case persistence::CardRepository::SaveError::InvalidField:
         throw std::invalid_argument{"Field does not belong to the card type"};
       default:
         throw std::runtime_error{repository_.getLastError()};

@@ -1,7 +1,7 @@
-#include <zikron/storage/CardRepository.hpp>
-#include <zikron/storage/SqliteDatabase.hpp>
+#include <zikron/persistence/CardRepository.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 
-namespace zikron::storage {
+namespace zikron::persistence {
 namespace {
 
 constexpr auto selectCard = R"sql(
@@ -137,7 +137,7 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
       bindMemory(15, state.memoryState_);
     };
 
-    // Explicit storage tags: independent of the variant's alternative ordering.
+    // Explicit persistence tags: independent of the variant's alternative ordering.
     // Unbound parameters are NULL, clearing irrelevant fields on state changes.
     std::visit([&](const auto& state) {
       using StateType = std::remove_cvref_t<decltype(state)>;

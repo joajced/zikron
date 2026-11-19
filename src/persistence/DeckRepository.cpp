@@ -1,7 +1,7 @@
-#include <zikron/storage/DeckRepository.hpp>
-#include <zikron/storage/SqliteDatabase.hpp>
+#include <zikron/persistence/DeckRepository.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 
-namespace zikron::storage {
+namespace zikron::persistence {
 
 DeckRepository::DeckRepository(SqliteDatabase& database) noexcept
   : database_{database}

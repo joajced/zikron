@@ -1,8 +1,8 @@
-#include <zikron/storage/SqliteDatabase.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 #include <sqlite3.h>
 #include <zikron/Uuid.hpp>
 
-namespace zikron::storage {
+namespace zikron::persistence {
 namespace {
 
 [[noreturn]] void throwSqliteError(sqlite3* connection) {
