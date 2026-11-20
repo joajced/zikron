@@ -74,7 +74,9 @@ public:
 
 private:
   float calculateRetrievability(float t, MemoryState state) const;
+  float initStabilityLong(Grade g) const;
   float updateStabilityLong(float s_long, float d, float r, Grade g) const;
+  float initStabilityShort(float s_long) const;
   float updateStabilityShort(float s_short, float r, Grade g) const;
   float initDifficulty(Grade g) const;
   float updateDifficulty(float d, float r, Grade g) const;

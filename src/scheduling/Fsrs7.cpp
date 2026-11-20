@@ -54,6 +54,11 @@ float Fsrs7::calculateRetrievability(float t, MemoryState state) const {
 
 }
 
+float Fsrs7::initStabilityLong(const Grade g) const {
+  const auto g_int{std::to_underlying(g)};
+  return params_.at(g_int - 1);
+}
+
 float Fsrs7::updateStabilityLong(const float s_long, const float d, const float r, const Grade g) const {
   constexpr float a{7};
 
@@ -83,6 +88,10 @@ float Fsrs7::updateStabilityLong(const float s_long, const float d, const float 
   };
 
   return s_long * s_inc;
+}
+
+float Fsrs7::initStabilityShort(const float s_long) const {
+  return 0.8f * s_long;
 }
 
 float Fsrs7::updateStabilityShort(const float s_short, const float r, const Grade g) const {
