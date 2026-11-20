@@ -15,7 +15,7 @@ inline constexpr float S_MAX{36500.0f};
 inline constexpr float D_MIN{1.0f};
 inline constexpr float D_MAX{10.0f};
 inline constexpr float S_FAST_MIN{0.0001f};
-inline constexpr float S_Fast_MAX{36500.0f};
+inline constexpr float S_FAST_MAX{36500.0f};
 
 // TODO: FSRS parameter bounds
 
