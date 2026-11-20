@@ -10,7 +10,6 @@ Card::Card(std::int64_t deckId, std::int64_t cardTypeId)
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
   , cardTypeId_{cardTypeId}
-  , schedulingState_{scheduling::NewState{}}
 {}
 
 Card::Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
@@ -20,7 +19,6 @@ Card::Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
   , dateCreated_{dateCreated}
   , dateModified_{dateModified}
   , cardTypeId_{cardTypeId}
-  , schedulingState_{scheduling::NewState{}}
 {}
 
 zikron::Uuid Card::getId() const noexcept {
@@ -51,10 +49,6 @@ const std::set<std::string>& Card::getTags() const noexcept {
   return tags_;
 }
 
-const scheduling::SchedulingState& Card::getSchedulingState() const noexcept {
-  return schedulingState_;
-}
-
 std::optional<TimestampSecs> Card::getDueDate() const noexcept {
   return dueDate_;
 }
@@ -81,10 +75,6 @@ void Card::setFields(std::map<Uuid, std::string> fields) {
 
 void Card::setTags(std::set<std::string> tags) {
   tags_ = std::move(tags);
-}
-
-void Card::setSchedulingState(const scheduling::SchedulingState& schedulingState) {
-  schedulingState_ = schedulingState;
 }
 
 void Card::setDueDate(const TimestampSecs dueDate) {

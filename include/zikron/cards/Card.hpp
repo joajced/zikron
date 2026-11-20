@@ -1,7 +1,6 @@
 #pragma once
 
 #include <zikron/Uuid.hpp>
-#include <zikron/scheduling/SchedulingState.hpp>
 
 import std;
 
@@ -22,7 +21,6 @@ public:
   std::int64_t getCardTypeId() const noexcept;
   const std::map<Uuid, std::string>& getFields() const noexcept;
   const std::set<std::string>& getTags() const noexcept;
-  const scheduling::SchedulingState& getSchedulingState() const noexcept;
   std::optional<TimestampSecs> getDueDate() const noexcept;
   std::optional<TimestampSecs> getLastReviewDate() const noexcept;
 
@@ -35,7 +33,6 @@ public:
   void setCardTypeId(std::int64_t cardTypeId);
   void setFields(std::map<Uuid, std::string> fields);
   void setTags(std::set<std::string> tags);
-  void setSchedulingState(const scheduling::SchedulingState& schedulingState);
   void setDueDate(TimestampSecs dueDate);
   void setLastReviewDate(TimestampSecs lastReviewDate);
 
@@ -52,7 +49,6 @@ private:
   std::set<std::string> tags_;
 
   /* Scheduling information */
-  scheduling::SchedulingState schedulingState_;
   std::optional<TimestampSecs> dueDate_;
   std::optional<TimestampSecs> lastReviewDate_;
 };

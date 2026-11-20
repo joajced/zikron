@@ -5,36 +5,9 @@ namespace zikron::persistence {
 namespace {
 
 constexpr auto selectCard = R"sql(
-  SELECT id, deck_id, date_created, date_modified, state, new_position,
-         remaining_steps, scheduled_secs, elapsed_secs,
-         scheduled_days, elapsed_days, lapses,
-         learning_stability, learning_difficulty, review_stability, review_difficulty,
-         card_type_id
+  SELECT id, deck_id, date_created, date_modified, card_type_id
   FROM cards
 )sql";
-
-std::uint32_t readUnsigned(SqliteStatement& statement, int column) {
-  const auto value = statement.columnInt64(column);
-  if (statement.isNull(column) || value < 0
-      || value > std::numeric_limits<std::uint32_t>::max()) {
-    throw std::runtime_error{"Invalid stored scheduling integer"};
-  }
-  return static_cast<std::uint32_t>(value);
-}
-
-std::optional<scheduling::FsrsMemoryState> readMemory(SqliteStatement& statement, int column) {
-  if (statement.isNull(column) && statement.isNull(column + 1)) return std::nullopt;
-  const auto stability = statement.columnDouble(column);
-  const auto difficulty = statement.columnDouble(column + 1);
-  if (statement.isNull(column) || statement.isNull(column + 1)
-      || !std::isfinite(stability) || !std::isfinite(difficulty)
-      || std::abs(stability) > std::numeric_limits<float>::max()
-      || std::abs(difficulty) > std::numeric_limits<float>::max()) {
-    throw std::runtime_error{"Invalid stored memory state"};
-  }
-  return scheduling::FsrsMemoryState{
-    static_cast<float>(stability), static_cast<float>(difficulty)};
-}
 
 }
 
@@ -46,29 +19,15 @@ CardRepository::CardRepository(SqliteDatabase& database) noexcept
 bool CardRepository::saveCard(const zikron::cards::Card& card) {
   lastError_.clear();
   lastSaveError_ = SaveError::Database;
+  // Existing development databases require this legacy column on insert.
+  // It is not part of Card; updates preserve any previously stored value.
   constexpr auto sql = R"sql(
-    INSERT INTO cards (
-      id, deck_id, date_created, date_modified, state, new_position,
-      remaining_steps, scheduled_secs, elapsed_secs,
-      scheduled_days, elapsed_days, lapses,
-      learning_stability, learning_difficulty, review_stability, review_difficulty, card_type_id
-    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+    INSERT INTO cards (id, deck_id, date_created, date_modified, card_type_id, state)
+    VALUES (?1, ?2, ?3, ?4, ?5, 0)
     ON CONFLICT(id) DO UPDATE SET
       deck_id = excluded.deck_id,
       card_type_id = excluded.card_type_id,
-      date_modified = excluded.date_modified,
-      state = excluded.state,
-      new_position = excluded.new_position,
-      remaining_steps = excluded.remaining_steps,
-      scheduled_secs = excluded.scheduled_secs,
-      elapsed_secs = excluded.elapsed_secs,
-      scheduled_days = excluded.scheduled_days,
-      elapsed_days = excluded.elapsed_days,
-      lapses = excluded.lapses,
-      learning_stability = excluded.learning_stability,
-      learning_difficulty = excluded.learning_difficulty,
-      review_stability = excluded.review_stability,
-      review_difficulty = excluded.review_difficulty
+      date_modified = excluded.date_modified
   )sql";
 
   try {
@@ -108,58 +67,12 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
     removeTags.execute();
 
     auto statement = database_.prepare(sql);
-    statement.bindInt64(17, card.getCardTypeId());
+    statement.bindInt64(5, card.getCardTypeId());
     statement.bindText(1, card.getId().toString());
     statement.bindInt64(2, card.getDeckId());
     statement.bindInt64(3, card.getDateCreated().time_since_epoch().count());
     statement.bindInt64(4, card.getDateModified().time_since_epoch().count());
 
-    const auto bindMemory = [&](int index, const std::optional<scheduling::FsrsMemoryState>& memory) {
-      if (memory) {
-        if (!std::isfinite(memory->stability_) || !std::isfinite(memory->difficulty_)) {
-          lastError_ = "Memory state must contain finite numbers";
-          return;
-        }
-        statement.bindDouble(index, memory->stability_);
-        statement.bindDouble(index + 1, memory->difficulty_);
-      }
-    };
-    const auto bindLearning = [&](const scheduling::LearnState& state) {
-      statement.bindInt64(7, state.remainingSteps_);
-      statement.bindInt64(8, state.scheduledSecs_);
-      statement.bindInt64(9, state.elapsedSecs_);
-      bindMemory(13, state.memoryState_);
-    };
-    const auto bindReview = [&](const scheduling::ReviewState& state) {
-      statement.bindInt64(10, state.scheduledDays_);
-      statement.bindInt64(11, state.elapsedDays_);
-      statement.bindInt64(12, state.lapses_);
-      bindMemory(15, state.memoryState_);
-    };
-
-    // Explicit persistence tags: independent of the variant's alternative ordering.
-    // Unbound parameters are NULL, clearing irrelevant fields on state changes.
-    std::visit([&](const auto& state) {
-      using StateType = std::remove_cvref_t<decltype(state)>;
-      if constexpr (std::is_same_v<StateType, scheduling::NewState>) {
-        statement.bindInt64(5, 0);
-        statement.bindInt64(6, state.position_);
-      } else if constexpr (std::is_same_v<StateType, scheduling::LearnState>) {
-        statement.bindInt64(5, 1);
-        bindLearning(state);
-      } else if constexpr (std::is_same_v<StateType, scheduling::ReviewState>) {
-        statement.bindInt64(5, 2);
-        bindReview(state);
-      } else if constexpr (std::is_same_v<StateType, scheduling::RelearnState>) {
-        statement.bindInt64(5, 3);
-        bindLearning(state.learning_);
-        bindReview(state.review_);
-      }
-    }, card.getSchedulingState().getState());
-
-    if (!lastError_.empty()) {
-      return false;
-    }
     statement.execute();
     for (const auto& [id, value] : card.getFields()) {
       auto field = database_.prepare(
@@ -189,31 +102,9 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
 cards::Card CardRepository::readCard(SqliteStatement& statement) {
   cards::Card result{
     Uuid::fromString(statement.columnText(0)),
-    statement.columnInt64(1), statement.columnInt64(16),
+    statement.columnInt64(1), statement.columnInt64(4),
     TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}},
     TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}};
-  const auto learning = [&] {
-    return scheduling::LearnState{
-      .remainingSteps_=readUnsigned(statement, 6),
-      .scheduledSecs_=readUnsigned(statement, 7),
-      .elapsedSecs_=readUnsigned(statement, 8),
-      .memoryState_=readMemory(statement, 12)};
-  };
-  const auto review = [&] {
-    return scheduling::ReviewState{
-      .scheduledDays_=readUnsigned(statement, 9),
-      .elapsedDays_=readUnsigned(statement, 10),
-      .lapses_=readUnsigned(statement, 11),
-      .memoryState_=readMemory(statement, 14)};
-  };
-  if (statement.isNull(4)) throw std::runtime_error{"Missing stored card state"};
-  switch (statement.columnInt64(4)) {
-    case 0: result.setSchedulingState(scheduling::NewState{.position_=readUnsigned(statement, 5)}); break;
-    case 1: result.setSchedulingState(learning()); break;
-    case 2: result.setSchedulingState(review()); break;
-    case 3: result.setSchedulingState(scheduling::RelearnState{.learning_=learning(), .review_=review()}); break;
-    default: throw std::runtime_error{"Unknown stored card state"};
-  }
   auto fields = database_.prepare(
     "SELECT field_id, value FROM card_field_values WHERE card_id=?1");
   fields.bindText(1, result.getId().toString());

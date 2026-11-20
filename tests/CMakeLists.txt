@@ -4,7 +4,6 @@ add_executable(zikron_tests
   card_test.cpp
   card_repository_test.cpp
   deck_repository_test.cpp
-  scheduling_state_test.cpp
 )
 target_compile_features(zikron_tests PRIVATE cxx_std_23)
 target_link_libraries(zikron_tests PRIVATE zikron_services unofficial::sqlite3::sqlite3 GTest::gtest_main)

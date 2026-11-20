@@ -25,12 +25,12 @@ add_library(zikron_core STATIC
   src/cards/Card.cpp
   src/cards/CardType.cpp
   src/decks/Deck.cpp
-        src/scheduling/FSRS.cpp
+  src/scheduling/Fsrs7.cpp
   include/zikron/Uuid.hpp
   include/zikron/cards/Card.hpp
   include/zikron/cards/CardType.hpp
   include/zikron/decks/Deck.hpp
-        include/zikron/scheduling/FSRS.hpp
+  include/zikron/scheduling/Fsrs7.hpp
 )
 
 target_include_directories(zikron_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

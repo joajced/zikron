@@ -1,5 +1,7 @@
 #pragma once
 
+// TODO: Evaluate replacing import std by traditional headers to maximize compatibility
+
 import std;
 
 using TimestampSecs = std::chrono::sys_seconds;
@@ -31,21 +33,21 @@ inline const float LOG_MIN_T{std::log(MIN_T)};
 inline constexpr float DR_MIN{0.0001f};
 inline constexpr float DR_MAX{0.9999f};
 
-enum class CardRating : std::uint32_t {
-  AGAIN = 1,
-  HARD  = 2,
-  GOOD  = 3,
-  EASY  = 4
+enum class Grade : std::uint32_t {
+  Again = 1,
+  Hard  = 2,
+  Good  = 3,
+  Easy  = 4
 };
 
 struct MemoryState {
-  float stability;
-  float difficulty;
-  float stabilityFast;
+  float s_long;
+  float s_short;
+  float d;
 };
 
 struct FsrsReview {
-  CardRating rating;
+  Grade rating;
   float deltaT;
 };
 
@@ -64,21 +66,26 @@ public:
   using std::runtime_error::runtime_error;
 };
 
-class Fsrs {
+class Fsrs7 {
 public:
-  explicit Fsrs(std::array<float, 34> weights);
+  explicit Fsrs7(std::array<float, 34> params, float dr);
 
+  /*
   float initStability(CardRating cardRating) const;
   float initDifficulty(CardRating cardRating) const;
   void curve(float t, MemoryState state);
-  float nextInterval(MemoryState state, float desiredRetention);
+  */
+  float calculateInterval(MemoryState state, float dr);
 
 private:
+  /*
   float nextStability(float d, float s, float r);
   MemoryState nextState(MemoryState state, std::uint32_t elapsedDays, CardRating rating, float r);
+  */
 
-  const std::array<float, 34> weights_;
-  const float logSMax_;
+  std::array<float, 34> params_;
+  float dr_;
+  // const float logSMax_;
 };
 
 }

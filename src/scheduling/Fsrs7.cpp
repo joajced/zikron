@@ -1,52 +1,34 @@
-#include <zikron/scheduling/Fsrs.hpp>
+#include <zikron/scheduling/Fsrs7.hpp>
 
 namespace zikron::scheduling {
-namespace {
 
-void prepareFast(std::array<float, 34> weights, float s) {
-
-}
-
-void fastComponent(float t, CurveParameters params) {
-
-}
-
-CurveParameters prepareCurve(std::array<float, 34> weights, MemoryState state) {
-  // TODO: Implement
-  return 0.0f;
-}
-
-float computeCurve(float t, CurveParameters params) {
-  // TODO: Implement
-  return 0.0f;
-}
-
-}
-
-Fsrs::Fsrs(std::array<float, 34> weights)
-  : weights_{weights}
-  , logSMax_{std::log(S_MAX)}
+Fsrs7::Fsrs7(std::array<float, 34> params, float dr)
+  : params_{params}
+  , dr_{dr}
 {}
 
-float Fsrs::initStability(CardRating cardRating) const {
+/*
+float Fsrs7::initStability(CardRating cardRating) const {
   return std::clamp(weights_.at(static_cast<std::uint32_t>(cardRating) - 1), S_MIN, S_MAX);
 }
 
-float Fsrs::initDifficulty(CardRating cardRating) const {
+float Fsrs7::initDifficulty(CardRating cardRating) const {
   return weights_.at(4) - std::exp(weights_.at(5) * (static_cast<std::uint32_t>(cardRating) - 1)) + 1;
 }
 
-void Fsrs::curve(float t, MemoryState state) {
+void Fsrs7::curve(float t, MemoryState state) {
   return computeCurve(t, prepareCurve(weights_, state));
 }
+*/
 
-float Fsrs::nextInterval(MemoryState state, float desiredRetention) {
-  if (!std::isfinite(desiredRetention) ||
-      desiredRetention <= 0.0f ||
-      desiredRetention >= 1.0f) {
+float Fsrs7::calculateInterval(MemoryState state, float dr) {
+  if (!std::isfinite(dr) ||
+      dr <= 0.0f ||
+      dr >= 1.0f) {
     throw new FsrsValidationError("Desired retention rate should be in the range (0,1)");
   }
 
+  /*
   const float target{std::clamp(desiredRetention, DR_MIN, DR_MAX)};
   if (target >= DR_MAX) return 0.0f;
 
@@ -69,20 +51,21 @@ float Fsrs::nextInterval(MemoryState state, float desiredRetention) {
 
   float low{0.0f};
   float high{std::min(std::max(maxStability, 1.0f), S_MAX)};
+  */
 
-  // TODO: Stuff
-
-  return (low + high) / 2;
+  return 0.0f;
 }
 
-float Fsrs::nextStability(float d, float s, float r) {
+/*
+float Fsrs7::nextStability(float d, float s, float r) {
   // TODO: Implement
   return 0.0f;
 }
 
-MemoryState Fsrs::nextState(MemoryState state, std::uint32_t elapsedDays, CardRating rating, float r) {
+MemoryState Fsrs7::nextState(MemoryState state, std::uint32_t elapsedDays, CardRating rating, float r) {
   // TODO: Implement
   return MemoryState{.stability = 0.0f, .difficulty = 0.0f, .stabilityFast = 0.0f};
 }
+*/
 
 }

@@ -41,49 +41,6 @@ Json::Value toJson(const cards::Card& card) {
   result["tags"] = Json::Value{Json::arrayValue};
   for (const auto& tag : card.getTags()) result["tags"].append(tag);
 
-  const auto memory = [](const std::optional<scheduling::FsrsMemoryState>& state) {
-    Json::Value value;
-    if (state) {
-      value["stability"] = state->stability_;
-      value["difficulty"] = state->difficulty_;
-    }
-    return value;
-  };
-  const auto learning = [&](const scheduling::LearnState& state) {
-    Json::Value value;
-    value["remainingSteps"] = state.remainingSteps_;
-    value["scheduledSecs"] = state.scheduledSecs_;
-    value["elapsedSecs"] = state.elapsedSecs_;
-    value["memoryState"] = memory(state.memoryState_);
-    return value;
-  };
-  const auto review = [&](const scheduling::ReviewState& state) {
-    Json::Value value;
-    value["scheduledDays"] = state.scheduledDays_;
-    value["elapsedDays"] = state.elapsedDays_;
-    value["lapses"] = state.lapses_;
-    value["memoryState"] = memory(state.memoryState_);
-    return value;
-  };
-  result["schedulingState"] = std::visit([&](const auto& state) {
-    using State = std::remove_cvref_t<decltype(state)>;
-    Json::Value value;
-    if constexpr (std::is_same_v<State, scheduling::NewState>) {
-      value["kind"] = "new";
-      value["position"] = state.position_;
-    } else if constexpr (std::is_same_v<State, scheduling::LearnState>) {
-      value = learning(state);
-      value["kind"] = "learn";
-    } else if constexpr (std::is_same_v<State, scheduling::ReviewState>) {
-      value = review(state);
-      value["kind"] = "review";
-    } else {
-      value["kind"] = "relearn";
-      value["learning"] = learning(state.learning_);
-      value["review"] = review(state.review_);
-    }
-    return value;
-  }, card.getSchedulingState().getState());
   return result;
 }
 
