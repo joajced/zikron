@@ -70,18 +70,13 @@ class Fsrs7 {
 public:
   explicit Fsrs7(std::array<float, 34> params, float dr);
 
-  /*
-  float initStability(CardRating cardRating) const;
-  float initDifficulty(CardRating cardRating) const;
-  void curve(float t, MemoryState state);
-  */
-  float calculateInterval(MemoryState state, float dr);
+  float calculateInterval(MemoryState state, float t, Grade g);
 
 private:
-  /*
-  float nextStability(float d, float s, float r);
-  MemoryState nextState(MemoryState state, std::uint32_t elapsedDays, CardRating rating, float r);
-  */
+  float calculateRetrievability(float t, MemoryState state);
+  float updateStabilityLong(float s_long, float d, float r, Grade g);
+  float updateStabilityShort(float s_short, float r, Grade g);
+  float updateDifficulty(float d, float r, Grade g);
 
   std::array<float, 34> params_;
   float dr_;

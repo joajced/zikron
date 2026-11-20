@@ -21,51 +21,76 @@ void Fsrs7::curve(float t, MemoryState state) {
 }
 */
 
-float Fsrs7::calculateInterval(MemoryState state, float dr) {
+float Fsrs7::calculateInterval(MemoryState state, float t, Grade g) {
+  float s_long{state.s_long}; // Long-term stability
+  float s_short{state.s_short}; // Short-term stability
+  float d{state.d}; // Difficulty
+  float dr{dr_}; // Desired retention
+
   if (!std::isfinite(dr) ||
       dr <= 0.0f ||
       dr >= 1.0f) {
     throw new FsrsValidationError("Desired retention rate should be in the range (0,1)");
   }
 
-  /*
-  const float target{std::clamp(desiredRetention, DR_MIN, DR_MAX)};
-  if (target >= DR_MAX) return 0.0f;
+  /* 1. Calculate the current retrievability */
 
-  const float s{std::clamp(state.stability, S_MIN, S_MAX)};
-  const float sFast{std::clamp(state.stabilityFast, S_FAST_MIN, S_Fast_MAX)};
-  const float maxStability{std::max(s, sFast)};
-  const CurveParameters params{prepareCurve(weights_, state)};
-  float logT{std::log(maxStability)};
-  for (int i{0}; i < 7; ++i) {
-    logT = std::clamp(logT, LOG_MIN_T, S_MAX);
-    const float t{std::clamp(std::exp(logT), MIN_T, S_MAX)};
-    // TODO: Stuff
-  }
+  float r{calculateRetrievability(t, state)};
 
-  const float interval{std::clamp(std::exp(logT), 0.0f, S_MAX)};
+  /* 2. Update the current memory state */
 
-  if (std::abs(computeCurve(interval, params))) {
-    return interval;
-  }
+  MemoryState newState{
+    .s_long = updateStabilityLong(s_long, d, r, g),
+    .s_short = updateStabilityShort(s_short, r, g),
+    .d = updateDifficulty(d, r, g)
+  };
 
-  float low{0.0f};
-  float high{std::min(std::max(maxStability, 1.0f), S_MAX)};
-  */
+  /* 3. Update the retrievability iteratively */
 
   return 0.0f;
 }
 
-/*
-float Fsrs7::nextStability(float d, float s, float r) {
-  // TODO: Implement
-  return 0.0f;
+float Fsrs7::calculateRetrievability(float t, MemoryState state) {
+
 }
 
-MemoryState Fsrs7::nextState(MemoryState state, std::uint32_t elapsedDays, CardRating rating, float r) {
-  // TODO: Implement
-  return MemoryState{.stability = 0.0f, .difficulty = 0.0f, .stabilityFast = 0.0f};
+float Fsrs7::updateStabilityLong(const float s_long, const float d, const float r, const Grade g) {
+  const float a{7};
+
+  /* Case A: Lapse */
+
+  if (g == Grade::Again) {
+    const float s_fail{
+      params_.at(a + 3) *
+      (std::pow(s_long + 1, params_.at(a + 4)) - 1) *
+      std::exp((1 - r) * params_.at(a + 5))
+    };
+
+    return std::min(s_long, s_fail);
+  }
+
+  /* Case B: Success */
+
+  // Rating multipliers
+  const float h{g == Grade::Hard ? params_.at(a + 6) : 1};
+  const float e{g == Grade::Easy ? params_.at(a + 7) : 1};
+
+  const float s_inc{
+    1 + std::exp(params_.at(a) - 1.5f) *
+    (11 - d) * std::pow(s_long, -params_.at(a + 1)) *
+    (std::exp((1 - r) * params_.at(a + 2)) - 1) *
+    h * e
+  };
+
+  return s_long * s_inc;
 }
-*/
+
+float Fsrs7::updateStabilityShort(float s_short, float r, Grade g) {
+
+}
+
+float Fsrs7::updateDifficulty(float d, float r, Grade g) {
+
+}
 
 }
