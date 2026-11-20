@@ -7,20 +7,6 @@ Fsrs7::Fsrs7(std::array<float, 34> params, float dr)
   , dr_{dr}
 {}
 
-/*
-float Fsrs7::initStability(CardRating cardRating) const {
-  return std::clamp(weights_.at(static_cast<std::uint32_t>(cardRating) - 1), S_MIN, S_MAX);
-}
-
-float Fsrs7::initDifficulty(CardRating cardRating) const {
-  return weights_.at(4) - std::exp(weights_.at(5) * (static_cast<std::uint32_t>(cardRating) - 1)) + 1;
-}
-
-void Fsrs7::curve(float t, MemoryState state) {
-  return computeCurve(t, prepareCurve(weights_, state));
-}
-*/
-
 float Fsrs7::calculateInterval(const MemoryState state, const float t, const Grade g) const {
   float s_long{state.s_long}; // Long-term stability
   float s_short{state.s_short}; // Short-term stability
@@ -33,14 +19,14 @@ float Fsrs7::calculateInterval(const MemoryState state, const float t, const Gra
     throw new FsrsValidationError("Desired retention rate should be in the range (0,1)");
   }
 
-  /* 1. Calculate the current retrievability */
+  /* 1. Calculate the retrievability */
 
-  float r{calculateRetrievability(t, state)};
+  const float r{calculateRetrievability(t, s_long, s_short, d)};
 
   /* 2. Update the current memory state */
 
   const float s_long_new{updateStabilityLong(s_long, d, r, g)};
-  const float s_short_new{updateStabilityShort(s_short, d, r, g, s_long_new)};
+  const float s_short_new{updateStabilityShort(s_short, d, r, g, s_long_new)}; // TODO: Change to r_short
   const float d_new{updateDifficulty(d, r, g)};
 
   MemoryState newState{
@@ -54,8 +40,23 @@ float Fsrs7::calculateInterval(const MemoryState state, const float t, const Gra
   return 0.0f;
 }
 
-float Fsrs7::calculateRetrievability(float t, MemoryState state) const {
+float Fsrs7::calculateRetrievability(const float t, const float s_long, const float s_short, const float d) const {
+  // Short-term component
+  const float d_short{params_.at(23) * std::pow(s_short,params_.at(33) - 0.3f)};
+  const float f_short{std::pow(params_.at(25), -(1 / d_short)) - 1};
+  const float r_short{std::pow((1 + f_short * (t / s_short)), -d_short)};
 
+  // Long-term component
+  const float d_long{params_.at(24)};
+  const float f_long{std::pow(params_.at(26), -(1 / d_long)) - 1};
+  const float r_long{std::pow(1 + f_long * (t / s_long) * std::exp((params_.at(32) - 0.3f) * (d - 5)), -d_long)};
+
+  // Component weights
+  const float w_short{params_.at(27) * std::pow(s_short, -params_.at(29))};
+  const float w_long{params_.at(28) * std::pow(s_long, params_.at(30)) * std::exp((params_.at(31) - 0.5f) * (d - 5))};
+
+  const float r{(w_short * r_short + w_long * r_long) / (w_short + w_long)};
+  return r;
 }
 
 float Fsrs7::initStabilityLong(const Grade g) const {

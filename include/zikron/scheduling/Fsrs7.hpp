@@ -73,7 +73,7 @@ public:
   float calculateInterval(MemoryState state, float t, Grade g) const;
 
 private:
-  float calculateRetrievability(float t, MemoryState state) const;
+  float calculateRetrievability(float t, float s_long, float s_short, float d) const;
   float initStabilityLong(Grade g) const;
   float updateStabilityLong(float s_long, float d, float r, Grade g) const;
   float initStabilityShort(float s_long) const;
