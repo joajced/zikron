@@ -39,10 +39,14 @@ float Fsrs7::calculateInterval(const MemoryState state, const float t, const Gra
 
   /* 2. Update the current memory state */
 
+  const float s_long_new{updateStabilityLong(s_long, d, r, g)};
+  const float s_short_new{updateStabilityShort(s_short, d, r, g, s_long_new)};
+  const float d_new{updateDifficulty(d, r, g)};
+
   MemoryState newState{
-    .s_long = updateStabilityLong(s_long, d, r, g),
-    .s_short = updateStabilityShort(s_short, r, g),
-    .d = updateDifficulty(d, r, g)
+    .s_long = s_long_new,
+    .s_short = s_short_new,
+    .d = d_new
   };
 
   /* 3. Update the retrievability iteratively */
@@ -94,8 +98,36 @@ float Fsrs7::initStabilityShort(const float s_long) const {
   return 0.8f * s_long;
 }
 
-float Fsrs7::updateStabilityShort(const float s_short, const float r, const Grade g) const {
-  return 0.0f;
+float Fsrs7::updateStabilityShort(const float s_short, const float d, const float r_short, const Grade g, const float s_long_new) const {
+  constexpr float a{15};
+
+  /* Case A: Lapse */
+
+  if (g == Grade::Again) {
+    const float s_fail{
+      params_.at(a + 3) *
+      (std::pow(s_short + 1, params_.at(a + 4)) - 1) *
+      std::exp((1 - r_short) * params_.at(a + 5))
+    };
+
+    return std::min(s_short, s_fail);
+  }
+
+  /* Case B: Success */
+
+  // Rating multipliers
+  const float h{g == Grade::Hard ? params_.at(a + 6) : 1};
+  const float e{g == Grade::Easy ? params_.at(a + 7) : 1};
+
+  const float s_inc{
+    1 + std::exp(params_.at(a) - 1.5f) *
+    (11 - d) * std::pow(s_short, -params_.at(a + 1)) *
+    (std::exp((1 - r_short) * params_.at(a + 2)) - 1) *
+    h * e
+  };
+
+  const float s_short_new {s_short * s_inc};
+  return std::min(s_short_new, 0.8f * s_long_new);
 }
 
 float Fsrs7::initDifficulty(const Grade g) const {
