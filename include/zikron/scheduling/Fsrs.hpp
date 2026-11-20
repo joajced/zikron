@@ -38,34 +38,46 @@ enum class CardRating : std::uint32_t {
   EASY  = 4
 };
 
-
-
-
 struct MemoryState {
   float stability;
   float difficulty;
   float stabilityFast;
 };
 
-
 struct FsrsReview {
   CardRating rating;
   float deltaT;
 };
 
+struct CurveParameters {
+  fast: { decay: number; scale: number }
+  decay: number
+  scale: number
+  weight1: number
+  weight2: number
+  total: number
+};
 
-
+class FsrsValidationError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
 
 class Fsrs {
 public:
+  explicit Fsrs(std::array<float, 34> weights);
 
-  float nextInterval(MemoryState memoryState, float desiredRetention);
+  float initStability(CardRating cardRating) const;
+  float initDifficulty(CardRating cardRating) const;
+  void curve(float t, MemoryState state);
+  float nextInterval(MemoryState state, float desiredRetention);
 
 private:
-
   float nextStability(float d, float s, float r);
-  MemoryState nextState(MemoryState memoryState, std::uint32_t elapsedDays, CardRating rating, float r);
+  MemoryState nextState(MemoryState state, std::uint32_t elapsedDays, CardRating rating, float r);
 
+  const std::array<float, 34> weights_;
+  const float logSMax_;
 };
 
 }
