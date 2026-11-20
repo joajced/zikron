@@ -21,7 +21,7 @@ void Fsrs7::curve(float t, MemoryState state) {
 }
 */
 
-float Fsrs7::calculateInterval(MemoryState state, float t, Grade g) {
+float Fsrs7::calculateInterval(const MemoryState state, const float t, const Grade g) const {
   float s_long{state.s_long}; // Long-term stability
   float s_short{state.s_short}; // Short-term stability
   float d{state.d}; // Difficulty
@@ -50,12 +50,12 @@ float Fsrs7::calculateInterval(MemoryState state, float t, Grade g) {
   return 0.0f;
 }
 
-float Fsrs7::calculateRetrievability(float t, MemoryState state) {
+float Fsrs7::calculateRetrievability(float t, MemoryState state) const {
 
 }
 
-float Fsrs7::updateStabilityLong(const float s_long, const float d, const float r, const Grade g) {
-  const float a{7};
+float Fsrs7::updateStabilityLong(const float s_long, const float d, const float r, const Grade g) const {
+  constexpr float a{7};
 
   /* Case A: Lapse */
 
@@ -85,12 +85,25 @@ float Fsrs7::updateStabilityLong(const float s_long, const float d, const float 
   return s_long * s_inc;
 }
 
-float Fsrs7::updateStabilityShort(float s_short, float r, Grade g) {
-
+float Fsrs7::updateStabilityShort(const float s_short, const float r, const Grade g) const {
+  return 0.0f;
 }
 
-float Fsrs7::updateDifficulty(float d, float r, Grade g) {
+float Fsrs7::initDifficulty(const Grade g) const {
+  const auto g_int{std::to_underlying(g)};
+  return std::clamp(params_.at(4) - std::exp(params_.at(5) * (g_int - 1)), 1.0f, 10.0f);
+}
 
+float Fsrs7::updateDifficulty(const float d, const float r, const Grade g) const {
+  const float l{g == Grade::Again ? r + 0.1f : 1};
+  const auto g_int{std::to_underlying(g)};
+  const float delta_d{
+    -params_.at(6) *
+    (g_int - 3) *
+    ((10 - d) / 9) * l
+  };
+
+  return std::clamp(0.01f * initDifficulty(Grade::Easy) + 0.99f * (d + delta_d), 1.0f, 10.0f);
 }
 
 }
