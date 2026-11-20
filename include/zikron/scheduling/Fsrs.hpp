@@ -50,12 +50,13 @@ struct FsrsReview {
 };
 
 struct CurveParameters {
-  fast: { decay: number; scale: number }
-  decay: number
-  scale: number
-  weight1: number
-  weight2: number
-  total: number
+  float fastDecay;
+  float fastScale;
+  float decay;
+  float scale;
+  float weight1;
+  float weight2;
+  float total;
 };
 
 class FsrsValidationError : public std::runtime_error {
