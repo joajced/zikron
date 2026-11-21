@@ -1,8 +1,8 @@
 #pragma once
 
-#include <zikron/scheduling/Fsrs7.hpp>
+#include <zikron/review/Fsrs7.hpp>
 
-namespace zikron::scheduling {
+namespace zikron::review {
 
 struct PreviousReview {
   MemoryState memoryState;

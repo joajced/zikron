@@ -1,6 +1,6 @@
-#include <zikron/scheduling/Scheduler.hpp>
+#include <zikron/review/Scheduler.hpp>
 
-namespace zikron::scheduling {
+namespace zikron::review {
 
 Scheduler::Scheduler(Fsrs7 fsrs)
   : fsrs_{std::move(fsrs)}

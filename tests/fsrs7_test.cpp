@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
-#include <zikron/scheduling/Fsrs7.hpp>
+#include <zikron/review/Fsrs7.hpp>
 
 namespace {
 
-using namespace zikron::scheduling;
+using namespace zikron::review;
 
 TEST(Fsrs7, FirstReviewMatchesUpstreamReferenceExamples) {
   // fsrs-rs src/inference.rs next_states doctest, 34-weight FSRS-7 defaults.

@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
-#include <zikron/scheduling/Scheduler.hpp>
+#include <zikron/review/Scheduler.hpp>
 
 namespace {
 
-using namespace zikron::scheduling;
+using namespace zikron::review;
 using namespace std::chrono;
 
 TEST(Scheduler, FirstReviewCalculatesIntervalsForAllGradesWithoutPreviousState) {

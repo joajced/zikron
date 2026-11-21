@@ -4,7 +4,7 @@ import std;
 
 using TimestampSecs = std::chrono::sys_seconds;
 
-namespace zikron::scheduling {
+namespace zikron::review {
 
 inline constexpr double INIT_S_MAX{100.0};
 
