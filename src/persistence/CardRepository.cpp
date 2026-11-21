@@ -90,6 +90,33 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
       statement.bindText(2, tag);
       statement.execute();
     }
+    auto review = database_.prepare(
+      "INSERT INTO card_review_state (card_id, s_long, s_short, difficulty, last_review_date, due_date)"
+      " VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+      " ON CONFLICT(card_id) DO UPDATE SET s_long=excluded.s_long, s_short=excluded.s_short,"
+      " difficulty=excluded.difficulty, last_review_date=excluded.last_review_date,"
+      " due_date=excluded.due_date");
+    review.bindText(1, card.getId().toString());
+    if (const auto state = card.getMemoryState()) {
+      review.bindDouble(2, state->s_long);
+      review.bindDouble(3, state->s_short);
+      review.bindDouble(4, state->d);
+    } else {
+      review.bindNull(2);
+      review.bindNull(3);
+      review.bindNull(4);
+    }
+    if (const auto date = card.getLastReviewDate()) {
+      review.bindInt64(5, date->time_since_epoch().count());
+    } else {
+      review.bindNull(5);
+    }
+    if (const auto date = card.getDueDate()) {
+      review.bindInt64(6, date->time_since_epoch().count());
+    } else {
+      review.bindNull(6);
+    }
+    review.execute();
     transaction.commit();
   } catch (const SqliteError& error) {
     lastError_ = error.what();
@@ -118,6 +145,22 @@ cards::Card CardRepository::readCard(SqliteStatement& statement) {
   std::set<std::string> names;
   while (tags.step()) names.insert(tags.columnText(0));
   result.setTags(std::move(names));
+  auto review = database_.prepare(
+    "SELECT s_long, s_short, difficulty, last_review_date, due_date"
+    " FROM card_review_state WHERE card_id=?1");
+  review.bindText(1, result.getId().toString());
+  if (review.step()) {
+    if (!review.isNull(0)) {
+      result.setMemoryState(zikron::review::MemoryState{
+        review.columnDouble(0), review.columnDouble(1), review.columnDouble(2)});
+    }
+    if (!review.isNull(3)) {
+      result.setLastReviewDate(TimestampSecs{std::chrono::seconds{review.columnInt64(3)}});
+    }
+    if (!review.isNull(4)) {
+      result.setDueDate(TimestampSecs{std::chrono::seconds{review.columnInt64(4)}});
+    }
+  }
   return result;
 }
 

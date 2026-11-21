@@ -49,6 +49,14 @@ const std::set<std::string>& Card::getTags() const noexcept {
   return tags_;
 }
 
+std::optional<review::MemoryState> Card::getMemoryState() const noexcept {
+  return memoryState_;
+}
+
+void Card::setMemoryState(std::optional<review::MemoryState> memoryState) {
+  memoryState_ = memoryState;
+}
+
 std::optional<TimestampSecs> Card::getDueDate() const noexcept {
   return dueDate_;
 }

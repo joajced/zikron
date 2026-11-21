@@ -3,7 +3,7 @@ find_package(GTest CONFIG REQUIRED)
 add_executable(zikron_tests
   card_test.cpp
   fsrs7_test.cpp
-  scheduler_test.cpp
+  review_service_test.cpp
   card_repository_test.cpp
   deck_repository_test.cpp
 )

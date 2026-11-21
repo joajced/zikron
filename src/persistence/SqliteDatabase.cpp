@@ -38,6 +38,10 @@ void SqliteStatement::bindInt64(int parameter, std::int64_t value) {
   checkBinding(sqlite3_bind_int64(statement_.get(), parameter, value));
 }
 
+void SqliteStatement::bindNull(int parameter) {
+  checkBinding(sqlite3_bind_null(statement_.get(), parameter));
+}
+
 void SqliteStatement::bindDouble(int parameter, double value) {
   checkBinding(sqlite3_bind_double(statement_.get(), parameter, value));
 }
@@ -209,6 +213,16 @@ void SqliteDatabase::initializeSchema() {
       review_stability REAL,
       review_difficulty REAL,
       UNIQUE (id, card_type_id)
+    );
+    CREATE TABLE IF NOT EXISTS card_review_state (
+      card_id TEXT PRIMARY KEY NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      s_long REAL,
+      s_short REAL,
+      difficulty REAL,
+      last_review_date INTEGER,
+      due_date INTEGER,
+      CHECK ((s_long IS NULL AND s_short IS NULL AND difficulty IS NULL)
+          OR (s_long IS NOT NULL AND s_short IS NOT NULL AND difficulty IS NOT NULL))
     );
     CREATE INDEX IF NOT EXISTS cards_deck_id ON cards(deck_id, date_created, id);
     CREATE INDEX IF NOT EXISTS cards_card_type_id ON cards(card_type_id, date_created, id);

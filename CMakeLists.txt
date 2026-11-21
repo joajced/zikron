@@ -26,13 +26,11 @@ add_library(zikron_core STATIC
   src/cards/CardType.cpp
   src/decks/Deck.cpp
   src/review/Fsrs7.cpp
-  src/review/Scheduler.cpp
   include/zikron/Uuid.hpp
   include/zikron/cards/Card.hpp
   include/zikron/cards/CardType.hpp
   include/zikron/decks/Deck.hpp
   include/zikron/review/Fsrs7.hpp
-  include/zikron/review/Scheduler.hpp
 )
 
 target_include_directories(zikron_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -65,9 +63,11 @@ add_library(zikron_services STATIC
   src/cards/CardService.cpp
   src/cards/CardTypeService.cpp
   src/decks/DeckService.cpp
+  src/review/ReviewService.cpp
   include/zikron/cards/CardService.hpp
   include/zikron/cards/CardTypeService.hpp
   include/zikron/decks/DeckService.hpp
+  include/zikron/review/ReviewService.hpp
 )
 target_link_libraries(zikron_services PUBLIC zikron_core zikron_persistence)
 set_target_properties(zikron_services PROPERTIES CXX_MODULE_STD ON)
