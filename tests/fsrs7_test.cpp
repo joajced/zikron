@@ -16,7 +16,7 @@ TEST(Fsrs7, FirstReviewMatchesUpstreamReferenceExamples) {
   const Fsrs7 fsrs;
   for (std::size_t i{0}; i < expected.size(); ++i) {
     const auto grade = static_cast<Grade>(i + 1);
-    const auto result = fsrs.review(std::nullopt, 0.0, grade);
+    const auto result = fsrs.calculateOutcome(std::nullopt, 0.0, grade);
     EXPECT_NEAR(result.memoryState.s_long, expected.at(i).s_long, 1e-6);
     EXPECT_NEAR(result.memoryState.s_short, expected.at(i).s_short, 2e-6);
     EXPECT_NEAR(result.memoryState.d, expected.at(i).d, 1e-6);
@@ -48,12 +48,12 @@ TEST(Fsrs7, ReviewUpdatesMatchHighPrecisionEquationValues) {
   }};
   for (std::size_t i{0}; i < expected.size(); ++i) {
     const auto grade = static_cast<Grade>(i + 1);
-    const auto result = fsrs.review(state, 0.25, grade);
+    const auto result = fsrs.calculateOutcome(state, 0.25, grade);
     EXPECT_NEAR(result.memoryState.s_long, expected.at(i).s_long, 1e-5);
     EXPECT_NEAR(result.memoryState.s_short, expected.at(i).s_short, 3e-5);
     EXPECT_NEAR(result.memoryState.d, expected.at(i).d, 2e-6);
     EXPECT_NEAR(fsrs.calculateRetrievability(result.memoryState, result.interval), 0.9, 1e-6);
-    EXPECT_DOUBLE_EQ(fsrs.calculateInterval(state, 0.25, grade), result.interval);
+    EXPECT_DOUBLE_EQ(fsrs.calculateInterval(result.memoryState), result.interval);
   }
 }
 
@@ -73,12 +73,12 @@ TEST(Fsrs7, FastTraceUsesItsOwnRecallAndIsCappedOnlyOnLapse) {
 TEST(Fsrs7, SupportsZeroAndFractionalDayReviewsWithoutMutatingInput) {
   const Fsrs7 fsrs;
   const auto state = fsrs.initialState(Grade::Good);
-  const auto immediate = fsrs.review(state, 0.0, Grade::Good);
-  const auto later = fsrs.review(state, 0.25, Grade::Good);
+  const auto immediate = fsrs.calculateOutcome(state, 0.0, Grade::Good);
+  const auto later = fsrs.calculateOutcome(state, 0.25, Grade::Good);
   EXPECT_NE(immediate.memoryState.s_short, later.memoryState.s_short);
   EXPECT_NE(immediate.interval, later.interval);
   EXPECT_DOUBLE_EQ(state.s_long, DEFAULT_PARAMETERS.at(2));
-  const auto negative = fsrs.review(state, -1.0, Grade::Good);
+  const auto negative = fsrs.calculateOutcome(state, -1.0, Grade::Good);
   EXPECT_DOUBLE_EQ(negative.interval, immediate.interval);
   EXPECT_DOUBLE_EQ(negative.memoryState.d, immediate.memoryState.d);
 }
@@ -178,14 +178,14 @@ TEST(Fsrs7, RejectsInvalidParametersRetentionGradesAndNonfiniteInputs) {
   const Fsrs7 fsrs;
   for (const auto grade : {static_cast<Grade>(0), static_cast<Grade>(5)}) {
     EXPECT_THROW(fsrs.initialState(grade), FsrsValidationError);
-    EXPECT_THROW(fsrs.review(MemoryState{10, 2, 5}, 1.0, grade), FsrsValidationError);
+    EXPECT_THROW(fsrs.calculateOutcome(MemoryState{10, 2, 5}, 1.0, grade), FsrsValidationError);
   }
   for (const double value : {nan, inf, -inf}) {
     EXPECT_THROW(fsrs.calculateInterval({value, 2, 5}), FsrsValidationError);
     EXPECT_THROW(fsrs.calculateInterval({10, value, 5}), FsrsValidationError);
     EXPECT_THROW(fsrs.calculateInterval({10, 2, value}), FsrsValidationError);
     EXPECT_THROW(fsrs.calculateRetrievability({10, 2, 5}, value), FsrsValidationError);
-    EXPECT_THROW(fsrs.review(std::nullopt, value, Grade::Good), FsrsValidationError);
+    EXPECT_THROW(fsrs.calculateOutcome(std::nullopt, value, Grade::Good), FsrsValidationError);
   }
 }
 

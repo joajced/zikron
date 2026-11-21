@@ -1,7 +1,5 @@
 #pragma once
 
-// TODO: Evaluate replacing import std by traditional headers to maximize compatibility
-
 import std;
 
 using TimestampSecs = std::chrono::sys_seconds;
@@ -26,6 +24,13 @@ inline constexpr double MIN_T{1.0 / 86400.0}; // One second in days
 inline constexpr double DR_MIN{0.0001};
 inline constexpr double DR_MAX{0.9999};
 
+struct MemoryState {
+  double s_long;
+  double s_short;
+  double d;
+};
+
+
 enum class Grade : std::uint32_t {
   Again = 1,
   Hard  = 2,
@@ -33,55 +38,58 @@ enum class Grade : std::uint32_t {
   Easy  = 4
 };
 
-struct MemoryState {
-  double s_long;
-  double s_short;
-  double d;
-};
-
-struct FsrsReview {
-  Grade rating;
-  double deltaT;
-};
-
-struct CurveParameters {
-  double fastDecay;
-  double fastScale;
-  double decay;
-  double scale;
-  double weight1;
-  double weight2;
-  double total;
-};
-
 class FsrsValidationError : public std::runtime_error {
 public:
   using std::runtime_error::runtime_error;
 };
 
-struct ReviewResult {
+/**
+ * @brief Predicted memory state and raw interval for one grade.
+ */
+struct FsrsOutcome {
   MemoryState memoryState;
   double interval; // Fractional days from the review, before scheduler policies.
 };
 
+/**
+ * @brief Evaluates the FSRS-7 memory model using configured parameters and retention.
+ *
+ * The class is instantiated once per review session and is constructed using the configured
+ * FSRS 7 parameters and desired retention from the options group relevant to the current deck.
+ */
 class Fsrs7 {
 public:
   explicit Fsrs7(const std::array<double, 34>& params = DEFAULT_PARAMETERS, double dr = 0.9);
 
+  /**
+   * @brief Calculates the initial memory state for the first rating.
+   */
   MemoryState initialState(Grade g) const;
+
+  /**
+   * @brief Calculates the state after a rating, using elapsed time in days.
+   */
   MemoryState nextState(MemoryState state, double elapsedDays, Grade g) const;
-  ReviewResult review(std::optional<MemoryState> state, double elapsedDays, Grade g) const;
+
+  /**
+   * @brief Predicts a state and interval; nullopt represents the first rating.
+   */
+  FsrsOutcome calculateOutcome(const std::optional<MemoryState>& state, double elapsedDays, Grade g) const;
+
+  /**
+   * @brief Calculates recall probability after the given elapsed days.
+   */
   double calculateRetrievability(MemoryState state, double elapsedDays) const;
-  // Solve R(interval, state) = desired retention without changing state.
+
+  /**
+   * @brief Solves R(t, state) = desired retention, returning t in fractional days.
+   */
   double calculateInterval(MemoryState state) const;
-  // Convenience for an existing card when only the interval is needed.
-  double calculateInterval(MemoryState state, double elapsedDays, Grade g) const;
 
 private:
-  CurveParameters prepareCurve(MemoryState state) const;
-  double updateStability(double stability, double d, double r, Grade g, std::size_t offset) const;
+  double updateStability(double stability, double d, double r, Grade g, std::size_t a) const;
   double initStabilityLong(Grade g) const;
-  static double initStabilityShort(double s_long);
+  double initStabilityShort(double s_long) const;
   double initDifficulty(Grade g) const;
   double updateDifficulty(double d, double r, Grade g) const;
 

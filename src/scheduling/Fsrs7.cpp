@@ -15,20 +15,47 @@ constexpr std::array<std::pair<double, double>, 34> parameterBounds{{
   {0.01, 1}, {0.1, 1}, {0, 0.9}, {0.1, 1.1}, {0, 1}, {0, 0.6}, {0, 0.6}
 }};
 
-void validateGrade(Grade g) {
+/**
+ * @brief Prepared coefficients of the two-component forgetting curve.
+ */
+struct CurveParameters {
+  double fastDecay;
+  double fastScale;
+  double decay;
+  double scale;
+  double weight1;
+  double weight2;
+  double total;
+};
+
+CurveParameters prepareCurve(const MemoryState state, const std::array<double, 34>& params) {
+  CurveParameters curve;
+  curve.fastDecay = -std::clamp(params.at(23) * std::pow(state.s_short, params.at(33) - 0.3), 0.01, 0.95);
+  curve.fastScale = (std::exp(std::min(std::log(params.at(25)) / curve.fastDecay, 60.0)) - 1.0) / state.s_short;
+  curve.decay = -std::clamp(params.at(24), 0.01, 0.95);
+  curve.scale = (std::pow(params.at(26), 1.0 / curve.decay) - 1.0)
+    * std::exp((state.d - 5.0) * (params.at(32) - 0.3)) / state.s_long;
+  curve.weight1 = params.at(27) * std::pow(state.s_short, -params.at(29));
+  curve.weight2 = params.at(28) * std::pow(state.s_long, params.at(30))
+    * std::exp((state.d - 5.0) * (params.at(31) - 0.5));
+  curve.total = curve.weight1 + curve.weight2;
+  return curve;
+}
+
+void validateGrade(const Grade g) {
   if (g < Grade::Again || g > Grade::Easy) {
     throw FsrsValidationError{"Grade must be Again, Hard, Good, or Easy"};
   }
 }
 
-double validateElapsedDays(double elapsedDays) {
+double validateElapsedDays(const double elapsedDays) {
   if (!std::isfinite(elapsedDays)) {
     throw FsrsValidationError{"Elapsed days must be finite"};
   }
   return std::max(elapsedDays, 0.0);
 }
 
-MemoryState boundedState(MemoryState state) {
+MemoryState boundedState(const MemoryState& state) {
   if (!std::isfinite(state.s_long) || !std::isfinite(state.s_short) || !std::isfinite(state.d)) {
     throw FsrsValidationError{"Memory state must contain finite numbers"};
   }
@@ -39,11 +66,11 @@ MemoryState boundedState(MemoryState state) {
   };
 }
 
-double shortRecall(double t, const CurveParameters& curve) {
+double shortRecall(const double t, const CurveParameters& curve) {
   return std::pow(1.0 + curve.fastScale * t, curve.fastDecay);
 }
 
-double computeCurveDerivative(double t, const CurveParameters& curve) {
+double computeCurveDerivative(const double t, const CurveParameters& curve) {
   const double fast{curve.fastDecay * curve.fastScale
     * std::pow(1.0 + curve.fastScale * t, curve.fastDecay - 1.0)};
   const double slow{curve.decay * curve.scale
@@ -51,7 +78,7 @@ double computeCurveDerivative(double t, const CurveParameters& curve) {
   return (curve.weight1 * fast + curve.weight2 * slow) / curve.total * (1.0 - 2e-5);
 }
 
-double computeCurve(double t, const CurveParameters& curve) {
+double computeCurve(const double t, const CurveParameters& curve) {
   const double slow{std::pow(1.0 + curve.scale * t, curve.decay)};
   const double mixed{(curve.weight1 * shortRecall(t, curve) + curve.weight2 * slow) / curve.total};
   return mixed * (1.0 - 2e-5) + 1e-5;
@@ -89,7 +116,7 @@ MemoryState Fsrs7::nextState(MemoryState state, double elapsedDays, const Grade 
   validateGrade(g);
   state = boundedState(state);
   elapsedDays = validateElapsedDays(elapsedDays);
-  const auto curve = prepareCurve(state);
+  const auto curve = prepareCurve(state, params_);
   const double r{computeCurve(elapsedDays, curve)};
 
   /* Update both traces using the pre-review difficulty. */
@@ -103,7 +130,7 @@ MemoryState Fsrs7::nextState(MemoryState state, double elapsedDays, const Grade 
   };
 }
 
-ReviewResult Fsrs7::review(std::optional<MemoryState> state, double elapsedDays, const Grade g) const {
+FsrsOutcome Fsrs7::calculateOutcome(const std::optional<MemoryState>& state, const double elapsedDays, const Grade g) const {
   validateElapsedDays(elapsedDays);
   const auto updated = state ? nextState(*state, elapsedDays, g) : initialState(g);
   return {
@@ -112,21 +139,17 @@ ReviewResult Fsrs7::review(std::optional<MemoryState> state, double elapsedDays,
   };
 }
 
-double Fsrs7::calculateInterval(const MemoryState state, const double elapsedDays, const Grade g) const {
-  return review(state, elapsedDays, g).interval;
-}
-
 double Fsrs7::calculateRetrievability(MemoryState state, double elapsedDays) const {
   state = boundedState(state);
   elapsedDays = validateElapsedDays(elapsedDays);
-  return computeCurve(elapsedDays, prepareCurve(state));
+  return computeCurve(elapsedDays, prepareCurve(state, params_));
 }
 
 double Fsrs7::calculateInterval(MemoryState state) const {
   state = boundedState(state);
   const double target{std::clamp(dr_, DR_MIN, DR_MAX)};
   if (target >= DR_MAX) return 0.0;
-  const auto curve = prepareCurve(state);
+  const auto curve = prepareCurve(state, params_);
 
   // Match fsrs-rs: seven bounded Newton steps in u = log(t).
   const double minLogTime{std::log(MIN_T)};
@@ -169,42 +192,27 @@ double Fsrs7::calculateInterval(MemoryState state) const {
   return std::midpoint(low, high);
 }
 
-CurveParameters Fsrs7::prepareCurve(const MemoryState state) const {
-  CurveParameters curve;
-  curve.fastDecay = -std::clamp(params_.at(23) * std::pow(state.s_short, params_.at(33) - 0.3), 0.01, 0.95);
-  curve.fastScale = (std::exp(std::min(std::log(params_.at(25)) / curve.fastDecay, 60.0)) - 1.0) / state.s_short;
-  curve.decay = -std::clamp(params_.at(24), 0.01, 0.95);
-  curve.scale = (std::pow(params_.at(26), 1.0 / curve.decay) - 1.0)
-    * std::exp((state.d - 5.0) * (params_.at(32) - 0.3)) / state.s_long;
-  curve.weight1 = params_.at(27) * std::pow(state.s_short, -params_.at(29));
-  curve.weight2 = params_.at(28) * std::pow(state.s_long, params_.at(30))
-    * std::exp((state.d - 5.0) * (params_.at(31) - 0.5));
-  curve.total = curve.weight1 + curve.weight2;
-  return curve;
-}
-
 double Fsrs7::initStabilityLong(const Grade g) const {
   return std::clamp(params_.at(std::to_underlying(g) - 1), S_MIN, S_MAX);
 }
 
-double Fsrs7::initStabilityShort(const double s_long) {
+double Fsrs7::initStabilityShort(const double s_long) const {
   return std::clamp(0.8 * s_long, S_MIN, S_MAX);
 }
 
-double Fsrs7::updateStability(const double stability, const double d, const double r,
-                            const Grade g, const std::size_t offset) const {
+double Fsrs7::updateStability(const double stability, const double d, const double r, const Grade g, const std::size_t a) const {
   /* Case A: Lapse */
-  const double lapse{std::min(stability, params_.at(offset + 3)
-    * (std::pow(stability + 1.0, params_.at(offset + 4)) - 1.0)
-    * std::exp((1.0 - r) * params_.at(offset + 5)))};
+  const double lapse{std::min(stability, params_.at(a + 3)
+    * (std::pow(stability + 1.0, params_.at(a + 4)) - 1.0)
+    * std::exp((1.0 - r) * params_.at(a + 5)))};
   double updated{lapse};
   if (g != Grade::Again) {
     /* Case B: Success; the same equation is used with each trace's weights. */
-    const double hard{g == Grade::Hard ? params_.at(offset + 6) : 1.0};
-    const double easy{g == Grade::Easy ? params_.at(offset + 7) : 1.0};
-    const double increase{1.0 + std::exp(params_.at(offset) - 1.5) * (11.0 - d)
-      * std::pow(stability, -params_.at(offset + 1))
-      * (std::exp((1.0 - r) * params_.at(offset + 2)) - 1.0) * hard * easy};
+    const double hard{g == Grade::Hard ? params_.at(a + 6) : 1.0};
+    const double easy{g == Grade::Easy ? params_.at(a + 7) : 1.0};
+    const double increase{1.0 + std::exp(params_.at(a) - 1.5) * (11.0 - d)
+      * std::pow(stability, -params_.at(a + 1))
+      * (std::exp((1.0 - r) * params_.at(a + 2)) - 1.0) * hard * easy};
     updated = std::max(lapse, stability * increase);
   }
   return std::clamp(updated, S_MIN, S_MAX);
