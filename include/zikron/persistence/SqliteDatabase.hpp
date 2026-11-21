@@ -23,6 +23,7 @@ public:
 
   // SQL parameter positions start at 1.
   void bindInt64(int parameter, std::int64_t value);
+  void bindNull(int parameter);
   void bindDouble(int parameter, double value);
   void bindText(int parameter, std::string_view value);
 

@@ -25,22 +25,12 @@ add_library(zikron_core STATIC
   src/cards/Card.cpp
   src/cards/CardType.cpp
   src/decks/Deck.cpp
-  src/scheduling/Scheduler.cpp
-  src/scheduling/SchedulingState.cpp
-  src/scheduling/IntervalKind.cpp
+  src/review/Fsrs7.cpp
   include/zikron/Uuid.hpp
   include/zikron/cards/Card.hpp
   include/zikron/cards/CardType.hpp
   include/zikron/decks/Deck.hpp
-  include/zikron/revlog/RevlogReviewKind.hpp
-  include/zikron/scheduling/FsrsMemoryState.hpp
-  include/zikron/scheduling/IntervalKind.hpp
-  include/zikron/scheduling/LearnState.hpp
-  include/zikron/scheduling/NewState.hpp
-  include/zikron/scheduling/RelearnState.hpp
-  include/zikron/scheduling/ReviewState.hpp
-  include/zikron/scheduling/Scheduler.hpp
-  include/zikron/scheduling/SchedulingState.hpp
+  include/zikron/review/Fsrs7.hpp
 )
 
 target_include_directories(zikron_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -73,9 +63,11 @@ add_library(zikron_services STATIC
   src/cards/CardService.cpp
   src/cards/CardTypeService.cpp
   src/decks/DeckService.cpp
+  src/review/ReviewService.cpp
   include/zikron/cards/CardService.hpp
   include/zikron/cards/CardTypeService.hpp
   include/zikron/decks/DeckService.hpp
+  include/zikron/review/ReviewService.hpp
 )
 target_link_libraries(zikron_services PUBLIC zikron_core zikron_persistence)
 set_target_properties(zikron_services PROPERTIES CXX_MODULE_STD ON)

@@ -90,35 +90,6 @@ TEST_F(CardRepositoryTest, SavePersistsIdentityAndUpdatesWithoutDuplicates) {
   EXPECT_EQ(query("SELECT date_modified FROM cards"), "123");
 }
 
-TEST_F(CardRepositoryTest, SavesEveryStateAndClearsFieldsAfterTransitions) {
-  using namespace zikron::scheduling;
-  zikron::cards::Card card{1, 1};
-
-  const LearnState learning{.remainingSteps_=2, .scheduledSecs_=600, .elapsedSecs_=120,
-                           .memoryState_=FsrsMemoryState{1.5f, 4.0f}};
-  card.setSchedulingState(learning);
-  ASSERT_TRUE(repository_->saveCard(card));
-  EXPECT_EQ(query("SELECT state || '|' || remaining_steps || '|' || scheduled_secs || '|' || elapsed_secs FROM cards"),
-            "1|2|600|120");
-  EXPECT_EQ(query("SELECT learning_stability=1.5 AND learning_difficulty=4 AND review_stability IS NULL FROM cards"), "1");
-
-  const ReviewState review{.scheduledDays_=7, .elapsedDays_=8, .lapses_=3,
-                          .memoryState_=FsrsMemoryState{6.5f, 5.0f}};
-  card.setSchedulingState(review);
-  ASSERT_TRUE(repository_->saveCard(card));
-  EXPECT_EQ(query("SELECT state || '|' || scheduled_days || '|' || elapsed_days || '|' || lapses FROM cards"),
-            "2|7|8|3");
-  EXPECT_EQ(query("SELECT review_stability=6.5 AND review_difficulty=5 AND scheduled_secs IS NULL AND learning_stability IS NULL FROM cards"), "1");
-
-  card.setSchedulingState(RelearnState{.learning_=learning, .review_=review});
-  ASSERT_TRUE(repository_->saveCard(card));
-  EXPECT_EQ(query("SELECT state=3 AND remaining_steps=2 AND scheduled_secs=600 AND elapsed_secs=120 AND scheduled_days=7 AND elapsed_days=8 AND lapses=3 AND learning_stability=1.5 AND learning_difficulty=4 AND review_stability=6.5 AND review_difficulty=5 FROM cards"), "1");
-
-  card.setSchedulingState(NewState{.position_=42});
-  ASSERT_TRUE(repository_->saveCard(card));
-  EXPECT_EQ(query("SELECT state=0 AND new_position=42 AND remaining_steps IS NULL AND scheduled_secs IS NULL AND elapsed_secs IS NULL AND scheduled_days IS NULL AND elapsed_days IS NULL AND lapses IS NULL AND learning_stability IS NULL AND learning_difficulty IS NULL AND review_stability IS NULL AND review_difficulty IS NULL FROM cards"), "1");
-}
-
 TEST_F(CardRepositoryTest, MissingDeckFailsWithoutChangingSavedCard) {
   zikron::cards::Card card{1, 1};
   ASSERT_TRUE(repository_->saveCard(card));
@@ -129,17 +100,6 @@ TEST_F(CardRepositoryTest, MissingDeckFailsWithoutChangingSavedCard) {
   card.setDeckId(1);
   EXPECT_TRUE(repository_->saveCard(card));
   EXPECT_TRUE(repository_->getLastError().empty());
-}
-
-TEST_F(CardRepositoryTest, InvalidMemoryStateFailsWithoutWriting) {
-  zikron::cards::Card card{1, 1};
-  card.setSchedulingState(zikron::scheduling::LearnState{
-    .memoryState_=zikron::scheduling::FsrsMemoryState{
-      std::numeric_limits<float>::quiet_NaN(), 5.0f}
-  });
-  EXPECT_FALSE(repository_->saveCard(card));
-  EXPECT_FALSE(repository_->getLastError().empty());
-  EXPECT_EQ(query("SELECT count(*) FROM cards"), "0");
 }
 
 TEST_F(CardRepositoryTest, DatabaseOpenErrorsAreReported) {
@@ -188,60 +148,6 @@ TEST_F(CardRepositoryTest, CompleteCardRoundTripsAndReplacesContent) {
   EXPECT_FALSE(repository_->findCardById(zikron::Uuid::generateV4()));
 }
 
-TEST_F(CardRepositoryTest, ReadsEverySchedulingState) {
-  using namespace zikron::scheduling;
-  const LearnState learning{.remainingSteps_=2, .scheduledSecs_=600, .elapsedSecs_=120,
-                           .memoryState_=FsrsMemoryState{1.5f, 4.0f}};
-  const ReviewState review{.scheduledDays_=7, .elapsedDays_=8, .lapses_=3,
-                          .memoryState_=FsrsMemoryState{6.5f, 5.0f}};
-  const std::array<SchedulingState, 5> states{
-    NewState{.position_=42}, learning, review,
-    RelearnState{.learning_=learning, .review_=review},
-    LearnState{.remainingSteps_=5}};
-  zikron::cards::Card card{1, 1};
-  const auto checkMemory = [](const auto& expected, const auto& actual) {
-    ASSERT_EQ(expected.has_value(), actual.has_value());
-    if (expected) {
-      EXPECT_EQ(expected->stability_, actual->stability_);
-      EXPECT_EQ(expected->difficulty_, actual->difficulty_);
-    }
-  };
-  const auto checkLearning = [&](const LearnState& expected, const LearnState& actual) {
-    EXPECT_EQ(actual.remainingSteps_, expected.remainingSteps_);
-    EXPECT_EQ(actual.scheduledSecs_, expected.scheduledSecs_);
-    EXPECT_EQ(actual.elapsedSecs_, expected.elapsedSecs_);
-    checkMemory(expected.memoryState_, actual.memoryState_);
-  };
-  const auto checkReview = [&](const ReviewState& expected, const ReviewState& actual) {
-    EXPECT_EQ(actual.scheduledDays_, expected.scheduledDays_);
-    EXPECT_EQ(actual.elapsedDays_, expected.elapsedDays_);
-    EXPECT_EQ(actual.lapses_, expected.lapses_);
-    checkMemory(expected.memoryState_, actual.memoryState_);
-  };
-  for (const auto& expected : states) {
-    card.setSchedulingState(expected);
-    ASSERT_TRUE(repository_->saveCard(card));
-    const auto loaded = repository_->findCardById(card.getId());
-    ASSERT_TRUE(loaded);
-    const auto& actual = loaded->getSchedulingState().getState();
-    ASSERT_EQ(actual.index(), expected.getState().index());
-    std::visit([&](const auto& state) {
-      using State = std::remove_cvref_t<decltype(state)>;
-      const auto& restored = std::get<State>(actual);
-      if constexpr (std::is_same_v<State, NewState>) {
-        EXPECT_EQ(restored.position_, state.position_);
-      } else if constexpr (std::is_same_v<State, LearnState>) {
-        checkLearning(state, restored);
-      } else if constexpr (std::is_same_v<State, ReviewState>) {
-        checkReview(state, restored);
-      } else {
-        checkLearning(state.learning_, restored.learning_);
-        checkReview(state.review_, restored.review_);
-      }
-    }, expected.getState());
-  }
-}
-
 TEST_F(CardRepositoryTest, CollectionQueriesFilterAndOrderCompleteCards) {
   zikron::persistence::CardTypeRepository types{*database_};
   zikron::cards::CardType otherType{"Vocabulary"};
@@ -255,7 +161,6 @@ TEST_F(CardRepositoryTest, CollectionQueriesFilterAndOrderCompleteCards) {
   zikron::cards::Card third{2, 1};
   second.setFields({{fieldId, "<b>Word</b>"}});
   second.setTags({"vocabulary"});
-  third.setSchedulingState(zikron::scheduling::ReviewState{.scheduledDays_=17});
   ASSERT_TRUE(repository_->saveCard(first));
   ASSERT_TRUE(repository_->saveCard(second));
   ASSERT_TRUE(repository_->saveCard(third));
@@ -280,8 +185,6 @@ TEST_F(CardRepositoryTest, CollectionQueriesFilterAndOrderCompleteCards) {
   ASSERT_EQ(ofType.size(), 2);
   EXPECT_EQ(ofType[0].getId(), third.getId());
   EXPECT_EQ(ofType[1].getId(), first.getId());
-  EXPECT_EQ(std::get<zikron::scheduling::ReviewState>(
-    ofType[0].getSchedulingState().getState()).scheduledDays_, 17);
   EXPECT_TRUE(repository_->findCardsByDeckId(999).empty());
   EXPECT_TRUE(repository_->findCardsByCardTypeId(999).empty());
 }
@@ -325,7 +228,6 @@ TEST_F(CardRepositoryTest, FailedContentSaveRollsBackAndAllowsRetry) {
   ASSERT_TRUE(repository_->saveCard(card));
   card.setFields({{fieldId, "Changed"}});
   card.setDateModified(TimestampSecs{std::chrono::seconds{123}});
-  card.setSchedulingState(zikron::scheduling::ReviewState{.scheduledDays_=7});
   card.setTags({"rejected"});
   ASSERT_EQ(sqlite3_exec(inspection_,
     "CREATE TRIGGER reject_tag BEFORE INSERT ON card_tags"
@@ -336,8 +238,6 @@ TEST_F(CardRepositoryTest, FailedContentSaveRollsBackAndAllowsRetry) {
   EXPECT_EQ(saved->getFields().at(fieldId), "Original");
   EXPECT_EQ(saved->getTags(), (std::set<std::string>{"original"}));
   EXPECT_NE(saved->getDateModified(), card.getDateModified());
-  EXPECT_TRUE(std::holds_alternative<zikron::scheduling::NewState>(
-    saved->getSchedulingState().getState()));
   ASSERT_EQ(sqlite3_exec(inspection_, "DROP TRIGGER reject_tag", nullptr, nullptr, nullptr), SQLITE_OK);
   EXPECT_TRUE(repository_->saveCard(card));
   EXPECT_TRUE(repository_->getLastError().empty());
