@@ -97,3 +97,6 @@ include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
+
+install(TARGETS zikron_server RUNTIME DESTINATION .)
+install(DIRECTORY "${PROJECT_BINARY_DIR}/web-dist/" DESTINATION web-dist)

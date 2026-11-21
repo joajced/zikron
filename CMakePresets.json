@@ -49,6 +49,19 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "raspi4-arm64-release",
+      "inherits": "release",
+      "cacheVariables": {
+        "VCPKG_HOST_TRIPLET": "x64-linux",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/raspi4-arm64-release/package",
+        "VCPKG_TARGET_TRIPLET": "arm64-linux-clang19",
+        "CMAKE_CXX_FLAGS": null,
+        "BUILD_TESTING": false,
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/clang19-arm64-linux.cmake"
+      },
+      "displayName": "Raspberry Pi 4 Release (64-bit ARM, built in WSL)"
     }
   ],
   "buildPresets": [
@@ -59,6 +72,11 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "raspi4-arm64-release",
+      "configurePreset": "raspi4-arm64-release",
+      "jobs": 2
     }
   ],
   "testPresets": [
