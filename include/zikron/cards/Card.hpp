@@ -22,19 +22,17 @@ public:
   std::int64_t getCardTypeId() const noexcept;
   const std::map<Uuid, std::string>& getFields() const noexcept;
   const std::set<std::string>& getTags() const noexcept;
+  const std::string& getSortField() const noexcept;
   std::optional<review::MemoryState> getMemoryState() const noexcept;
   std::optional<TimestampSecs> getDueDate() const noexcept;
   std::optional<TimestampSecs> getLastReviewDate() const noexcept;
-
-  // TODO: The Card class just gets and sets the fields and tags, no questions asked.
-  // The business logic is in the service layer; that's where the CardService verifies
-  // what field has to be inserted, modified, deleted, etc.
 
   void setDeckId(std::int64_t deckId);
   void setDateModified(TimestampSecs timestamp);
   void setCardTypeId(std::int64_t cardTypeId);
   void setFields(std::map<Uuid, std::string> fields);
   void setTags(std::set<std::string> tags);
+  void setSortField(std::string value);
   void setMemoryState(std::optional<review::MemoryState> memoryState);
   void setDueDate(TimestampSecs dueDate);
   void setLastReviewDate(TimestampSecs lastReviewDate);
@@ -50,6 +48,7 @@ private:
   /* Content */
   std::map<Uuid, std::string> fields_; // global field UUID -> field content (HTML)
   std::set<std::string> tags_;
+  std::string sortField_;
 
   /* Scheduling information */
   std::optional<review::MemoryState> memoryState_;

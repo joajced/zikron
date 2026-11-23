@@ -1,6 +1,7 @@
 #include <zikron/persistence/SqliteDatabase.hpp>
 #include <sqlite3.h>
 #include <zikron/Uuid.hpp>
+#include "Schema.hpp"
 
 namespace zikron::persistence {
 namespace {
@@ -34,19 +35,19 @@ void SqliteStatement::StatementDeleter::operator()(sqlite3_stmt* statement) cons
   sqlite3_finalize(statement);
 }
 
-void SqliteStatement::bindInt64(int parameter, std::int64_t value) {
+void SqliteStatement::bindInt64(const int parameter, const std::int64_t value) {
   checkBinding(sqlite3_bind_int64(statement_.get(), parameter, value));
 }
 
-void SqliteStatement::bindNull(int parameter) {
+void SqliteStatement::bindNull(const int parameter) {
   checkBinding(sqlite3_bind_null(statement_.get(), parameter));
 }
 
-void SqliteStatement::bindDouble(int parameter, double value) {
+void SqliteStatement::bindDouble(const int parameter, const double value) {
   checkBinding(sqlite3_bind_double(statement_.get(), parameter, value));
 }
 
-void SqliteStatement::bindText(int parameter, std::string_view value) {
+void SqliteStatement::bindText(const int parameter, const std::string_view value) {
   const auto* text = value.empty() ? "" : value.data();
   checkBinding(sqlite3_bind_text64(statement_.get(), parameter, text, value.size(),
                                    SQLITE_TRANSIENT, SQLITE_UTF8));
@@ -69,19 +70,19 @@ bool SqliteStatement::step() {
   throwSqliteError(sqlite3_db_handle(statement_.get()));
 }
 
-bool SqliteStatement::isNull(int column) const noexcept {
+bool SqliteStatement::isNull(const int column) const noexcept {
   return sqlite3_column_type(statement_.get(), column) == SQLITE_NULL;
 }
 
-double SqliteStatement::columnDouble(int column) const noexcept {
+double SqliteStatement::columnDouble(const int column) const noexcept {
   return sqlite3_column_double(statement_.get(), column);
 }
 
-std::int64_t SqliteStatement::columnInt64(int column) const noexcept {
+std::int64_t SqliteStatement::columnInt64(const int column) const noexcept {
   return sqlite3_column_int64(statement_.get(), column);
 }
 
-std::string SqliteStatement::columnText(int column) const {
+std::string SqliteStatement::columnText(const int column) const {
   const auto* text = sqlite3_column_text(statement_.get(), column);
   if (!text) {
     auto* connection = sqlite3_db_handle(statement_.get());
@@ -170,92 +171,44 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  execute(R"sql(
-    CREATE TABLE IF NOT EXISTS decks (
-      id INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      date_created INTEGER NOT NULL,
-      date_modified INTEGER NOT NULL
-    );
-    INSERT INTO decks (id, name, date_created, date_modified)
-    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER),
-                         CAST(strftime('%s', 'now') AS INTEGER))
-    ON CONFLICT(id) DO NOTHING;
-  )sql");
-  execute(R"sql(
-    CREATE TABLE IF NOT EXISTS card_types (
-      id INTEGER PRIMARY KEY,
-      name TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS card_type_fields (
-      id TEXT PRIMARY KEY NOT NULL,
-      card_type_id INTEGER NOT NULL REFERENCES card_types(id),
-      name TEXT NOT NULL,
-      UNIQUE (card_type_id, name),
-      UNIQUE (card_type_id, id)
-    );
-    CREATE TABLE IF NOT EXISTS cards (
-      id TEXT PRIMARY KEY NOT NULL,
-      deck_id INTEGER NOT NULL REFERENCES decks(id),
-      card_type_id INTEGER NOT NULL REFERENCES card_types(id),
-      date_created INTEGER NOT NULL,
-      date_modified INTEGER NOT NULL,
-      state INTEGER NOT NULL CHECK (state BETWEEN 0 AND 3),
-      new_position INTEGER,
-      remaining_steps INTEGER,
-      scheduled_secs INTEGER,
-      elapsed_secs INTEGER,
-      scheduled_days INTEGER,
-      elapsed_days INTEGER,
-      lapses INTEGER,
-      learning_stability REAL,
-      learning_difficulty REAL,
-      review_stability REAL,
-      review_difficulty REAL,
-      UNIQUE (id, card_type_id)
-    );
-    CREATE TABLE IF NOT EXISTS card_review_state (
-      card_id TEXT PRIMARY KEY NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
-      s_long REAL,
-      s_short REAL,
-      difficulty REAL,
-      last_review_date INTEGER,
-      due_date INTEGER,
-      CHECK ((s_long IS NULL AND s_short IS NULL AND difficulty IS NULL)
-          OR (s_long IS NOT NULL AND s_short IS NOT NULL AND difficulty IS NOT NULL))
-    );
-    CREATE INDEX IF NOT EXISTS cards_deck_id ON cards(deck_id, date_created, id);
-    CREATE INDEX IF NOT EXISTS cards_card_type_id ON cards(card_type_id, date_created, id);
-    CREATE TABLE IF NOT EXISTS card_field_values (
-      card_id TEXT NOT NULL,
-      card_type_id INTEGER NOT NULL,
-      field_id TEXT NOT NULL,
-      value TEXT NOT NULL,
-      PRIMARY KEY (card_id, field_id),
-      FOREIGN KEY (card_id, card_type_id) REFERENCES cards(id, card_type_id) ON DELETE CASCADE,
-      FOREIGN KEY (card_type_id, field_id) REFERENCES card_type_fields(card_type_id, id)
-    );
-    CREATE INDEX IF NOT EXISTS card_field_values_definition
-      ON card_field_values(card_type_id, field_id);
-    CREATE TABLE IF NOT EXISTS card_tags (
-      card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
-      tag TEXT NOT NULL,
-      PRIMARY KEY (card_id, tag)
-    );
-  )sql");
-  auto basic = prepare("SELECT id FROM card_types WHERE id=1");
-  if (!basic.step()) {
-    execute("INSERT INTO card_types (id, name) VALUES (1, 'Basic')");
-    for (const auto name : {"Front", "Back"}) {
-      auto field = prepare("INSERT INTO card_type_fields (id, card_type_id, name) VALUES (?1, 1, ?2)");
-      field.bindText(1, Uuid::generateV4().toString());
-      field.bindText(2, name);
-      field.execute();
-    }
+  constexpr std::int64_t schemaVersion = 1;
+  std::int64_t version;
+  {
+    auto statement = prepare("PRAGMA user_version");
+    statement.step();
+    version = statement.columnInt64(0);
   }
+  if (version == schemaVersion) {
+    transaction.commit();
+    return;
+  }
+  auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
+  if (version != 0 || existing.step()) {
+    throw std::runtime_error{"Incompatible database schema; expected version 1"};
+  }
+  execute(schemaSql);
+  execute(R"sql(
+    INSERT INTO decks (id, name, date_created, date_modified)
+    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER));
+    INSERT INTO card_types (id, name) VALUES (1, 'Basic');
+  )sql");
+  std::optional<Uuid> frontId;
+  std::int64_t position = 0;
+  for (const auto name : {"Front", "Back"}) {
+    const auto id = Uuid::generateV4();
+    if (!frontId) frontId = id;
+    auto field = prepare(
+      "INSERT INTO card_type_fields (id, card_type_id, name, position) VALUES (?1, 1, ?2, ?3)");
+    field.bindText(1, id.toString());
+    field.bindText(2, name);
+    field.bindInt64(3, position++);
+    field.execute();
+  }
+  auto selectFront = prepare("UPDATE card_types SET sort_field_id=?1 WHERE id=1");
+  selectFront.bindText(1, frontId->toString());
+  selectFront.execute();
   transaction.commit();
 }
-
 void SqliteDatabase::execute(const char* sql) {
   if (sqlite3_exec(connection_.get(), sql, nullptr, nullptr, nullptr) != SQLITE_OK) {
     throwSqliteError(connection_.get());

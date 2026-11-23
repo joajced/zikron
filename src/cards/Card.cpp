@@ -49,6 +49,14 @@ const std::set<std::string>& Card::getTags() const noexcept {
   return tags_;
 }
 
+const std::string& Card::getSortField() const noexcept {
+  return sortField_;
+}
+
+void Card::setSortField(std::string value) {
+  sortField_ = std::move(value);
+}
+
 std::optional<review::MemoryState> Card::getMemoryState() const noexcept {
   return memoryState_;
 }

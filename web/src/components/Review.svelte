@@ -38,11 +38,8 @@
   const card = $derived(session?.cards[session.index] ?? null);
   const entries = $derived.by(() => {
     if (!card) return [];
-    const definitions = types[card.cardTypeId]?.fieldDefinitions ?? {};
-    const values = Object.entries(card.fields).map(([id, html]) => ({ id, html, name: definitions[id] ?? 'Field' }));
-    const first = values.findIndex(field => /^(front|question|word|prompt)$/i.test(field.name));
-    if (first > 0) values.unshift(...values.splice(first, 1));
-    return values;
+    const definitions = types[card.cardTypeId]?.fieldDefinitions ?? [];
+    return definitions.map(({ id, name }) => ({ id, name, html: card.fields[id] ?? '' }));
   });
 
   function sanitize(html: string) {
@@ -90,7 +87,7 @@
       loadingType = true;
       try {
         types['1'] = await request<CardType>('/api/card-types/1');
-        fieldValues = Object.fromEntries(Object.keys(types['1'].fieldDefinitions).map(id => [id, '']));
+        fieldValues = Object.fromEntries(types['1'].fieldDefinitions.map(({ id }) => [id, '']));
       } catch (error) { formError = message(error); }
       finally { loadingType = false; }
     }
@@ -363,7 +360,7 @@
       {#if loadingType}<p role="status">Loading card type…</p>
       {:else if types['1']}
         <p class="type-label">Card type: {types['1'].name}</p>
-        {#each Object.entries(types['1'].fieldDefinitions).sort((a, b) => (a[1] === 'Front' ? -1 : b[1] === 'Front' ? 1 : a[1].localeCompare(b[1]))) as [id, label]}
+        {#each types['1'].fieldDefinitions as { id, name: label } (id)}
           <label for={'field-' + id}>{label}</label><textarea id={'field-' + id} bind:value={fieldValues[id]} rows="3" placeholder="HTML content"></textarea>
         {/each}
         <label for="card-tags">Tags <span class="muted">(comma-separated)</span></label>

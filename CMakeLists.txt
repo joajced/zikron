@@ -40,12 +40,20 @@ set_target_properties(zikron_core PROPERTIES CXX_MODULE_STD ON)
 
 # SQLite integration
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
+find_package(jsoncpp CONFIG REQUIRED)
+find_package(LibXml2 REQUIRED)
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/persistence/schema.sql)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/schema.sql" ZIKRON_SCHEMA_SQL)
+configure_file(src/persistence/Schema.hpp.in generated/Schema.hpp @ONLY)
 
 add_library(zikron_persistence STATIC
   src/persistence/CardRepository.cpp
   src/persistence/CardTypeRepository.cpp
   src/persistence/DeckRepository.cpp
   src/persistence/SqliteDatabase.cpp
+  src/persistence/CardSerialization.cpp
+  src/persistence/schema.sql
   include/zikron/persistence/DeckRepository.hpp
   include/zikron/persistence/CardRepository.hpp
   include/zikron/persistence/CardTypeRepository.hpp
@@ -54,9 +62,10 @@ add_library(zikron_persistence STATIC
 
 target_link_libraries(zikron_persistence
   PUBLIC zikron_core
-  PRIVATE unofficial::sqlite3::sqlite3
+  PRIVATE unofficial::sqlite3::sqlite3 JsonCpp::JsonCpp LibXml2::LibXml2
 )
 
+target_include_directories(zikron_persistence PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set_target_properties(zikron_persistence PROPERTIES CXX_MODULE_STD ON)
 
 add_library(zikron_services STATIC

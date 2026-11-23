@@ -2,10 +2,16 @@ export type Deck = { id: string; name: string };
 export type Card = {
   id: string; deckId: string; cardTypeId: string;
   fields: Record<string, string>; tags: string[];
+  dateCreated: number; dateModified: number; sortField: string;
+  dueDate: number | null; lastReviewDate: number | null;
+  memoryState: { s_long: number; s_short: number; d: number } | null;
 };
-export type CardType = { id: string; name: string; fieldDefinitions: Record<string, string> };
+export type FieldDefinition = { id: string; name: string };
+export type CardType = {
+  id: string; name: string; fieldDefinitions: FieldDefinition[]; sortFieldId: string | null;
+};
 
-export async function request<T>(path: string, body?: unknown, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
+export async function request<T>(path: string, body?: unknown, method: 'POST' | 'PATCH' | 'PUT' = 'POST'): Promise<T> {
   const response = await fetch(path, body === undefined ? undefined : {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   });

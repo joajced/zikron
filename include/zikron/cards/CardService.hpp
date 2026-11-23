@@ -23,7 +23,7 @@ public:
 
 private:
   void validateFields(std::int64_t cardTypeId, const std::map<Uuid, std::string>& fields);
-  void saveCard(const Card& card);
+  void saveCard(Card& card);
 
   zikron::persistence::CardRepository& repository_;
   zikron::persistence::CardTypeRepository& cardTypes_;

@@ -12,13 +12,13 @@ void CardService::validateFields(std::int64_t cardTypeId,
   const auto type = cardTypes_.findCardTypeById(cardTypeId);
   if (!type) throw std::out_of_range{"Card type does not exist"};
   for (const auto& [fieldId, value] : fields) {
-    if (!type->getFieldDefinitions().contains(fieldId)) {
+    if (std::ranges::none_of(type->getFieldDefinitions(), [&](const auto& field) { return field.id == fieldId; })) {
       throw std::invalid_argument{"Field does not belong to the card type"};
     }
   }
 }
 
-void CardService::saveCard(const Card& card) {
+void CardService::saveCard(Card& card) {
   if (!repository_.saveCard(card)) {
     switch (repository_.getLastSaveError()) {
       case persistence::CardRepository::SaveError::MissingDeck:

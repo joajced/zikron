@@ -1,3 +1,4 @@
+#include "CardSerialization.hpp"
 #include <zikron/persistence/CardTypeRepository.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
 
@@ -10,73 +11,88 @@ CardTypeRepository::CardTypeRepository(SqliteDatabase& database) noexcept
 bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
   lastError_.clear();
   try {
+    const auto& definitions = cardType.getFieldDefinitions();
+    const auto sortId = cardType.getSortFieldId();
+    std::set<Uuid> ids;
     std::set<std::string> names;
-    for (const auto& [id, name] : cardType.getFieldDefinitions()) {
-      if (!names.insert(name).second) {
-        lastError_ = "Field names must be unique within a card type";
-        return false;
+    for (const auto& [id, name] : definitions) {
+      if (name.find_first_not_of(" \t\n\r\f\v") == std::string::npos
+          || !names.insert(name).second || !ids.insert(id).second) {
+        throw std::invalid_argument{"Field IDs and names must be unique, and names must not be blank"};
       }
+    }
+    if ((definitions.empty() && sortId) || (!definitions.empty() && (!sortId || !ids.contains(*sortId)))) {
+      throw std::invalid_argument{"Nonempty card types must select one of their fields for sorting"};
+    }
+    if (cardType.getName().find_first_not_of(" \t\n\r\f\v") == std::string::npos) {
+      throw std::invalid_argument{"Card type name must not be blank"};
     }
     auto transaction = database_.beginTransaction();
     const bool inserting = cardType.getId() == 0;
-    auto type = database_.prepare(inserting
-      ? "INSERT INTO card_types (name) VALUES (?1)"
-      : "UPDATE card_types SET name=?1 WHERE id=?2");
-    type.bindText(1, cardType.getName());
-    if (!inserting) type.bindInt64(2, cardType.getId());
-    type.execute();
-    if (!inserting && database_.changedRows() == 0) {
-      lastError_ = "Card type does not exist in this database";
-      return false;
+    std::optional<Uuid> previousSort;
+    std::set<Uuid> previousIds;
+    if (!inserting) {
+      auto previous = database_.prepare("SELECT sort_field_id FROM card_types WHERE id=?1");
+      previous.bindInt64(1, cardType.getId());
+      if (!previous.step()) throw std::invalid_argument{"Card type does not exist"};
+      if (!previous.isNull(0)) previousSort = Uuid::fromString(previous.columnText(0));
+      auto fields = database_.prepare("SELECT id FROM card_type_fields WHERE card_type_id=?1");
+      fields.bindInt64(1, cardType.getId());
+      while (fields.step()) previousIds.insert(Uuid::fromString(fields.columnText(0)));
     }
-    const auto typeId = inserting ? database_.lastInsertId() : cardType.getId();
-    std::map<Uuid, std::string> existing;
-    {
-      auto fields = database_.prepare(
-        "SELECT id, name FROM card_type_fields WHERE card_type_id=?1");
-      fields.bindInt64(1, typeId);
-      while (fields.step()) {
-        existing.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
+    const bool removed = std::ranges::any_of(previousIds, [&](const auto& id) { return !ids.contains(id); });
+    std::vector<std::pair<std::string, std::string>> sortValues;
+    if (!inserting && (removed || previousSort != sortId)) {
+      auto cards = database_.prepare("SELECT id, fields FROM cards WHERE card_type_id=?1");
+      cards.bindInt64(1, cardType.getId());
+      while (cards.step()) {
+        const auto values = serialization::fieldsFromJson(serialization::parse(cards.columnText(1)));
+        for (const auto& [id, html] : values) {
+          if (!ids.contains(id)) {
+            throw std::invalid_argument{"Cannot remove a field referenced by saved cards"};
+          }
+        }
+        if (previousSort != sortId) {
+          sortValues.emplace_back(cards.columnText(0), serialization::sortField(values, sortId));
+        }
       }
     }
 
-    for (const auto& [id, name] : existing) {
-      if (!cardType.getFieldDefinitions().contains(id)) {
-        // Referenced definitions cannot be removed; SQLite rolls the entire save back.
-        auto remove = database_.prepare("DELETE FROM card_type_fields WHERE id=?1");
-        remove.bindText(1, id.toString());
-        remove.execute();
-      } else if (cardType.getFieldDefinitions().at(id) != name) {
-        // Temporarily free names so two existing fields can exchange their names.
-        auto temporary = Uuid::generateV4().toString();
-        while (true) {
-          auto used = database_.prepare(
-            "SELECT 1 FROM card_type_fields WHERE card_type_id=?1 AND name=?2");
-          used.bindInt64(1, typeId);
-          used.bindText(2, temporary);
-          if (!names.contains(temporary) && !used.step()) break;
-          temporary += '_';
-        }
-        auto rename = database_.prepare("UPDATE card_type_fields SET name=?1 WHERE id=?2");
-        rename.bindText(1, temporary);
-        rename.bindText(2, id.toString());
-        rename.execute();
-      }
+    auto type = database_.prepare(inserting
+      ? "INSERT INTO card_types (name, sort_field_id) VALUES (?1, ?2)"
+      : "UPDATE card_types SET name=?1, sort_field_id=?2 WHERE id=?3");
+    type.bindText(1, cardType.getName());
+    if (sortId) type.bindText(2, sortId->toString());
+    else type.bindNull(2);
+    if (!inserting) type.bindInt64(3, cardType.getId());
+    type.execute();
+    const auto typeId = inserting ? database_.lastInsertId() : cardType.getId();
+
+    // Replacing definitions permits name and position swaps. The sort-field FK is deferred.
+    auto remove = database_.prepare("DELETE FROM card_type_fields WHERE card_type_id=?1");
+    remove.bindInt64(1, typeId);
+    remove.execute();
+    for (std::size_t position = 0; position < definitions.size(); ++position) {
+      const auto& field = definitions[position];
+      auto insert = database_.prepare(
+        "INSERT INTO card_type_fields (id, card_type_id, name, position) VALUES (?1, ?2, ?3, ?4)");
+      insert.bindText(1, field.id.toString());
+      insert.bindInt64(2, typeId);
+      insert.bindText(3, field.name);
+      insert.bindInt64(4, static_cast<std::int64_t>(position));
+      insert.execute();
     }
-    for (const auto& [id, name] : cardType.getFieldDefinitions()) {
-      auto field = database_.prepare(existing.contains(id)
-        ? "UPDATE card_type_fields SET name=?1 WHERE id=?2 AND card_type_id=?3"
-        : "INSERT INTO card_type_fields (name, id, card_type_id) VALUES (?1, ?2, ?3)");
-      field.bindText(1, name);
-      field.bindText(2, id.toString());
-      field.bindInt64(3, typeId);
-      field.execute();
+    for (const auto& [id, value] : sortValues) {
+      auto update = database_.prepare("UPDATE cards SET sort_field=?1 WHERE id=?2");
+      update.bindText(1, value);
+      update.bindText(2, id);
+      update.execute();
     }
-    cards::CardType saved{typeId, cardType.getName(), cardType.getFieldDefinitions()};
+    cards::CardType saved{typeId, cardType.getName(), definitions, sortId};
     transaction.commit();
     cardType = std::move(saved);
     return true;
-  } catch (const SqliteError& error) {
+  } catch (const std::exception& error) {
     lastError_ = error.what();
     return false;
   }
@@ -84,20 +100,19 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
 
 std::optional<cards::CardType> CardTypeRepository::findCardTypeById(std::int64_t id) {
   auto transaction = database_.beginTransaction();
-  auto type = database_.prepare("SELECT id, name FROM card_types WHERE id=?1");
+  auto type = database_.prepare("SELECT id, name, sort_field_id FROM card_types WHERE id=?1");
   type.bindInt64(1, id);
   if (!type.step()) {
     transaction.commit();
     return std::nullopt;
   }
-  std::map<Uuid, std::string> definitions;
+  const auto sortId = type.isNull(2) ? std::optional<Uuid>{} : Uuid::fromString(type.columnText(2));
+  std::vector<cards::FieldDefinition> definitions;
   auto fields = database_.prepare(
-    "SELECT id, name FROM card_type_fields WHERE card_type_id=?1");
+    "SELECT id, name FROM card_type_fields WHERE card_type_id=?1 ORDER BY position");
   fields.bindInt64(1, id);
-  while (fields.step()) {
-    definitions.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
-  }
-  cards::CardType result{type.columnInt64(0), type.columnText(1), std::move(definitions)};
+  while (fields.step()) definitions.push_back({Uuid::fromString(fields.columnText(0)), fields.columnText(1)});
+  cards::CardType result{type.columnInt64(0), type.columnText(1), std::move(definitions), sortId};
   transaction.commit();
   return result;
 }

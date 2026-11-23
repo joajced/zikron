@@ -22,9 +22,13 @@ Json::Value toJson(const cards::CardType& type) {
   Json::Value result;
   result["id"] = Json::Int64{type.getId()};
   result["name"] = type.getName();
-  result["fieldDefinitions"] = Json::Value{Json::objectValue};
+  result["fieldDefinitions"] = Json::Value{Json::arrayValue};
+  result["sortFieldId"] = type.getSortFieldId() ? Json::Value{type.getSortFieldId()->toString()} : Json::Value{};
   for (const auto& [id, name] : type.getFieldDefinitions()) {
-    result["fieldDefinitions"][id.toString()] = name;
+    Json::Value field;
+    field["id"] = id.toString();
+    field["name"] = name;
+    result["fieldDefinitions"].append(std::move(field));
   }
   return result;
 }
@@ -36,6 +40,15 @@ Json::Value toJson(const cards::Card& card) {
   result["cardTypeId"] = Json::Int64{card.getCardTypeId()};
   result["dateCreated"] = Json::Int64{card.getDateCreated().time_since_epoch().count()};
   result["dateModified"] = Json::Int64{card.getDateModified().time_since_epoch().count()};
+  result["sortField"] = card.getSortField();
+  result["dueDate"] = card.getDueDate() ? Json::Value{Json::Int64{card.getDueDate()->time_since_epoch().count()}} : Json::Value{};
+  result["lastReviewDate"] = card.getLastReviewDate() ? Json::Value{Json::Int64{card.getLastReviewDate()->time_since_epoch().count()}} : Json::Value{};
+  result["memoryState"] = Json::Value{};
+  if (const auto state = card.getMemoryState()) {
+    result["memoryState"]["s_long"] = state->s_long;
+    result["memoryState"]["s_short"] = state->s_short;
+    result["memoryState"]["d"] = state->d;
+  }
   result["fields"] = Json::Value{Json::objectValue};
   for (const auto& [id, value] : card.getFields()) result["fields"][id.toString()] = value;
   result["tags"] = Json::Value{Json::arrayValue};
@@ -57,6 +70,12 @@ Json::Value requestBody(const drogon::HttpRequestPtr& request) {
 
 void requireObject(const Json::Value& body) {
   if (!body.isObject()) throw std::invalid_argument{"Expected a JSON object"};
+}
+
+void requireEditableContent(const Json::Value& body) {
+  for (const auto key : {"sortField", "dueDate", "lastReviewDate", "memoryState"}) {
+    if (body.isMember(key)) throw std::invalid_argument{std::string{key} + " is read-only"};
+  }
 }
 
 std::int64_t readId(const Json::Value& body, const char* key) {
@@ -191,6 +210,7 @@ void ApiController::enqueue(Callback callback, drogon::HttpStatusCode status,
 void ApiController::createCard(const drogon::HttpRequestPtr& request, Callback&& callback) {
   enqueue(std::move(callback), drogon::k201Created, [this, body = requestBody(request)] {
     requireObject(body);
+    requireEditableContent(body);
     auto fields = body.isMember("fields") ? readFields(body["fields"]) : std::map<Uuid, std::string>{};
     auto tags = body.isMember("tags") ? readTags(body["tags"]) : std::set<std::string>{};
     return toJson(cardService_.createCard(readId(body, "deckId"), readId(body, "cardTypeId"),
@@ -219,6 +239,7 @@ void ApiController::getCardsByCardTypeId(const drogon::HttpRequestPtr&, Callback
 void ApiController::updateCardContent(const drogon::HttpRequestPtr& request, Callback&& callback, std::string cardId) {
   enqueue(std::move(callback), drogon::k200OK, [this, cardId = std::move(cardId), body = requestBody(request)] {
     requireObject(body);
+    requireEditableContent(body);
     return toJson(cardService_.updateCardContent(Uuid::fromString(cardId),
                                                 readFields(body["fields"]), readTags(body["tags"])));
   });
@@ -252,4 +273,27 @@ void ApiController::renameField(const drogon::HttpRequestPtr& request, Callback&
   });
 }
 
+
+void ApiController::reorderFields(const drogon::HttpRequestPtr& request, Callback&& callback,
+                                  std::int64_t cardTypeId) {
+  enqueue(std::move(callback), drogon::k200OK, [this, cardTypeId, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["fieldIds"].isArray()) throw std::invalid_argument{"Expected fieldIds to be an array"};
+    std::vector<Uuid> ids;
+    for (const auto& id : body["fieldIds"]) {
+      if (!id.isString()) throw std::invalid_argument{"Field IDs must be UUID strings"};
+      ids.push_back(Uuid::fromString(id.asString()));
+    }
+    return toJson(cardTypeService_.reorderFields(cardTypeId, ids));
+  });
+}
+
+void ApiController::setSortField(const drogon::HttpRequestPtr& request, Callback&& callback,
+                                 std::int64_t cardTypeId) {
+  enqueue(std::move(callback), drogon::k200OK, [this, cardTypeId, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["fieldId"].isString()) throw std::invalid_argument{"Expected a fieldId UUID string"};
+    return toJson(cardTypeService_.setSortField(cardTypeId, Uuid::fromString(body["fieldId"].asString())));
+  });
+}
 }

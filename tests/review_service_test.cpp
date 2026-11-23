@@ -131,15 +131,15 @@ TEST_F(ReviewServiceTest, InvalidRequestsDoNotChangeTheCard) {
 
 TEST_F(ReviewServiceTest, RejectsIncompleteReviewState) {
   card.setLastReviewDate(now);
-  ASSERT_TRUE(repository->saveCard(card));
-  EXPECT_THROW(service->calculateIntervals(card.getId(), fsrs, now), std::logic_error);
-  EXPECT_THROW(service->submitReview(card.getId(), fsrs, now, Grade::Good), std::logic_error);
+  EXPECT_FALSE(repository->saveCard(card));
+  EXPECT_FALSE(repository->findCardById(card.getId())->getLastReviewDate());
+  EXPECT_NO_THROW(service->calculateIntervals(card.getId(), fsrs, now));
 }
 
 TEST_F(ReviewServiceTest, FailedSaveRollsBackAndAllowsRetry) {
   const auto first = service->submitReview(card.getId(), fsrs, now, Grade::Good);
   auto trigger = database->prepare(
-    "CREATE TRIGGER fail_review BEFORE UPDATE ON card_review_state"
+    "CREATE TRIGGER fail_review BEFORE UPDATE ON cards"
     " BEGIN SELECT RAISE(ABORT, 'review save failed'); END");
   trigger.execute();
   EXPECT_THROW(service->submitReview(card.getId(), fsrs, now + hours{24}, Grade::Again), std::runtime_error);
