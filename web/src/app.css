@@ -1,6 +1,6 @@
 @import './themes.css';
 @font-face { font-family: Roboto; src: url('./assets/fonts/Roboto-Latin.woff2') format('woff2'); font-style: normal; font-weight: 100 900; font-display: swap; }
-:root { --sidebar-width: 72px; --content-width: 1160px; --workspace-top: 32px; --action-font-size: 13px; --heat-gap: 4px; -webkit-user-select: none; user-select: none; font-family: Roboto, Arial, sans-serif; color: var(--text); background: var(--page); font-synthesis: none; }
+:root { --sidebar-width: 72px; --content-width: 1160px; --workspace-top: 32px; --action-font-size: 13px; --label-font-size: 14px; --table-header-height: 52px; --heat-gap: 4px; -webkit-user-select: none; user-select: none; font-family: Roboto, Arial, sans-serif; color: var(--text); background: var(--page); font-synthesis: none; }
 *, *::before, *::after { box-sizing: border-box; cursor: default; border-radius: 0; animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 body { margin: 0; }
 button, input, textarea, select { font: inherit; }
@@ -73,7 +73,7 @@ main:focus { outline: none; }
 .sample-label { position: absolute; right: 0; color: var(--subtle); font-size: 10px; }
 .deck-panel { flex: 1; background: var(--surface); border: 1px solid var(--border); border-bottom: 0; }
 .deck-grid { display: grid; grid-template-columns: minmax(140px, 1fr) repeat(3, minmax(42px, .28fr)) minmax(112px, .4fr) minmax(128px, .45fr) 28px; column-gap: 16px; align-items: center; }
-.deck-table-head { background: var(--surface-raised); min-height: 52px; padding: 0 28px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 500; text-align: center; }
+.deck-table-head { background: var(--surface-raised); min-height: var(--table-header-height); padding: 0 28px; border-bottom: 1px solid var(--border); font-size: var(--label-font-size); font-weight: 500; text-align: center; }
 .deck-column-heading { text-align: left; padding-left: 48px; }
 .deck-table-body { padding: 12px 28px 0; }
 .deck-row { min-height: 56px; border-bottom: 1px solid var(--border); }
@@ -128,8 +128,8 @@ main:focus { outline: none; }
 .study-empty p { color: var(--muted); line-height: 1.5; }
 .app-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); overflow-y: auto; }
 .app-dialog::backdrop { background: var(--overlay); }
-.dialog-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px; border-bottom: 1px solid var(--border); }
-.dialog-header h2 { font-size: 20px; }
+.dialog-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; border-bottom: 1px solid var(--border); }
+.dialog-header h2 { font-size: 16px; }
 .app-dialog form { padding: 24px; }
 .app-dialog label { display: block; margin: 20px 0 8px; font-size: 14px; }
 .app-dialog form > label:first-child { margin-top: 0; }

@@ -189,10 +189,12 @@
   });
 </script>
 
-<div class="page-header"><h1>Browse</h1><div class="page-actions">
-  <button class="text-button mobile-filters" onclick={() => showFilters = !showFilters}><Icon name="manage_search" size={20}/>FILTERS</button>
-  <button class="primary-button" onclick={() => open('add')} disabled={busy}>ADD CARD</button>
-</div></div>
+<div class="page-header browse-header"><h1>Browse</h1>
+  <div class="page-actions">
+    <button class="text-button mobile-filters" onclick={() => showFilters = !showFilters}><Icon name="manage_search" size={20}/>FILTERS</button>
+    <button class="primary-button" onclick={() => open('add')} disabled={busy}>ADD CARD</button>
+  </div>
+</div>
 {#if notice}<p class="browse-notice" role="status">{notice}</p>{/if}
 {#if error}<p class="form-error" role="alert">{error} <button class="text-button" onclick={() => { if (!dirty) void load(selectedId); }}>RETRY</button></p>{/if}
 <div class="browse-layout" class:mobile-detail={mobileDetail}>
@@ -241,10 +243,10 @@
         <div class="browse-tools">
           <button class="text-button browse-cancel" class:inactive={!editing} disabled={busy || !editing}
             tabindex={editing ? 0 : -1} onclick={cancel}>CANCEL</button>
-          <button class="icon-button" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={21}/></button>
-          <button class="icon-button" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={21}/></button>
-          <button class="icon-button" title="Edit tags" aria-label="Edit tags" disabled={!selected || busy} onclick={() => open('tags')}><Icon name="sell" size={21}/></button>
-          <button class="icon-button danger-action" title="Delete card" aria-label="Delete card" disabled={!selected || busy} onclick={() => open('delete')}><Icon name="delete" size={21}/></button>
+          <button class="icon-button" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/></button>
+          <button class="icon-button" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={20}/></button>
+          <button class="icon-button" title="Edit tags" aria-label="Edit tags" disabled={!selected || busy} onclick={() => open('tags')}><Icon name="sell" size={20}/></button>
+          <button class="icon-button danger-action" title="Delete card" aria-label="Delete card" disabled={!selected || busy} onclick={() => open('delete')}><Icon name="delete" size={20}/></button>
         </div>
       </header>
       <div class="browse-fields">
