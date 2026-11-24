@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { sanitize, createCard } from '../lib/cardContent';
+  import { sanitize } from '../lib/cardContent';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import { request, readStored, writeStored, type Deck, type Card, type CardType } from '../lib/api';
@@ -21,15 +21,12 @@
   let menuAbove = $state(false);
   let profileMenu = $state(false);
   let ready = $state(false);
-  let modal = $state<'deck' | 'card' | 'icon' | 'rename' | 'delete' | null>(null);
+  let modal = $state<'deck' | 'icon' | 'rename' | 'delete' | null>(null);
   let selectedDeck = $state<Deck | null>(null);
   let name = $state('');
   let emoji = $state('');
-  let tags = $state('');
-  let fieldValues = $state<Record<string, string>>({});
   let formError = $state('');
   let saving = $state(false);
-  let loadingType = $state(false);
   let dialog: HTMLDialogElement;
   const emojis = ['🇩🇪', '🇹🇷', '🇮🇱', '🇬🇧', '🇫🇷', '🇪🇸', '🇯🇵', '🇰🇷', '📚', '🧠', '🧬', '💻', '🎵', '🌍', '✏️', '📐'];
   // Presentation data until scheduling and review history are available.
@@ -69,21 +66,13 @@
   }
   function advance() { if (session) { session.index += 1; session.revealed = false; } }
 
-  async function openDialog(kind: 'deck' | 'card' | 'icon' | 'rename' | 'delete', deck: Deck | null = null) {
+  async function openDialog(kind: 'deck' | 'icon' | 'rename' | 'delete', deck: Deck | null = null) {
     openMenu = null; profileMenu = false; selectedDeck = deck;
     name = kind === 'rename' ? deck?.name ?? '' : '';
     emoji = deck ? icons[deck.id] ?? '' : '';
-    tags = ''; fieldValues = {}; formError = ''; modal = kind;
+    formError = ''; modal = kind;
     await tick();
     if (!dialog.open) dialog.showModal();
-    if (kind === 'card') {
-      loadingType = true;
-      try {
-        types['1'] = await request<CardType>('/api/card-types/1');
-        fieldValues = Object.fromEntries(types['1'].fieldDefinitions.map(({ id }) => [id, '']));
-      } catch (error) { formError = message(error); }
-      finally { loadingType = false; }
-    }
     await tick();
     dialog.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.focus();
   }
@@ -106,12 +95,6 @@
         feedback = 'Deck renamed.';
       } else if (modal === 'icon' && selectedDeck) {
         icons[selectedDeck.id] = emoji.trim();
-      } else if (modal === 'card' && selectedDeck) {
-        if (!types['1'] || loadingType) throw new Error('The card type has not loaded. Please try again.');
-        await createCard(selectedDeck.id, '1', fieldValues, tags.split(',').map(tag => tag.trim()).filter(Boolean));
-        if (session?.deck.id === selectedDeck.id)
-          session.cards = await request<Card[]>('/api/decks/' + selectedDeck.id + '/cards');
-        feedback = 'Card added.';
       }
       writeStored(localStorage, 'zikron.deck-icons', icons);
       saving = false; dialog.close();
@@ -288,7 +271,6 @@
                         aria-expanded={openMenu === deck.id} aria-haspopup="menu" onclick={() => toggleMenu(deck.id)}><Icon name="more_vert" /></button>
                 {#if openMenu === deck.id}
                   <div id={'deck-menu-' + deck.id} class="context-menu" class:opens-up={menuAbove} role="menu" aria-label={deck.name + ' options'} tabindex="-1" onkeydown={menuKey}>
-                    <button role="menuitem" onclick={() => openDialog('card', deck)}><Icon name="add" size={20} /> Add card</button>
                     <button role="menuitem" onclick={() => openDialog('rename', deck)}><Icon name="edit" size={20} /> Rename</button>
                     <button role="menuitem" onclick={() => openDialog('icon', deck)}><Icon name="image" size={20} /> Change icon</button>
                     <button role="menuitem" disabled title="Not available yet"><Icon name="settings" size={20} /> Deck options</button>
@@ -316,8 +298,8 @@
       </h2>
     </header>
     {#if !session.cards.length}
-      <div class="study-empty"><Icon name="cards_stack" size={44} /><h2>No cards in this deck yet.</h2><p>Add a card to see it here.</p>
-        <button class="primary-button" onclick={() => openDialog('card', session!.deck)}>ADD CARD</button></div>
+      <div class="study-empty"><Icon name="cards_stack" size={44} /><h2>No cards in this deck yet.</h2><p>Add cards in Browse to see them here.</p>
+      </div>
     {:else if !card}
       <div class="study-empty"><Icon name="check" size={44} /><h2>You’ve reached the end.</h2>
         <p>This was a preview. No scheduling or review history was changed.</p>
@@ -347,7 +329,7 @@
 <dialog bind:this={dialog} class="app-dialog" onclose={() => { modal = null; }}
         oncancel={(event) => { if (saving) event.preventDefault(); }} aria-labelledby="dialog-title">
   <header class="dialog-header">
-    <h2 id="dialog-title">{modal === 'deck' ? 'Create deck' : modal === 'rename' ? 'Rename deck' : modal === 'delete' ? 'Delete deck' : modal === 'icon' ? 'Deck icon' : 'Add card'}</h2>
+    <h2 id="dialog-title">{modal === 'deck' ? 'Create deck' : modal === 'rename' ? 'Rename deck' : modal === 'delete' ? 'Delete deck' : 'Deck icon'}</h2>
     <button class="icon-button" aria-label="Close dialog" disabled={saving} onclick={closeDialog}><Icon name="close" /></button>
   </header>
   <form onsubmit={(event) => { event.preventDefault(); void submit(); }}>
@@ -365,23 +347,12 @@
       <div class="emoji-picker" aria-label="Choose an emoji">
         {#each emojis as icon}<button type="button" class="icon-button" class:chosen={emoji === icon} aria-label={'Use ' + icon} onclick={() => { emoji = icon; }}><Emoji value={icon} /></button>{/each}
       </div>
-    {:else if modal === 'card'}
-      <p class="muted">Add to <bdi>{selectedDeck?.name}</bdi></p>
-      {#if loadingType}<p role="status">Loading card type…</p>
-      {:else if types['1']}
-        <p class="type-label">Card type: {types['1'].name}</p>
-        {#each types['1'].fieldDefinitions as { id, name: label } (id)}
-          <label for={'field-' + id}>{label}</label><textarea id={'field-' + id} bind:value={fieldValues[id]} rows="3" placeholder="HTML content"></textarea>
-        {/each}
-        <label for="card-tags">Tags <span class="muted">(comma-separated)</span></label>
-        <input id="card-tags" bind:value={tags} placeholder="language, vocabulary" />
-      {/if}
     {/if}
     {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
     <footer class="dialog-actions">
       <button type="button" class="text-button" disabled={saving} onclick={closeDialog}>CANCEL</button>
-      <button type="submit" class="primary-button" class:danger-button={modal === 'delete'} disabled={saving || modal === 'delete' || (modal === 'card' && (loadingType || !types['1']))}>
-        {saving ? 'SAVING…' : modal === 'deck' ? 'CREATE DECK' : modal === 'rename' ? 'RENAME' : modal === 'delete' ? 'DELETE DECK' : modal === 'icon' ? 'SAVE ICON' : 'ADD CARD'}
+      <button type="submit" class="primary-button" class:danger-button={modal === 'delete'} disabled={saving || modal === 'delete'}>
+        {saving ? 'SAVING…' : modal === 'deck' ? 'CREATE DECK' : modal === 'rename' ? 'RENAME' : modal === 'delete' ? 'DELETE DECK' : 'SAVE ICON'}
       </button>
     </footer>
   </form>
