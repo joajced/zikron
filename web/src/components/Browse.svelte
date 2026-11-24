@@ -10,7 +10,10 @@
   let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
   let icons = $state<Record<string,string>>({});
   let filter = $state<Filter>({ kind: 'all', value: '' });
-  let rows = $state<Row[]>([]), total = $state(0), page = $state(0);
+  const batchSize = 50;
+  let rows = $state<Row[]>([]), total = $state(0), nextPage = $state(0);
+  let loadingMore = $state(false), loadMoreError = $state('');
+  const hasMore = $derived(nextPage * batchSize < total);
   let sort = $state('sortField'), direction = $state('asc');
   let selected = $state<Card | null>(null), selectedId = $state('');
   let fields = $state<Record<string,string>>({}), draftTags = $state<string[]>([]);
@@ -24,7 +27,7 @@
   let cancelDelete = $state<HTMLButtonElement>();
   let listVersion = 0, detailVersion = 0;
   let listController: AbortController | undefined, detailController: AbortController | undefined;
-  let listScroll: HTMLDivElement;
+  let listScroll = $state<HTMLDivElement>();
   const definitions = $derived(types.find(type => type.id === selected?.cardTypeId)?.fieldDefinitions ?? []);
   const addDefinitions = $derived(types.find(type => type.id === addType)?.fieldDefinitions ?? []);
   const dirty = $derived(!!selected && JSON.stringify(fields) !== JSON.stringify(selected.fields));
@@ -52,33 +55,73 @@
     } catch(e) { if (version === detailVersion && !detailController?.signal.aborted) error = message(e); }
     finally { if (version === detailVersion) detailLoading = false; }
   }
-  async function load(prefer = '', nearest = 0, preserveEditor = false) {
-    const version = ++listVersion;
-    listController?.abort(); listController = new AbortController();
-    ++detailVersion; detailController?.abort(); detailLoading = false;
-    loading = true; error = '';
+  function fetchRows(page: number, signal?: AbortSignal) {
     const query = new URLSearchParams({ page: String(page), sort, direction });
     if (filter.kind !== 'all') query.set(filter.kind, filter.value);
+    return request<{items:Row[];total:number}>('/api/cards?' + query, undefined, 'GET', signal);
+  }
+  async function load(prefer = '', nearest = 0, preserveEditor = false, reset = false) {
+    const version = ++listVersion;
+    listController?.abort(); listController = new AbortController();
+    const signal = listController.signal;
+    ++detailVersion; detailController?.abort(); detailLoading = false;
+    const targetCount = reset ? batchSize : Math.max(batchSize, nextPage * batchSize, nearest + 1);
+    const scrollTop = reset ? 0 : listScroll?.scrollTop ?? 0;
+    loading = true; loadingMore = false; loadMoreError = ''; error = '';
     try {
-      const result = await request<{items:Row[];total:number}>('/api/cards?' + query, undefined, 'GET', listController.signal);
-      if (version !== listVersion) return;
-      if (page > 0 && !result.items.length) { page--; await load(prefer, nearest, preserveEditor); return; }
-      rows = result.items; total = result.total;
+      const refreshed: Row[] = [];
+      let loadedPages = 0, matchCount = 0, found = !prefer;
+      while (true) {
+        const result = await fetchRows(loadedPages, signal);
+        if (version !== listVersion) return;
+        refreshed.push(...result.items); matchCount = result.total; loadedPages++;
+        found ||= result.items.some(row => row.id === prefer);
+        if (!result.items.length || loadedPages * batchSize >= matchCount
+          || (loadedPages * batchSize >= targetCount && found)) break;
+      }
+      rows = refreshed; total = matchCount; nextPage = loadedPages;
       const id = rows.find(row => row.id === prefer)?.id ?? rows[Math.min(nearest, rows.length - 1)]?.id;
       if (!preserveEditor) {
         selected = null; selectedId = ''; editing = false;
         if (id) await select(id, mobileDetail, true);
       }
-    } catch(e) { if (version === listVersion && !listController?.signal.aborted) error = message(e); }
+      await tick();
+      if (version === listVersion && listScroll) listScroll.scrollTop = scrollTop;
+    } catch(e) { if (version === listVersion && !signal.aborted) error = message(e); }
     finally { if (version === listVersion) loading = false; }
+  }
+  async function loadMore() {
+    if (!active || loading || loadingMore || busy || !hasMore) return;
+    const version = listVersion, signal = listController?.signal;
+    loadingMore = true; loadMoreError = '';
+    try {
+      const result = await fetchRows(nextPage, signal);
+      if (version !== listVersion) return;
+      const existing = new Set(rows.map(row => row.id));
+      rows = [...rows, ...result.items.filter(row => !existing.has(row.id))];
+      total = result.total;
+      nextPage = result.items.length ? nextPage + 1 : Math.ceil(total / batchSize);
+    } catch(e) {
+      if (version === listVersion && !signal?.aborted) loadMoreError = message(e);
+    } finally {
+      if (version === listVersion) loadingMore = false;
+    }
+  }
+  function checkLoadMore() {
+    if (!loadMoreError && listScroll && listScroll.clientHeight > 0
+      && listScroll.scrollHeight - listScroll.scrollTop - listScroll.clientHeight < 200) void loadMore();
+  }
+  async function revealSelected() {
+    await tick();
+    listScroll?.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
   }
   async function setFilter(kind: Filter['kind'], value = '') {
     if (!canLeave()) return;
-    filter = { kind, value }; page = 0; mobileDetail = false; showFilters = false; await load();
+    filter = { kind, value }; mobileDetail = false; showFilters = false; await load('', 0, false, true);
   }
   async function sortBy(column: string) {
     if (!canLeave()) return;
-    direction = sort === column && direction === 'asc' ? 'desc' : 'asc'; sort = column; page = 0; await load();
+    direction = sort === column && direction === 'asc' ? 'desc' : 'asc'; sort = column; await load('', 0, false, true);
   }
   function cancel() {
     if (!selected || busy) return;
@@ -91,7 +134,7 @@
       const card = await request<Card>('/api/cards/' + selected.id + '/content', { fields, tags: selected.tags }, 'PUT');
       selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
-      await choices(); await load(card.id, 0, true); notice = 'Card saved.';
+      await choices(); await load(card.id, 0, true); await revealSelected(); notice = 'Card saved.';
     } catch(e) { error = message(e); }
     finally { busy = false; }
   }
@@ -160,28 +203,26 @@
         || (filter.kind === 'cardTypeId' && filter.value === card.cardTypeId)
         || (filter.kind === 'tag' && card.tags.includes(filter.value));
       if (!matches) filter = {kind:'all', value:''};
-      page = 0;
-      // Find the created card's page using the same bounded summary requests as navigation.
-      let result: {items:Row[];total:number};
-      do {
-        const query = new URLSearchParams({page:String(page),sort,direction});
-        if (filter.kind !== 'all') query.set(filter.kind, filter.value);
-        result = await request('/api/cards?' + query);
-        if (result.items.some(row => row.id === card.id) || (page + 1) * 50 >= result.total) break;
-        page++;
-      } while (true);
-      await choices(); await load(card.id); mobileDetail = true; notice = 'Card added.';
+      await choices(); await load(card.id); await revealSelected(); mobileDetail = true; notice = 'Card added.';
     } catch(e) { error = message(e); } finally { busy = false; }
   }
-  function rowKey(event: KeyboardEvent, index: number) {
+  async function rowKey(event: KeyboardEvent, index: number) {
     if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
     event.preventDefault();
-    if (!canLeave()) return;
+    if (!canLeave() || loading) return;
+    const version = listVersion;
+    if (event.key === 'ArrowDown' && index === rows.length - 1 && hasMore) await loadMore();
+    if (version !== listVersion || !rows.length) return;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
       : Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
     void select(rows[next].id, false);
-    listScroll.querySelectorAll<HTMLTableRowElement>('tbody tr')[next]?.focus();
+    await tick();
+    listScroll?.querySelectorAll<HTMLTableRowElement>('tbody tr')[next]?.focus();
   }
+  $effect(() => {
+    if (active && !loading && !loadingMore && !busy && !loadMoreError && rows.length && hasMore
+      && (!mobileDetail || listScroll?.clientHeight) && !showFilters && listScroll) void tick().then(checkLoadMore);
+  });
   $effect(() => {
     if (active) {
       void choices().then(() => { if (!dirty && !busy) void load(selectedId); }).catch(e => error = message(e));
@@ -189,6 +230,7 @@
   });
 </script>
 
+<svelte:window onresize={checkLoadMore} />
 <div class="page-header browse-header"><h1>Browse</h1>
   <div class="page-actions">
     <button class="text-button mobile-filters" onclick={() => showFilters = !showFilters}><Icon name="manage_search" size={20}/>FILTERS</button>
@@ -215,7 +257,7 @@
   </aside>
   <div class="browse-main">
     <section class="browse-list" aria-label="Cards">
-      <div class="browse-table-scroll" bind:this={listScroll}>
+      <div class="browse-table-scroll" bind:this={listScroll} onscroll={checkLoadMore}>
         <table aria-label="Card list" aria-busy={loading}>
           <thead><tr>{#each [{label:'Sort Field',key:'sortField'}, {label:'Answer',key:''}, {label:'Due date',key:'dueDate'}, {label:'Date modified',key:'dateModified'}] as col}
             <th aria-sort={sort === col.key ? direction === 'asc' ? 'ascending' : 'descending' : undefined}>
@@ -230,11 +272,12 @@
           {/each}</tbody>
         </table>
         {#if !rows.length}<p class="browse-empty">{loading ? 'Loading cards…' : 'No cards match this filter.'}</p>{/if}
+        <div class="browse-list-status" role="status">
+          {#if loadingMore}Loading more cards…
+          {:else if loadMoreError}<span>{loadMoreError}</span><button class="text-button" onclick={loadMore}>RETRY</button>
+          {:else if rows.length}{total} {total === 1 ? 'card' : 'cards'}{/if}
+        </div>
       </div>
-      <footer class="browse-pagination"><span>{total ? page * 50 + 1 : 0}–{Math.min((page+1)*50,total)} of {total}</span>
-        <button class="icon-button" aria-label="Previous page" title="Previous page" disabled={!page || loading || busy} onclick={() => { if(canLeave()){page--;void load();} }}><Icon name="arrow_back" size={18}/></button>
-        <button class="icon-button" aria-label="Next page" title="Next page" disabled={(page+1)*50 >= total || loading || busy} onclick={() => { if(canLeave()){page++;void load();} }}><Icon name="chevron_right" size={20}/></button>
-      </footer>
     </section>
     <section class="browse-editor" aria-label="Card fields" aria-busy={detailLoading}>
       <header class="browse-toolbar">
