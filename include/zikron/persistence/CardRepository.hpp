@@ -1,6 +1,7 @@
 #pragma once
 
 #include <zikron/cards/Card.hpp>
+#include <zikron/cards/CardBrowse.hpp>
 
 namespace zikron::persistence {
 
@@ -24,6 +25,9 @@ public:
   std::vector<cards::Card> findCardsByDeckId(std::int64_t deckId);
   std::vector<cards::Card> findCardsByCardTypeId(std::int64_t cardTypeId);
 
+  cards::CardPage browseCards(const cards::BrowseQuery& query);
+  bool deleteCard(const Uuid& id);
+  std::vector<std::string> findTags();
   const std::string& getLastError() const noexcept;
   SaveError getLastSaveError() const noexcept;
 

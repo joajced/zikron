@@ -121,4 +121,15 @@ const std::string& CardTypeRepository::getLastError() const noexcept {
   return lastError_;
 }
 
+
+std::vector<cards::CardType> CardTypeRepository::findAllCardTypes() {
+  std::vector<std::int64_t> ids;
+  {
+    auto statement = database_.prepare("SELECT id FROM card_types ORDER BY name, id");
+    while (statement.step()) ids.push_back(statement.columnInt64(0));
+  }
+  std::vector<cards::CardType> result;
+  for (const auto id : ids) result.push_back(*findCardTypeById(id));
+  return result;
+}
 }

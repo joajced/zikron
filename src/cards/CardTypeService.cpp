@@ -92,4 +92,6 @@ CardType CardTypeService::setSortField(std::int64_t cardTypeId, const Uuid& fiel
   return type;
 }
 
+
+std::vector<CardType> CardTypeService::getAllCardTypes() { return repository_.findAllCardTypes(); }
 }

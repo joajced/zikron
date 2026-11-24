@@ -152,4 +152,82 @@ CardRepository::SaveError CardRepository::getLastSaveError() const noexcept {
   return lastSaveError_;
 }
 
+
+cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
+  if (query.page < 0 || query.page > std::numeric_limits<std::int64_t>::max() / 50
+      || (query.deckId && *query.deckId <= 0) || (query.cardTypeId && *query.cardTypeId <= 0)
+      || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value()) > 1) {
+    throw std::invalid_argument{"Invalid Browse filter or page"};
+  }
+  const std::map<std::string, std::string> columns{
+    {"sortField", "sort_field"}, {"dueDate", "due_date"}, {"dateModified", "date_modified"}};
+  const auto column = columns.find(query.sort);
+  if (column == columns.end()) throw std::invalid_argument{"Invalid Browse sort column"};
+  std::string where;
+  if (query.deckId) where = " WHERE deck_id=?1";
+  if (query.cardTypeId) where = " WHERE card_type_id=?1";
+  if (query.tag) where = " WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value=?1)";
+  const auto bindFilter = [&](SqliteStatement& statement) {
+    if (query.deckId) statement.bindInt64(1, *query.deckId);
+    if (query.cardTypeId) statement.bindInt64(1, *query.cardTypeId);
+    if (query.tag) statement.bindText(1, *query.tag);
+  };
+  auto transaction = database_.beginTransaction();
+  auto count = database_.prepare(("SELECT count(*) FROM cards" + where).c_str());
+  bindFilter(count);
+  count.step();
+  cards::CardPage result{{}, count.columnInt64(0)};
+  const auto sql = "SELECT id, sort_field, due_date, date_modified, card_type_id, fields FROM cards" + where
+    + " ORDER BY " + column->second + (query.descending ? " DESC" : " ASC") + ", id ASC LIMIT 50 OFFSET ?2";
+  auto rows = database_.prepare(sql.c_str());
+  bindFilter(rows);
+  rows.bindInt64(2, query.page * 50);
+  std::map<std::int64_t, std::vector<Uuid>> answerFields;
+  while (rows.step()) {
+    const auto typeId = rows.columnInt64(4);
+    if (!answerFields.contains(typeId)) {
+      auto definitions = database_.prepare("SELECT id FROM card_type_fields WHERE card_type_id=?1 ORDER BY position");
+      definitions.bindInt64(1, typeId);
+      bool question = true;
+      auto& ids = answerFields[typeId];
+      while (definitions.step()) {
+        if (!question) ids.push_back(Uuid::fromString(definitions.columnText(0)));
+        question = false;
+      }
+    }
+    const auto fields = serialization::fieldsFromJson(serialization::parse(rows.columnText(5)));
+    std::string answer;
+    for (const auto& id : answerFields.at(typeId)) {
+      const auto text = serialization::sortField(fields, id);
+      if (!text.empty()) {
+        if (!answer.empty()) answer += " · ";
+        answer += text;
+      }
+      if (answer.size() >= 240) break;
+    }
+    if (answer.size() > 240) {
+      std::size_t end = 240;
+      while (end > 0 && (static_cast<unsigned char>(answer[end]) & 0xC0) == 0x80) --end;
+      answer.resize(end);
+      answer += "…";
+    }
+    result.items.push_back({Uuid::fromString(rows.columnText(0)), rows.columnText(1), std::move(answer),
+      rows.isNull(2) ? std::optional<TimestampSecs>{} : TimestampSecs{std::chrono::seconds{rows.columnInt64(2)}},
+      TimestampSecs{std::chrono::seconds{rows.columnInt64(3)}}});
+  }
+  transaction.commit();
+  return result;
+}
+bool CardRepository::deleteCard(const Uuid& id) {
+  auto statement = database_.prepare("DELETE FROM cards WHERE id=?1");
+  statement.bindText(1, id.toString());
+  statement.execute();
+  return database_.changedRows() != 0;
+}
+std::vector<std::string> CardRepository::findTags() {
+  auto statement = database_.prepare("SELECT DISTINCT value FROM cards, json_each(cards.tags) WHERE type='text' ORDER BY value");
+  std::vector<std::string> tags;
+  while (statement.step()) tags.push_back(statement.columnText(0));
+  return tags;
+}
 }

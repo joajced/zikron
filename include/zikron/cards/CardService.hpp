@@ -14,6 +14,9 @@ public:
    */
   Card createCard(std::int64_t deckId, std::int64_t cardTypeId,
                   std::map<Uuid, std::string> fields, std::set<std::string> tags);
+  CardPage browseCards(const BrowseQuery& query);
+  void deleteCard(const Uuid& id);
+  std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);
   std::vector<Card> getCardsByCardTypeId(std::int64_t cardTypeId);

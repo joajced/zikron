@@ -31,6 +31,10 @@ public:
   ADD_METHOD_TO(ApiController::renameField, "/api/card-types/{cardTypeId}/fields/{fieldId}", drogon::Patch);
   ADD_METHOD_TO(ApiController::reorderFields, "/api/card-types/{cardTypeId}/field-order", drogon::Put);
   ADD_METHOD_TO(ApiController::setSortField, "/api/card-types/{cardTypeId}/sort-field", drogon::Put);
+  ADD_METHOD_TO(ApiController::browseCards, "/api/cards", drogon::Get);
+  ADD_METHOD_TO(ApiController::deleteCard, "/api/cards/{cardId}", drogon::Delete);
+  ADD_METHOD_TO(ApiController::getCardTypes, "/api/card-types", drogon::Get);
+  ADD_METHOD_TO(ApiController::getTags, "/api/tags", drogon::Get);
   METHOD_LIST_END
 
   using Callback = std::function<void(const drogon::HttpResponsePtr&)>;
@@ -52,6 +56,10 @@ public:
   void reorderFields(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t cardTypeId);
   void setSortField(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t cardTypeId);
 
+  void browseCards(const drogon::HttpRequestPtr&, Callback&&);
+  void deleteCard(const drogon::HttpRequestPtr&, Callback&&, std::string cardId);
+  void getCardTypes(const drogon::HttpRequestPtr&, Callback&&);
+  void getTags(const drogon::HttpRequestPtr&, Callback&&);
 private:
   void enqueue(Callback callback, drogon::HttpStatusCode status, std::function<Json::Value()> operation);
   cards::CardService& cardService_;

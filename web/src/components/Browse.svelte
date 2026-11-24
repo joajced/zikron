@@ -1,0 +1,311 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import Icon from './Icon.svelte';
+  import Emoji from './Emoji.svelte';
+  import { request, readStored, type Card, type CardType, type Deck } from '../lib/api';
+  import { sanitize, createCard } from '../lib/cardContent';
+  let { active = false }: { active?: boolean } = $props();
+  type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified'> & { answer: string };
+  type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag'; value: string };
+  let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
+  let icons = $state<Record<string,string>>({});
+  let filter = $state<Filter>({ kind: 'all', value: '' });
+  let rows = $state<Row[]>([]), total = $state(0), page = $state(0);
+  let sort = $state('sortField'), direction = $state('asc');
+  let selected = $state<Card | null>(null), selectedId = $state('');
+  let fields = $state<Record<string,string>>({}), draftTags = $state<string[]>([]);
+  let editing = $state(false), busy = $state(false), loading = $state(false), detailLoading = $state(false);
+  let notice = $state(''), error = $state('');
+  let mobileDetail = $state(false), showFilters = $state(false);
+  let modal = $state<'preview' | 'delete' | 'add' | 'tags' | null>(null), revealed = $state(false);
+  let addDeck = $state('1'), addType = $state('1'), addFields = $state<Record<string,string>>({});
+  let addTags = $state(''), newTag = $state('');
+  let dialog: HTMLDialogElement;
+  let cancelDelete = $state<HTMLButtonElement>();
+  let listVersion = 0, detailVersion = 0;
+  let listController: AbortController | undefined, detailController: AbortController | undefined;
+  let listScroll: HTMLDivElement;
+  const definitions = $derived(types.find(type => type.id === selected?.cardTypeId)?.fieldDefinitions ?? []);
+  const addDefinitions = $derived(types.find(type => type.id === addType)?.fieldDefinitions ?? []);
+  const dirty = $derived(!!selected && JSON.stringify(fields) !== JSON.stringify(selected.fields));
+  function message(e: unknown) { return e instanceof Error ? e.message : 'Request failed.'; }
+  function date(value: number | null) { return value === null ? 'New' : new Date(value * 1000).toLocaleString(); }
+  function canLeave() {
+    if (busy || dirty) { notice = 'Save or cancel your changes before selecting another card or filter.'; return false; }
+    return true;
+  }
+  async function choices() {
+    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks'),
+      request<CardType[]>('/api/card-types'), request<string[]>('/api/tags')]);
+    icons = readStored(localStorage, 'zikron.deck-icons', {});
+  }
+  async function select(id: string, openMobile = true, internal = false) {
+    if (!internal && (loading || !canLeave())) return;
+    selectedId = id; selected = null; editing = false;
+    mobileDetail = openMobile; detailLoading = true;
+    const version = ++detailVersion;
+    detailController?.abort(); detailController = new AbortController();
+    try {
+      const card = await request<Card>('/api/cards/' + id, undefined, 'GET', detailController.signal);
+      if (version !== detailVersion) return;
+      selected = card; fields = { ...card.fields }; draftTags = [...card.tags];
+    } catch(e) { if (version === detailVersion && !detailController?.signal.aborted) error = message(e); }
+    finally { if (version === detailVersion) detailLoading = false; }
+  }
+  async function load(prefer = '', nearest = 0, preserveEditor = false) {
+    const version = ++listVersion;
+    listController?.abort(); listController = new AbortController();
+    ++detailVersion; detailController?.abort(); detailLoading = false;
+    loading = true; error = '';
+    const query = new URLSearchParams({ page: String(page), sort, direction });
+    if (filter.kind !== 'all') query.set(filter.kind, filter.value);
+    try {
+      const result = await request<{items:Row[];total:number}>('/api/cards?' + query, undefined, 'GET', listController.signal);
+      if (version !== listVersion) return;
+      if (page > 0 && !result.items.length) { page--; await load(prefer, nearest, preserveEditor); return; }
+      rows = result.items; total = result.total;
+      const id = rows.find(row => row.id === prefer)?.id ?? rows[Math.min(nearest, rows.length - 1)]?.id;
+      if (!preserveEditor) {
+        selected = null; selectedId = ''; editing = false;
+        if (id) await select(id, mobileDetail, true);
+      }
+    } catch(e) { if (version === listVersion && !listController?.signal.aborted) error = message(e); }
+    finally { if (version === listVersion) loading = false; }
+  }
+  async function setFilter(kind: Filter['kind'], value = '') {
+    if (!canLeave()) return;
+    filter = { kind, value }; page = 0; mobileDetail = false; showFilters = false; await load();
+  }
+  async function sortBy(column: string) {
+    if (!canLeave()) return;
+    direction = sort === column && direction === 'asc' ? 'desc' : 'asc'; sort = column; page = 0; await load();
+  }
+  function cancel() {
+    if (!selected || busy) return;
+    fields = { ...selected.fields }; draftTags = [...selected.tags]; editing = false; notice = '';
+  }
+  async function save() {
+    if (!selected || busy) return;
+    busy = true; error = '';
+    try {
+      const card = await request<Card>('/api/cards/' + selected.id + '/content', { fields, tags: selected.tags }, 'PUT');
+      selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
+      window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
+      await choices(); await load(card.id, 0, true); notice = 'Card saved.';
+    } catch(e) { error = message(e); }
+    finally { busy = false; }
+  }
+  function addTag() {
+    const tag = newTag.trim();
+    if (tag && !draftTags.includes(tag)) draftTags = [...draftTags, tag];
+    newTag = '';
+  }
+  async function saveTags() {
+    if (!selected || busy) return;
+    addTag();
+    busy = true;
+    error = '';
+    try {
+      const current = await request<Card>('/api/cards/' + selected.id);
+      const card = await request<Card>('/api/cards/' + selected.id + '/content',
+        { fields: current.fields, tags: draftTags }, 'PUT');
+      selected = { ...selected, tags: card.tags, dateModified: card.dateModified };
+      window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
+      dialog.close();
+      modal = null;
+      await choices();
+      await load(card.id, 0, true);
+      notice = 'Tags saved.';
+    } catch(e) {
+      error = message(e);
+    } finally {
+      busy = false;
+    }
+  }
+  async function open(kind: typeof modal) {
+    if (kind === 'add' && !canLeave()) return;
+    if (kind === 'delete' && !canLeave()) return;
+    error = ''; modal = kind; revealed = false;
+    if (kind === 'add') {
+      addDeck = filter.kind === 'deckId' ? filter.value : '1';
+      addType = filter.kind === 'cardTypeId' ? filter.value : '1';
+      addFields = {}; addTags = '';
+    }
+    if (kind === 'tags' && selected) {
+      draftTags = [...selected.tags];
+      newTag = '';
+    }
+    await tick(); dialog.showModal();
+    if (kind === 'tags') document.getElementById('new-tag')?.focus();
+    if (kind === 'delete') cancelDelete?.focus();
+  }
+  async function remove() {
+    if (!selected || busy) return;
+    busy = true;
+    const id = selected.id, index = rows.findIndex(row => row.id === id);
+    try {
+      await request<void>('/api/cards/' + id, undefined, 'DELETE');
+      window.dispatchEvent(new CustomEvent('zikron-card-deleted', { detail: id }));
+      dialog.close(); modal = null;
+      await choices(); await load('', Math.max(0, index)); notice = 'Card deleted.';
+    } catch(e) { error = message(e); } finally { busy = false; }
+  }
+  async function add() {
+    busy = true; error = '';
+    try {
+      const card = await createCard(addDeck, addType, addFields, addTags.split(',').map(x => x.trim()).filter(Boolean));
+      window.dispatchEvent(new CustomEvent('zikron-card-added', { detail: card }));
+      dialog.close(); modal = null;
+      const matches = filter.kind === 'all' || (filter.kind === 'deckId' && filter.value === card.deckId)
+        || (filter.kind === 'cardTypeId' && filter.value === card.cardTypeId)
+        || (filter.kind === 'tag' && card.tags.includes(filter.value));
+      if (!matches) filter = {kind:'all', value:''};
+      page = 0;
+      // Find the created card's page using the same bounded summary requests as navigation.
+      let result: {items:Row[];total:number};
+      do {
+        const query = new URLSearchParams({page:String(page),sort,direction});
+        if (filter.kind !== 'all') query.set(filter.kind, filter.value);
+        result = await request('/api/cards?' + query);
+        if (result.items.some(row => row.id === card.id) || (page + 1) * 50 >= result.total) break;
+        page++;
+      } while (true);
+      await choices(); await load(card.id); mobileDetail = true; notice = 'Card added.';
+    } catch(e) { error = message(e); } finally { busy = false; }
+  }
+  function rowKey(event: KeyboardEvent, index: number) {
+    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    if (!canLeave()) return;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+      : Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+    void select(rows[next].id, false);
+    listScroll.querySelectorAll<HTMLTableRowElement>('tbody tr')[next]?.focus();
+  }
+  $effect(() => {
+    if (active) {
+      void choices().then(() => { if (!dirty && !busy) void load(selectedId); }).catch(e => error = message(e));
+    }
+  });
+</script>
+
+<div class="page-header"><h1>Browse</h1><div class="page-actions">
+  <button class="text-button mobile-filters" onclick={() => showFilters = !showFilters}><Icon name="manage_search" size={20}/>FILTERS</button>
+  <button class="primary-button" onclick={() => open('add')} disabled={busy}>ADD CARD</button>
+</div></div>
+{#if notice}<p class="browse-notice" role="status">{notice}</p>{/if}
+{#if error}<p class="form-error" role="alert">{error} <button class="text-button" onclick={() => { if (!dirty) void load(selectedId); }}>RETRY</button></p>{/if}
+<div class="browse-layout" class:mobile-detail={mobileDetail}>
+  <aside class="browse-filters" class:filters-open={showFilters} aria-label="Card filters">
+    <label class="browse-search"><Icon name="search" size={20}/><input disabled placeholder="Search cards" aria-label="Search cards (coming later)" /></label>
+    <button class:chosen={filter.kind === 'all'} onclick={() => setFilter('all')}><Icon name="cards_stack" size={19}/>All Cards</button>
+    {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Card Types',kind:'cardTypeId',icon:'library_books'}, {title:'Tags',kind:'tag',icon:'sell'}] as group}
+      <details open><summary><Icon name={group.icon} size={19}/>{group.title}<span class="filter-expand"><Icon name="expand_more" size={24}/></span></summary>
+        {#each (group.kind === 'deckId' ? decks : group.kind === 'cardTypeId' ? types : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
+          <button class="filter-item" class:chosen={filter.kind === group.kind && filter.value === item.id}
+            onclick={() => setFilter(group.kind as Filter['kind'],item.id)}>
+            {#if group.kind === 'deckId'}{#if icons[item.id]}<Emoji value={icons[item.id]}/>{:else}<Icon name="cards_stack" size={16}/>{/if}{/if}
+            <bdi>{item.name || '(empty tag)'}</bdi>
+          </button>
+        {/each}
+      </details>
+    {/each}
+  </aside>
+  <div class="browse-main">
+    <section class="browse-list" aria-label="Cards">
+      <div class="browse-table-scroll" bind:this={listScroll}>
+        <table aria-label="Card list" aria-busy={loading}>
+          <thead><tr>{#each [{label:'Sort Field',key:'sortField'}, {label:'Answer',key:''}, {label:'Due date',key:'dueDate'}, {label:'Date modified',key:'dateModified'}] as col}
+            <th aria-sort={sort === col.key ? direction === 'asc' ? 'ascending' : 'descending' : undefined}>
+              {#if col.key}<button onclick={() => sortBy(col.key)}>{col.label}{#if sort === col.key}<Icon name={direction === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={20}/>{/if}</button>{:else}{col.label}{/if}
+            </th>{/each}</tr></thead>
+          <tbody>{#each rows as row,index (row.id)}
+            <tr tabindex={selectedId === row.id ? 0 : -1} aria-selected={selectedId === row.id}
+              class:selected={selectedId === row.id} onclick={() => select(row.id)} onkeydown={e => rowKey(e,index)}>
+              <td><bdi>{row.sortField || '—'}</bdi></td><td><bdi>{row.answer || '—'}</bdi></td>
+              <td>{date(row.dueDate)}</td><td>{date(row.dateModified)}</td>
+            </tr>
+          {/each}</tbody>
+        </table>
+        {#if !rows.length}<p class="browse-empty">{loading ? 'Loading cards…' : 'No cards match this filter.'}</p>{/if}
+      </div>
+      <footer class="browse-pagination"><span>{total ? page * 50 + 1 : 0}–{Math.min((page+1)*50,total)} of {total}</span>
+        <button class="icon-button" aria-label="Previous page" title="Previous page" disabled={!page || loading || busy} onclick={() => { if(canLeave()){page--;void load();} }}><Icon name="arrow_back" size={18}/></button>
+        <button class="icon-button" aria-label="Next page" title="Next page" disabled={(page+1)*50 >= total || loading || busy} onclick={() => { if(canLeave()){page++;void load();} }}><Icon name="chevron_right" size={20}/></button>
+      </footer>
+    </section>
+    <section class="browse-editor" aria-label="Card fields" aria-busy={detailLoading}>
+      <header class="browse-toolbar">
+        <button class="icon-button mobile-back" aria-label="Back to card list" title="Back to card list" onclick={() => {mobileDetail=false;}}><Icon name="arrow_back"/></button>
+        <span class="muted">{selected ? types.find(t => t.id === selected.cardTypeId)?.name : detailLoading ? 'Loading…' : 'Select a card'}</span>
+        <div class="browse-tools">
+          <button class="text-button browse-cancel" class:inactive={!editing} disabled={busy || !editing}
+            tabindex={editing ? 0 : -1} onclick={cancel}>CANCEL</button>
+          <button class="icon-button" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={21}/></button>
+          <button class="icon-button" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={21}/></button>
+          <button class="icon-button" title="Edit tags" aria-label="Edit tags" disabled={!selected || busy} onclick={() => open('tags')}><Icon name="sell" size={21}/></button>
+          <button class="icon-button danger-action" title="Delete card" aria-label="Delete card" disabled={!selected || busy} onclick={() => open('delete')}><Icon name="delete" size={21}/></button>
+        </div>
+      </header>
+      <div class="browse-fields">
+        {#if selected}
+          {#each definitions as field (field.id)}
+            <div class="browse-field"><label for={'edit-'+field.id}>{field.name}</label>
+              <div class="browse-field-box" class:editing>
+                <div class="browse-field-content" dir="auto">{@html sanitize(selected.fields[field.id] ?? '')}</div>
+                <textarea class="browse-field-source" id={'edit-'+field.id} dir="auto"
+                  readonly={!editing} disabled={busy} tabindex={editing ? 0 : -1}
+                  value={fields[field.id] ?? ''} oninput={e => fields[field.id]=e.currentTarget.value} rows="3"></textarea>
+              </div>
+            </div>
+          {/each}
+        {/if}
+      </div>
+    </section>
+  </div>
+</div>
+<dialog class="app-dialog browse-dialog" class:preview-dialog={modal === 'preview'} bind:this={dialog} oncancel={e => {if(busy)e.preventDefault();}} onclose={() => modal=null}>
+  <header class="dialog-header"><h2>{modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : modal === 'tags' ? 'Tags' : 'Preview'}</h2><button class="icon-button" aria-label="Close" disabled={busy} onclick={() => dialog.close()}><Icon name="close"/></button></header>
+  <div class="browse-dialog-body">
+    {#if modal === 'delete'}<p>Delete “{selected?.sortField || 'Untitled card'}”? This permanently removes the card.</p>
+      <footer class="dialog-actions"><button bind:this={cancelDelete} class="text-button" disabled={busy} onclick={() => dialog.close()}>CANCEL</button><button class="primary-button danger-button" disabled={busy} onclick={remove}>DELETE</button></footer>
+    {:else if modal === 'tags' && selected}
+      <form onsubmit={e => { e.preventDefault(); void saveTags(); }}>
+        <div class="browse-tags">
+          {#each draftTags as tag}
+            <button type="button" onclick={() => draftTags=draftTags.filter(value => value !== tag)}
+              disabled={busy} aria-label={'Remove tag ' + tag} title={'Remove tag ' + tag}>
+              {tag || '(empty tag)'} <Icon name="close" size={16}/>
+            </button>
+          {/each}
+        </div>
+        <label for="new-tag">Add tag</label>
+        <div class="tag-input-row">
+          <input id="new-tag" placeholder="Tag name" bind:value={newTag} disabled={busy}/>
+          <button type="button" class="text-button" disabled={busy || !newTag.trim()} onclick={addTag}>ADD</button>
+        </div>
+        <footer class="dialog-actions">
+          <button type="button" class="text-button" disabled={busy} onclick={() => dialog.close()}>CANCEL</button>
+          <button type="submit" class="primary-button" disabled={busy}>SAVE</button>
+        </footer>
+      </form>
+    {:else if modal === 'preview' && selected}
+      {#each definitions as field,index}
+        <div class="card-field" class:answer={index > 0} class:preview-concealed={index > 0 && !revealed}>
+          <div class="card-html" dir="auto">{@html sanitize(fields[field.id] ?? '')}</div>
+        </div>
+      {/each}
+      <button class="primary-button" class:preview-concealed={revealed} disabled={revealed}
+        onclick={() => revealed=true}>SHOW ANSWER</button>
+    {:else if modal === 'add'}
+      <form onsubmit={e => {e.preventDefault();void add();}}>
+        <label for="add-deck">Deck</label><select id="add-deck" bind:value={addDeck} disabled={busy}>{#each decks as deck}<option value={deck.id}>{deck.name}</option>{/each}</select>
+        <label for="add-type">Card type</label><select id="add-type" bind:value={addType} disabled={busy} onchange={() => addFields={}}>{#each types as type}<option value={type.id}>{type.name}</option>{/each}</select>
+        {#each addDefinitions as field}<label for={'add-'+field.id}>{field.name}</label><textarea id={'add-'+field.id} dir="auto" value={addFields[field.id] ?? ''} oninput={e => addFields[field.id]=e.currentTarget.value} disabled={busy} rows="3"></textarea>{/each}
+        <label for="add-tags">Tags (comma-separated)</label><input id="add-tags" bind:value={addTags} disabled={busy}/>
+        <footer class="dialog-actions"><button type="button" class="text-button" disabled={busy} onclick={() => dialog.close()}>CANCEL</button><button class="primary-button" disabled={busy}>ADD CARD</button></footer>
+      </form>
+    {/if}
+    {#if error}<p class="form-error" role="alert">{error}</p>{/if}
+  </div>
+</dialog>

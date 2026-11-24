@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import DOMPurify from 'dompurify';
+  import { sanitize, createCard } from '../lib/cardContent';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import { request, readStored, writeStored, type Deck, type Card, type CardType } from '../lib/api';
@@ -42,13 +42,6 @@
     return definitions.map(({ id, name }) => ({ id, name, html: card.fields[id] ?? '' }));
   });
 
-  function sanitize(html: string) {
-    return DOMPurify.sanitize(html, {
-      USE_PROFILES: { html: true },
-      FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
-      FORBID_ATTR: ['style', 'id']
-    });
-  }
   function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong.'; }
 
   async function loadDecks() {
@@ -115,16 +108,7 @@
         icons[selectedDeck.id] = emoji.trim();
       } else if (modal === 'card' && selectedDeck) {
         if (!types['1'] || loadingType) throw new Error('The card type has not loaded. Please try again.');
-        // Send IDs as exact JSON integers, without converting through JavaScript Number.
-        const payload = '{"deckId":' + selectedDeck.id + ',"cardTypeId":1,"fields":'
-          + JSON.stringify(fieldValues) + ',"tags":' + JSON.stringify(tags.split(',').map(tag => tag.trim()).filter(Boolean)) + '}';
-        const response = await fetch('/api/cards', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
-        });
-        if (!response.ok) {
-          const body = await response.json();
-          throw new Error(body.error ?? 'Could not create card.');
-        }
+        await createCard(selectedDeck.id, '1', fieldValues, tags.split(',').map(tag => tag.trim()).filter(Boolean));
         if (session?.deck.id === selectedDeck.id)
           session.cards = await request<Card[]>('/api/decks/' + selectedDeck.id + '/cards');
         feedback = 'Card added.';
@@ -193,6 +177,29 @@
   });
 
   onMount(() => {
+    const deleted = (event: Event) => {
+      if (!session) return;
+      const id = (event as CustomEvent<string>).detail;
+      const index = session.cards.findIndex(card => card.id === id);
+      if (index < 0) return;
+      session.cards = session.cards.filter(card => card.id !== id);
+      if (index < session.index) session.index--;
+      else if (index === session.index) session.revealed = false;
+    };
+    const updated = (event: Event) => {
+      if (!session) return;
+      const changed = (event as CustomEvent<Card>).detail;
+      session.cards = session.cards.map(card => card.id === changed.id ? changed : card);
+    };
+    const added = (event: Event) => {
+      const changed = (event as CustomEvent<Card>).detail;
+      if (session?.deck.id === changed.deckId && !session.cards.some(card => card.id === changed.id)) {
+        session.cards = [...session.cards, changed];
+      }
+    };
+    window.addEventListener('zikron-card-added', added);
+    window.addEventListener('zikron-card-deleted', deleted);
+    window.addEventListener('zikron-card-updated', updated);
     icons = readStored(localStorage, 'zikron.deck-icons', {});
     const saved = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
     ready = true;
@@ -202,6 +209,11 @@
         if (deck) void startSession(deck, saved);
       }
     });
+    return () => {
+      window.removeEventListener('zikron-card-added', added);
+      window.removeEventListener('zikron-card-deleted', deleted);
+      window.removeEventListener('zikron-card-updated', updated);
+    };
   });
   $effect(() => {
     if (ready) writeStored(sessionStorage, 'zikron.review-session', session ? {
@@ -323,7 +335,6 @@
             </section>
           {/if}
         {/each}
-        {#if card.tags.length}<div class="card-tags">{#each card.tags as tag}<span>{tag}</span>{/each}</div>{/if}
       </div>
       <footer class="study-footer">
         <p class="muted">Scheduling is not available yet. Your place is kept when you switch tabs.</p>

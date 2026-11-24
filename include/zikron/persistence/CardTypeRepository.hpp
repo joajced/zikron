@@ -16,6 +16,7 @@ public:
 
   bool saveCardType(cards::CardType& cardType);
   std::optional<cards::CardType> findCardTypeById(std::int64_t id);
+  std::vector<cards::CardType> findAllCardTypes();
   const std::string& getLastError() const noexcept;
 
 private:

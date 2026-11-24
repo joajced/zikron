@@ -11,9 +11,10 @@ export type CardType = {
   id: string; name: string; fieldDefinitions: FieldDefinition[]; sortFieldId: string | null;
 };
 
-export async function request<T>(path: string, body?: unknown, method: 'POST' | 'PATCH' | 'PUT' = 'POST'): Promise<T> {
-  const response = await fetch(path, body === undefined ? undefined : {
-    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+export async function request<T>(path: string, body?: unknown, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST', signal?: AbortSignal, rawBody?: string): Promise<T> {
+  const response = await fetch(path, {
+    method: body === undefined && rawBody === undefined && method === 'POST' ? 'GET' : method,
+    signal, headers: { 'Content-Type': 'application/json' }, body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body))
   });
   const text = await response.text();
   if (!response.ok) {
@@ -21,6 +22,7 @@ export async function request<T>(path: string, body?: unknown, method: 'POST' | 
     try { message = JSON.parse(text).error ?? message; } catch { /* Keep the status message. */ }
     throw new Error(message);
   }
+  if (response.status === 204) return undefined as T;
   // Preserve SQLite's 64-bit identifiers without rounding in JavaScript.
   return JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) => {
     if (['id', 'deckId', 'cardTypeId'].includes(key) && typeof value === 'number') {

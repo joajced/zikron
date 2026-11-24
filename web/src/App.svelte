@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
+  import Browse from './components/Browse.svelte';
   import Activity from './components/Activity.svelte';
   import Icon from './components/Icon.svelte';
   import { readStored, writeStored } from './lib/api';
@@ -36,12 +37,13 @@
 <a class="skip-link" href="#main-content">Skip to content</a>
 <Sidebar {active} {theme} toggleTheme={() => { theme = theme === 'dark' ? 'light' : 'dark'; }} />
 <div class="workspace">
-  <main id="main-content" tabindex="-1">
+  <main class:browse-active={active === 'browse'} id="main-content" tabindex="-1">
     <!-- Keep Review mounted: tab navigation must not discard the current session. -->
     <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} /></div>
+    <div hidden={active !== 'browse'}><Browse active={active === 'browse'} /></div>
     {#if active === 'activity'}
       <Activity />
-    {:else if tabs[active]}
+    {:else if active !== 'browse' && tabs[active]}
       <div class="page-header"><h1>{tabs[active].title}</h1></div>
       <section class="placeholder-panel">
         <Icon name={tabs[active].icon} size={40} />

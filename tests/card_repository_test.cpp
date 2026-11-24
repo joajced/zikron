@@ -614,4 +614,57 @@ TEST_F(CardRepositoryTest, JsonTypesAndMemoryStateAreValidated) {
   EXPECT_THROW(repository_->findCardById(card.getId()), std::runtime_error);
   ASSERT_EQ(sqlite3_exec(inspection_, "UPDATE cards SET tags='[]', memory_state='{}'", nullptr, nullptr, nullptr), SQLITE_OK);
   EXPECT_THROW(repository_->findCardById(card.getId()), std::runtime_error);
-}}
+}
+TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  auto type = typeService.createCardType("Hebrew", {"Hebrew", "Transliteration", "English"});
+  const auto& definitions = type.getFieldDefinitions();
+  std::vector<zikron::Uuid> ids;
+  for (int i = 0; i < 52; ++i) {
+    auto card = service.createCard(1, type.getId(), {
+      {definitions[0].id, "same"}, {definitions[1].id, "<b>rimon</b>"},
+      {definitions[2].id, "pomegranate &amp; fruit"}}, {i % 2 ? "odd" : "even"});
+    ids.push_back(card.getId());
+  }
+  std::ranges::sort(ids);
+  zikron::cards::BrowseQuery query;
+  auto result = service.browseCards(query);
+  ASSERT_EQ(result.total, 52);
+  ASSERT_EQ(result.items.size(), 50);
+  EXPECT_EQ(result.items.front().id, ids.front());
+  EXPECT_EQ(result.items.front().answer, "rimon · pomegranate & fruit");
+  EXPECT_FALSE(result.items.front().dueDate);
+  query.page = 1;
+  result = service.browseCards(query);
+  ASSERT_EQ(result.items.size(), 2);
+  EXPECT_EQ(result.items[0].id, ids[50]);
+  query.page = 0;
+  query.tag = "odd";
+  EXPECT_EQ(service.browseCards(query).total, 26);
+  query.deckId = 1;
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  query.tag.reset();
+  EXPECT_EQ(service.browseCards(query).total, 52);
+  query.deckId.reset();
+  query.cardTypeId = 1;
+  EXPECT_EQ(service.browseCards(query).total, 0);
+  query.cardTypeId = type.getId();
+  EXPECT_EQ(service.browseCards(query).total, 52);
+  query.sort = "dueDate";
+  EXPECT_EQ(service.browseCards(query).items[0].id, ids[0]);
+  query.sort = "dateModified";
+  query.descending = true;
+  EXPECT_EQ(service.browseCards(query).total, 52);
+  query.sort = "invalid";
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  query.sort = "sortField";
+  query.page = -1;
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  service.deleteCard(ids.front());
+  EXPECT_FALSE(repository_->findCardById(ids.front()));
+  EXPECT_THROW(service.deleteCard(ids.front()), std::out_of_range);
+  EXPECT_EQ(service.getTags(), (std::vector<std::string>{"even", "odd"}));
+}
+}
