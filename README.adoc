@@ -2,6 +2,8 @@
 
 Better flashcards.
 
+Zikron is a self-hosted flashcard application with a bundled Svelte frontend and a REST API over HTTP.
+
 == Run locally
 
 With the WSL toolchain, vcpkg, and Node.js 24 installed, run from the project directory:
@@ -9,14 +11,22 @@ With the WSL toolchain, vcpkg, and Node.js 24 installed, run from the project di
 [source,bash]
 ----
 cmake --preset debug
-cmake --build --preset debug --target zikron_server
-./build/debug/zikron_server
+cmake --build --preset debug --target zikron
+./build/debug/zikron
 ----
 
-Open http://localhost:8080 in your browser. In Visual Studio, use the WSL Debug preset and select `zikron_server` as the startup target.
+Open http://localhost:8080 in your browser. In CLion, use the WSL toolchain and select the `zikron` target.
 
-The build bundles the Svelte UI into `web-dist` beside the executable. Keep the two together when copying a build to another machine.
+The build bundles the frontend into `frontend-dist` beside the executable. Keep the two together when copying a build to another machine.
+
+== Tests
+
+[source,bash]
+----
+cmake --build --preset debug --target zikron_tests
+ctest --preset debug
+----
 
 == Documentation
 
-link:docs/http-api.adoc[HTTP API reference]
+link:docs/api.adoc[API reference]

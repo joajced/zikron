@@ -1,13 +1,20 @@
 #include <drogon/drogon.h>
 #include <trantor/net/EventLoopThread.h>
-#include <zikron/server/ApiController.hpp>
-#include <zikron/server/ServerConfig.hpp>
+#include "ApiController.hpp"
 #include <zikron/persistence/SqliteDatabase.hpp>
+
+namespace {
+
+constexpr char databasePath[]{"data/zikron.sqlite3"};
+constexpr char uploadPath[]{"data/uploads"};
+constexpr char frontendDirectory[]{"frontend-dist"};
+
+}
 
 int main(int argc, char* argv[]) {
   try {
     if (argc > 2 || (argc > 1 && std::string_view{argv[1]} == "--help")) {
-      std::println("Usage: zikron_server [port]");
+      std::println("Usage: zikron [port]");
       return argc > 2 ? 1 : 0;
     }
     unsigned port{8080};
@@ -18,13 +25,13 @@ int main(int argc, char* argv[]) {
         throw std::invalid_argument{"Port must be between 1 and 65535"};
       }
     }
-    const auto webRoot = std::filesystem::read_symlink("/proc/self/exe").parent_path()
-      / zikron::server::config::webDirectory;
-    if (!std::filesystem::is_regular_file(webRoot / "index.html")) {
-      throw std::runtime_error{"Frontend assets are missing. Build zikron_server and keep web-dist beside it."};
+    const auto frontendRoot = std::filesystem::read_symlink("/proc/self/exe").parent_path()
+      / frontendDirectory;
+    if (!std::filesystem::is_regular_file(frontendRoot / "index.html")) {
+      throw std::runtime_error{"Frontend assets are missing. Build zikron and keep frontend-dist beside it."};
     }
 
-    zikron::persistence::SqliteDatabase database{zikron::server::config::databasePath};
+    zikron::persistence::SqliteDatabase database{databasePath};
     zikron::persistence::CardRepository cardRepository{database};
     zikron::persistence::DeckRepository deckRepository{database};
     zikron::persistence::CardTypeRepository cardTypeRepository{database};
@@ -35,18 +42,18 @@ int main(int argc, char* argv[]) {
     // Stop the worker before the services and their persistence leave scope.
     trantor::EventLoopThread worker;
     worker.run();
-    auto controller = std::make_shared<zikron::server::ApiController>(
+    auto controller = std::make_shared<zikron::ApiController>(
       cardService, deckService, cardTypeService, *worker.getLoop());
     drogon::app().registerController(controller);
     drogon::app().setLogLevel(trantor::Logger::kWarn);
     drogon::app().setClientMaxBodySize(64 * 1024);
-    drogon::app().setDocumentRoot(webRoot.string());
-    drogon::app().setUploadPath(std::filesystem::absolute(zikron::server::config::uploadPath).string());
+    drogon::app().setDocumentRoot(frontendRoot.string());
+    drogon::app().setUploadPath(std::filesystem::absolute(uploadPath).string());
     drogon::app().addListener("127.0.0.1", static_cast<std::uint16_t>(port));
     drogon::app().setThreadNum(1);
     drogon::app().setFileTypes({"html", "js", "css", "woff2"});
     drogon::app().setImplicitPageEnable(false);
-    std::println("Zikron HTTP server: http://127.0.0.1:{}", port);
+    std::println("Zikron: http://127.0.0.1:{}", port);
     drogon::app().run();
   } catch (const std::exception& exception) {
     std::println(stderr, "Cannot start Zikron: {}", exception.what());

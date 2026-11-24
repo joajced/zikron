@@ -9,7 +9,7 @@ namespace trantor {
 class EventLoop;
 }
 
-namespace zikron::server {
+namespace zikron {
 
 class ApiController : public drogon::HttpController<ApiController, false> {
 public:

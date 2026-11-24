@@ -1,0 +1,82 @@
+= Zikron API
+
+The API uses HTTP with JSON request and response bodies. Zikron serves the frontend and the API at `http://127.0.0.1:8080` by default.
+
+== Running Zikron
+
+Follow the build instructions in link:../README.adoc[the README].
+The optional port argument is `zikron [port]`.
+The database is stored at `data/zikron.sqlite3` relative to the working directory.
+On first use, Zikron creates the schema, Default deck, and Basic card type.
+Application paths are defined in link:../src/main.cpp[main.cpp].
+
+== Endpoints
+
+Send JSON bodies with `Content-Type: application/json`.
+
+[cols="1,3,4",options="header"]
+|===
+|Method |Path |Purpose
+|GET |/api/decks |List decks
+|POST |/api/decks |Create a deck with `name`
+|GET |/api/decks/{deckId} |Get a deck
+|PATCH |/api/decks/{deckId} |Rename a deck with `name`
+|GET |/api/decks/{deckId}/cards |Get complete cards in a deck
+|GET |/api/cards |Browse card summaries
+|POST |/api/cards |Create a card with `deckId`, `cardTypeId`, optional `fields` and `tags`
+|GET |/api/cards/{cardId} |Get a complete card
+|PUT |/api/cards/{cardId}/content |Replace fields and tags
+|DELETE |/api/cards/{cardId} |Delete a card
+|GET |/api/card-types |List card types and field definitions
+|POST |/api/card-types |Create a card type
+|GET |/api/card-types/{cardTypeId} |Get a card type
+|GET |/api/card-types/{cardTypeId}/cards |Get complete cards of a type
+|PATCH |/api/card-types/{cardTypeId}/fields/{fieldId} |Rename a field
+|PUT |/api/card-types/{cardTypeId}/field-order |Reorder definitions
+|PUT |/api/card-types/{cardTypeId}/sort-field |Choose the sort field
+|GET |/api/tags |List distinct stored tags
+|===
+
+Deck and card-type IDs are positive database-assigned integers. Card and field IDs are UUID strings.
+Field contents are HTML values in an object keyed by field UUID.
+Tags are an array of strings.
+
+Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
+Use one optional filter: `deckId`, `cardTypeId`, or `tag`.
+The `sort` parameter accepts `sortField`, `dueDate`, or `dateModified`; `direction` accepts `asc` or `desc`.
+Rows contain `id`, `sortField`, `answer`, `dueDate`, and `dateModified`.
+Timestamps are Unix seconds; a missing due date is null.
+
+Creating a card type takes `name` and a `fields` array of field names.
+Renaming a definition takes `name`, reordering takes `fieldIds`, and choosing the sort field takes `fieldId`.
+
+== Examples
+
+[source,bash]
+----
+curl http://127.0.0.1:8080/api/decks
+
+curl -X POST http://127.0.0.1:8080/api/decks \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Japanese"}'
+
+curl http://127.0.0.1:8080/api/card-types
+
+curl -X POST http://127.0.0.1:8080/api/cards \
+  -H 'Content-Type: application/json' \
+  -d '{"deckId":1,"cardTypeId":1}'
+
+curl http://127.0.0.1:8080/api/cards
+----
+
+Use the IDs returned by the deck and card-type endpoints.
+
+== Errors
+
+* `400 Bad Request` indicates invalid input.
+* `404 Not Found` indicates a missing resource or unknown route.
+* `405 Method Not Allowed` indicates an unsupported method.
+* `500 Internal Server Error` indicates a processing failure.
+
+Successful deletion returns `204 No Content`.
+Controller errors return a JSON object such as `{"error":"Deck does not exist"}`.
