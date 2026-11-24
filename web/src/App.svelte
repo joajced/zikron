@@ -8,7 +8,6 @@
   import { readStored, writeStored } from './lib/api';
   const tabs: Record<string, { title: string; icon: string; description: string }> = {
     browse: { title: 'Browse', icon: 'database_search', description: 'Your card browser will live here.' },
-    sync: { title: 'Sync', icon: 'sync', description: 'Synchronization will be available here.' },
     settings: { title: 'Settings', icon: 'settings', description: 'Your app and scheduling preferences will live here.' },
     help: { title: 'Help', icon: 'help', description: 'Guides and help will live here.' }
   };

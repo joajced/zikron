@@ -50,7 +50,6 @@ main:focus { outline: none; }
 .profile-control { position: relative; margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 100%; }
 .profile-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; padding: 6px 8px; background: none; border: 0; font-size: 15px; color: var(--text); }
 .profile-trigger:hover { background: var(--surface-hover); }
-.profile-meta { color: var(--muted); font-size: 12px; line-height: 18px; }
 .profile-control .context-menu { top: calc(100% + 6px); }
 .heatmap-panel { flex: none; padding: 16px 20px 10px; border: 1px solid var(--border); background: var(--surface); margin-bottom: 24px; }
 .heatmap-scroll { overflow-x: auto; }

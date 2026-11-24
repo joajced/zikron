@@ -1,6 +1,5 @@
 cmake_minimum_required(VERSION 4.3)
 
-# Match sentinet's CMake 4.3 import-std gate; recheck it before upgrading CMake.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.4")
   message(FATAL_ERROR "Use CMake 4.3.x: the experimental import std gate is version-specific.")
 endif()

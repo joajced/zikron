@@ -233,7 +233,6 @@
     <div class="profile-control">
       <button id="current-profile" class="profile-trigger" aria-label="Profile: Joaquin" aria-haspopup="menu"
               aria-expanded={profileMenu} onclick={toggleProfile}>Joaquin <Icon name="expand_more" size={20} /></button>
-      <p class="profile-meta">Last synced: 27/10/2025 at 21:43</p>
       {#if profileMenu}
         <div id="profile-menu" class="context-menu profile-menu" role="menu" aria-label="Profile options" tabindex="-1">
           <button role="menuitem" disabled title="Profiles are not implemented yet">Switch profile</button>

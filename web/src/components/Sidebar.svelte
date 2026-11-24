@@ -7,7 +7,6 @@
     { id: 'review', label: 'Review', icon: 'cards_stack' },
     { id: 'browse', label: 'Browse', icon: 'database_search' },
     { id: 'activity', label: 'Activity', icon: 'history' },
-    { id: 'sync', label: 'Sync', icon: 'sync' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
     { id: 'help', label: 'Help', icon: 'help' }
   ];
