@@ -73,10 +73,16 @@ Card CardService::updateCardContent(const Uuid& cardId, std::map<Uuid, std::stri
   return card;
 }
 
+CardPage CardService::browseCards(const BrowseQuery& query) {
+  return repository_.browseCards(query);
+}
 
-CardPage CardService::browseCards(const BrowseQuery& query) { return repository_.browseCards(query); }
 void CardService::deleteCard(const Uuid& id) {
   if (!repository_.deleteCard(id)) throw std::out_of_range{"Card does not exist"};
 }
-std::vector<std::string> CardService::getTags() { return repository_.findTags(); }
+
+std::vector<std::string> CardService::getTags() {
+  return repository_.findTags();
+}
+
 }

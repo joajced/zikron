@@ -21,28 +21,16 @@ struct ScheduledReview {
  */
 class ReviewService {
 public:
-  explicit ReviewService(persistence::CardRepository& repository) noexcept;
+  explicit ReviewService(persistence::CardRepository& cardRepository) noexcept;
 
-  /**
-   * @brief Calculates outcomes once per possible answer using the same saved card.
-   *
-   * Results are ordered Again, Hard, Good, Easy. This operation does not save changes.
-   */
-  std::array<ScheduledReview, 4> calculateIntervals(
-    const Uuid& cardId, const Fsrs7& fsrs, TimestampSecs reviewDate) const;
-
-  /**
-   * @brief Calculates and saves the selected grade's state and review dates.
-   */
-  ScheduledReview submitReview(const Uuid& cardId, const Fsrs7& fsrs,
-                               TimestampSecs reviewDate, Grade grade);
+  std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, const Fsrs7& fsrs, TimestampSecs reviewDate) const;
+  ScheduledReview submitReview(const Uuid& cardId, const Fsrs7& fsrs, TimestampSecs reviewDate, Grade grade);
 
 private:
   cards::Card loadCard(const Uuid& cardId) const;
-  ScheduledReview calculateOutcome(const cards::Card& card, const Fsrs7& fsrs,
-                                    TimestampSecs reviewDate, Grade grade) const;
+  ScheduledReview calculateOutcome(const cards::Card& card, const Fsrs7& fsrs, TimestampSecs reviewDate, Grade grade) const;
 
-  persistence::CardRepository& repository_;
+  persistence::CardRepository& cardRepository_;
 };
 
 }

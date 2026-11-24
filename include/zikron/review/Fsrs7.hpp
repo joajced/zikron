@@ -1,5 +1,7 @@
 #pragma once
 
+#include <zikron/review/Grade.hpp>
+
 import std;
 
 using TimestampSecs = std::chrono::sys_seconds;
@@ -28,14 +30,6 @@ struct MemoryState {
   double s_long;
   double s_short;
   double d;
-};
-
-
-enum class Grade : std::uint32_t {
-  Again = 1,
-  Hard  = 2,
-  Good  = 3,
-  Easy  = 4
 };
 
 class FsrsValidationError : public std::runtime_error {
