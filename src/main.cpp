@@ -1,6 +1,6 @@
 #include <drogon/drogon.h>
 #include <trantor/net/EventLoopThread.h>
-#include "ApiController.hpp"
+#include <zikron/ApiController.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
 
 namespace {
@@ -17,6 +17,7 @@ int main(int argc, char* argv[]) {
       std::println("Usage: zikron [port]");
       return argc > 2 ? 1 : 0;
     }
+
     unsigned port{8080};
     if (argc > 1) {
       const std::string_view text{argv[1]};
@@ -25,25 +26,34 @@ int main(int argc, char* argv[]) {
         throw std::invalid_argument{"Port must be between 1 and 65535"};
       }
     }
-    const auto frontendRoot = std::filesystem::read_symlink("/proc/self/exe").parent_path()
-      / frontendDirectory;
+
+    const auto frontendRoot{std::filesystem::read_symlink("/proc/self/exe").parent_path() / frontendDirectory};
     if (!std::filesystem::is_regular_file(frontendRoot / "index.html")) {
       throw std::runtime_error{"Frontend assets are missing. Build zikron and keep frontend-dist beside it."};
     }
 
+    /* Repositories */
     zikron::persistence::SqliteDatabase database{databasePath};
     zikron::persistence::CardRepository cardRepository{database};
     zikron::persistence::DeckRepository deckRepository{database};
     zikron::persistence::CardTypeRepository cardTypeRepository{database};
+
+    /* Services */
     zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
     zikron::decks::DeckService deckService{deckRepository};
     zikron::cards::CardTypeService cardTypeService{cardTypeRepository};
+    zikron::review::ReviewService reviewService{cardRepository};
 
-    // Stop the worker before the services and their persistence leave scope.
     trantor::EventLoopThread worker;
     worker.run();
-    auto controller = std::make_shared<zikron::ApiController>(
-      cardService, deckService, cardTypeService, *worker.getLoop());
+    auto controller{std::make_shared<zikron::ApiController>(
+      cardService,
+      deckService,
+      cardTypeService,
+      reviewService,
+      *worker.getLoop())
+    };
+
     drogon::app().registerController(controller);
     drogon::app().setLogLevel(trantor::Logger::kWarn);
     drogon::app().setClientMaxBodySize(64 * 1024);

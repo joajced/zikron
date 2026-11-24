@@ -52,7 +52,7 @@ set(zikron_sources
 list(TRANSFORM zikron_sources PREPEND "${PROJECT_SOURCE_DIR}/")
 
 set(zikron_dependencies unofficial::sqlite3::sqlite3 JsonCpp::JsonCpp LibXml2::LibXml2)
-add_executable(zikron src/main.cpp src/ApiController.cpp src/ApiController.hpp ${zikron_sources})
+add_executable(zikron src/main.cpp src/ApiController.cpp ${zikron_sources})
 target_link_libraries(zikron PRIVATE ${zikron_dependencies} Drogon::Drogon Trantor::Trantor)
 
 include(frontend/CMakeLists.txt)
