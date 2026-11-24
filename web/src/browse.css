@@ -48,10 +48,11 @@ main.browse-active > div:not([hidden]) { height: calc(100dvh - var(--workspace-t
 .browse-field-content img { max-width:100%; }
 .browse-field-content p { margin:0; }
 .browse-fields textarea { font-family:monospace; font-size:13px; }
-.browse-tags { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
-.browse-tags > span, .browse-tags > button { border:1px solid var(--border); padding:5px 8px; background:var(--page); font-size:12px; }
+.browse-tags { display:flex; gap:8px; flex-wrap:wrap; margin-top:24px; }
+.browse-tag { display:inline-flex; align-items:center; gap:8px; min-height:42px; max-width:100%; border:1px solid var(--border); padding:2px 4px 2px 12px; background:var(--page); font-size:inherit; }
+.browse-tag > span { min-width:0; overflow-wrap:anywhere; }
+.browse-tag .icon-button { width:26px; height:26px; min-width:26px; min-height:26px; }
 .tag-input-row { display:flex; align-items:center; gap:8px; }
-.browse-tags button { display:inline-flex; align-items:center; gap:6px; }
 .browse-empty { padding:32px; color:var(--muted); text-align:center; }
 .browse-notice { color:var(--accent); margin-bottom:12px; font-size:13px; }
 .browse-dialog-body { padding:20px 24px; }

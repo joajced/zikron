@@ -265,24 +265,26 @@
   </div>
 </div>
 <dialog class="app-dialog browse-dialog" class:preview-dialog={modal === 'preview'} bind:this={dialog} oncancel={e => {if(busy)e.preventDefault();}} onclose={() => modal=null}>
-  <header class="dialog-header"><h2>{modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : modal === 'tags' ? 'Tags' : 'Preview'}</h2><button class="icon-button" aria-label="Close" disabled={busy} onclick={() => dialog.close()}><Icon name="close"/></button></header>
+  <header class="dialog-header"><h2>{modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : modal === 'tags' ? 'Edit tags' : 'Preview'}</h2><button class="icon-button" aria-label="Close" disabled={busy} onclick={() => dialog.close()}><Icon name="close"/></button></header>
   <div class="browse-dialog-body">
     {#if modal === 'delete'}<p>Delete “{selected?.sortField || 'Untitled card'}”? This permanently removes the card.</p>
       <footer class="dialog-actions"><button bind:this={cancelDelete} class="text-button" disabled={busy} onclick={() => dialog.close()}>CANCEL</button><button class="primary-button danger-button" disabled={busy} onclick={remove}>DELETE</button></footer>
     {:else if modal === 'tags' && selected}
       <form onsubmit={e => { e.preventDefault(); void saveTags(); }}>
+        <div class="tag-input-row">
+          <input id="new-tag" aria-label="Tag name" placeholder="Tag name" bind:value={newTag} disabled={busy}/>
+          <button type="button" class="text-button" disabled={busy || !newTag.trim()} onclick={addTag}>ADD</button>
+        </div>
         <div class="browse-tags">
           {#each draftTags as tag}
-            <button type="button" onclick={() => draftTags=draftTags.filter(value => value !== tag)}
-              disabled={busy} aria-label={'Remove tag ' + tag} title={'Remove tag ' + tag}>
-              {tag || '(empty tag)'} <Icon name="close" size={16}/>
-            </button>
+            <span class="browse-tag">
+              <span dir="auto">{tag || '(empty tag)'}</span>
+              <button type="button" class="icon-button" onclick={() => draftTags=draftTags.filter(value => value !== tag)}
+                disabled={busy} aria-label={'Remove tag ' + tag} title={'Remove tag ' + tag}>
+                <Icon name="close" size={20}/>
+              </button>
+            </span>
           {/each}
-        </div>
-        <label for="new-tag">Add tag</label>
-        <div class="tag-input-row">
-          <input id="new-tag" placeholder="Tag name" bind:value={newTag} disabled={busy}/>
-          <button type="button" class="text-button" disabled={busy || !newTag.trim()} onclick={addTag}>ADD</button>
         </div>
         <footer class="dialog-actions">
           <button type="button" class="text-button" disabled={busy} onclick={() => dialog.close()}>CANCEL</button>
