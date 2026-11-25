@@ -34,6 +34,7 @@ Send JSON bodies with `Content-Type: application/json`.
 |PATCH |/api/card-types/{cardTypeId}/fields/{fieldId} |Rename a field
 |PUT |/api/card-types/{cardTypeId}/field-order |Reorder definitions
 |PUT |/api/card-types/{cardTypeId}/sort-field |Choose the sort field
+|POST |/api/reviews |Submit a review with `cardId` and an integer `grade` from 1 to 4
 |GET |/api/tags |List distinct stored tags
 |===
 
@@ -49,6 +50,12 @@ Timestamps are Unix seconds; a missing due date is null.
 
 Creating a card type takes `name` and a `fields` array of field names.
 Renaming a definition takes `name`, reordering takes `fieldIds`, and choosing the sort field takes `fieldId`.
+
+Review submission accepts `{"cardId":"<UUID>","grade":3}`, where 1 is Again, 2 is Hard, 3 is Good, and 4 is Easy.
+The server supplies the review time and uses the default FSRS parameters and desired retention of 0.9.
+A successful response returns `grade`, `reviewDate`, `interval`, `dueDate`, and `memoryState`.
+The interval is in seconds and timestamps are Unix seconds.
+The updated scheduling state is saved before the response is returned.
 
 == Examples
 

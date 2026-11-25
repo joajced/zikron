@@ -42,14 +42,14 @@ int main(int argc, char* argv[]) {
     zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
     zikron::decks::DeckService deckService{deckRepository};
     zikron::cards::CardTypeService cardTypeService{cardTypeRepository};
-    zikron::review::ReviewService reviewService{cardRepository};
+    zikron::review::ReviewService reviewService{cardService};
 
     trantor::EventLoopThread worker;
     worker.run();
     auto controller{std::make_shared<zikron::ApiController>(
       cardService,
-      deckService,
       cardTypeService,
+      deckService,
       reviewService,
       *worker.getLoop())
     };

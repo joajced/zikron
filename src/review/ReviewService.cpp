@@ -2,13 +2,13 @@
 
 namespace zikron::review {
 
-ReviewService::ReviewService(persistence::CardRepository& cardRepository) noexcept
-  : cardRepository_{cardRepository}
+ReviewService::ReviewService(cards::CardService& cardService) noexcept
+  : cardService_{cardService}
 {}
 
-std::array<ScheduledReview, 4> ReviewService::calculateIntervals(
-    const Uuid& cardId, const Fsrs7& fsrs, const TimestampSecs reviewDate) const {
-  const auto card = loadCard(cardId);
+std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const Fsrs7& fsrs, const TimestampSecs reviewDate) const {
+  const cards::Card card{cardService_.getCardById(cardId)};
+
   return {
     calculateOutcome(card, fsrs, reviewDate, Grade::Again),
     calculateOutcome(card, fsrs, reviewDate, Grade::Hard),
@@ -17,31 +17,21 @@ std::array<ScheduledReview, 4> ReviewService::calculateIntervals(
   };
 }
 
-ScheduledReview ReviewService::submitReview(const Uuid& cardId, const Fsrs7& fsrs, const TimestampSecs reviewDate, const Grade grade) {
-  auto card = loadCard(cardId);
-  const auto result = calculateOutcome(card, fsrs, reviewDate, grade);
-  card.setMemoryState(result.memoryState);
-  card.setLastReviewDate(reviewDate);
-  card.setDueDate(result.dueDate);
-  card.setDateModified(reviewDate);
-  if (!cardRepository_.saveCard(card)) {
-    throw std::runtime_error{cardRepository_.getLastError()};
-  }
-  return result;
-}
+ScheduledReview ReviewService::submitReview(const Uuid& cardId, const Fsrs7& fsrs, const TimestampSecs reviewDate, const Grade grade) const {
+  cards::Card card{cardService_.getCardById(cardId)};
 
-cards::Card ReviewService::loadCard(const Uuid& cardId) const {
-  auto card{cardRepository_.findCardById(cardId)};
-
-  if (!card) {
-    throw std::out_of_range{"Card does not exist"};
-  }
-
-  if (card->getMemoryState().has_value() != card->getLastReviewDate().has_value()) {
+  if (card.getMemoryState().has_value() != card.getLastReviewDate().has_value()) {
     throw std::logic_error{"Card memory state and last review date must both be present or absent"};
   }
 
-  return std::move(*card);
+  const ScheduledReview result{calculateOutcome(card, fsrs, reviewDate, grade)};
+  card.setMemoryState(result.memoryState);
+  card.setLastReviewDate(reviewDate);
+  card.setDueDate(result.dueDate);
+
+  cardService_.saveCard(card); // TODO: Save to ReviewHistoryRepository
+
+  return result;
 }
 
 ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const Fsrs7& fsrs, const TimestampSecs reviewDate, const Grade grade) const {
@@ -61,9 +51,11 @@ ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const F
   const auto interval = std::max(std::chrono::seconds{1},
     std::chrono::ceil<std::chrono::seconds>(
       std::chrono::duration<double, std::ratio<86400>>{result.interval}));
+
   if (reviewDate > TimestampSecs::max() - interval) {
     throw std::overflow_error{"Scheduled due date exceeds the timestamp range"};
   }
+
   return {
     .grade = grade,
     .memoryState = result.memoryState,

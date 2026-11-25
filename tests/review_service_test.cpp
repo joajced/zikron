@@ -18,15 +18,21 @@ protected:
 
   void reopen() {
     service.reset();
+    cardService.reset();
+    cardTypes.reset();
     repository.reset();
     database.reset();
     database = std::make_unique<persistence::SqliteDatabase>(path);
     repository = std::make_unique<persistence::CardRepository>(*database);
-    service = std::make_unique<ReviewService>(*repository);
+    cardTypes = std::make_unique<persistence::CardTypeRepository>(*database);
+    cardService = std::make_unique<cards::CardService>(*repository, *cardTypes);
+    service = std::make_unique<ReviewService>(*cardService);
   }
 
   void TearDown() override {
     service.reset();
+    cardService.reset();
+    cardTypes.reset();
     repository.reset();
     database.reset();
     std::error_code error;
@@ -36,6 +42,8 @@ protected:
   std::filesystem::path path;
   std::unique_ptr<persistence::SqliteDatabase> database;
   std::unique_ptr<persistence::CardRepository> repository;
+  std::unique_ptr<persistence::CardTypeRepository> cardTypes;
+  std::unique_ptr<cards::CardService> cardService;
   std::unique_ptr<ReviewService> service;
   cards::Card card{1, 1};
   Fsrs7 fsrs;

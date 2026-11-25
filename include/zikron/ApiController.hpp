@@ -16,8 +16,8 @@ class ApiController : public drogon::HttpController<ApiController, false> {
 public:
   ApiController(
       cards::CardService& cardService,
-      decks::DeckService& deckService,
       cards::CardTypeService& cardTypeService,
+      decks::DeckService& deckService,
       review::ReviewService& reviewService,
       trantor::EventLoop& worker
   ) noexcept;
@@ -43,6 +43,8 @@ public:
   ADD_METHOD_TO(ApiController::getCardsByDeckId, "/api/decks/{deckId}/cards", drogon::Get);
   ADD_METHOD_TO(ApiController::renameDeck,       "/api/decks/{deckId}", drogon::Patch);
 
+  ADD_METHOD_TO(ApiController::submitReview, "/api/reviews", drogon::Post);
+
   ADD_METHOD_TO(ApiController::getTags, "/api/tags", drogon::Get);
   METHOD_LIST_END
 
@@ -67,6 +69,8 @@ public:
   void getDeckById(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t deckId) const;
   void getCardsByDeckId(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t deckId) const;
   void renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t deckId) const;
+
+  void submitReview(const drogon::HttpRequestPtr& request, Callback&& callback) const;
 
   void getTags(const drogon::HttpRequestPtr&, Callback&&) const;
 

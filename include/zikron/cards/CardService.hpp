@@ -18,6 +18,7 @@ public:
   void deleteCard(const Uuid& id);
   std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
+  void saveCard(Card& card);
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);
   std::vector<Card> getCardsByCardTypeId(std::int64_t cardTypeId);
   // Replaces both collections; omitted entries are removed.
@@ -26,7 +27,6 @@ public:
 
 private:
   void validateFields(std::int64_t cardTypeId, const std::map<Uuid, std::string>& fields);
-  void saveCard(Card& card);
 
   zikron::persistence::CardRepository& repository_;
   zikron::persistence::CardTypeRepository& cardTypes_;
