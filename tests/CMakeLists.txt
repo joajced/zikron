@@ -1,7 +1,6 @@
 find_package(GTest CONFIG REQUIRED)
 
 add_executable(zikron_tests
-  ${zikron_sources}
   card_test.cpp
   fsrs7_test.cpp
   review_service_test.cpp
@@ -9,7 +8,7 @@ add_executable(zikron_tests
   deck_repository_test.cpp
 )
 
-target_link_libraries(zikron_tests PRIVATE ${zikron_dependencies} GTest::gtest_main)
+target_link_libraries(zikron_tests PRIVATE zikron_objects GTest::gtest_main)
 
 
 include(GoogleTest)

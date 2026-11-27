@@ -6,25 +6,25 @@ ReviewService::ReviewService(cards::CardService& cardService) noexcept
   : cardService_{cardService}
 {}
 
-std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const Fsrs7& fsrs, const TimestampSecs reviewDate) const {
+std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
   const cards::Card card{cardService_.getCardById(cardId)};
 
   return {
-    calculateOutcome(card, fsrs, reviewDate, Grade::Again),
-    calculateOutcome(card, fsrs, reviewDate, Grade::Hard),
-    calculateOutcome(card, fsrs, reviewDate, Grade::Good),
-    calculateOutcome(card, fsrs, reviewDate, Grade::Easy)
+    calculateOutcome(card, reviewDate, Grade::Again),
+    calculateOutcome(card, reviewDate, Grade::Hard),
+    calculateOutcome(card, reviewDate, Grade::Good),
+    calculateOutcome(card, reviewDate, Grade::Easy)
   };
 }
 
-ScheduledReview ReviewService::submitReview(const Uuid& cardId, const Fsrs7& fsrs, const TimestampSecs reviewDate, const Grade grade) const {
+ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade) const {
   cards::Card card{cardService_.getCardById(cardId)};
 
   if (card.getMemoryState().has_value() != card.getLastReviewDate().has_value()) {
     throw std::logic_error{"Card memory state and last review date must both be present or absent"};
   }
 
-  const ScheduledReview result{calculateOutcome(card, fsrs, reviewDate, grade)};
+  const ScheduledReview result{calculateOutcome(card, reviewDate, grade)};
   card.setMemoryState(result.memoryState);
   card.setLastReviewDate(reviewDate);
   card.setDueDate(result.dueDate);
@@ -34,23 +34,29 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const Fsrs7& fsr
   return result;
 }
 
-ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const Fsrs7& fsrs, const TimestampSecs reviewDate, const Grade grade) const {
+ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const TimestampSecs reviewDate, const Grade grade) const {
   double elapsedDays{0.0};
+
   if (const auto lastReviewDate = card.getLastReviewDate()) {
     if (*lastReviewDate > reviewDate) {
       throw std::invalid_argument{"Review time cannot precede the last review date"};
     }
+
     // Widen before subtraction to avoid overflowing the timestamp representation.
     const double elapsedSeconds{
-      static_cast<double>(reviewDate.time_since_epoch().count())
-      - static_cast<double>(lastReviewDate->time_since_epoch().count())};
-    elapsedDays = elapsedSeconds / 86400.0;
+      static_cast<double>(reviewDate.time_since_epoch().count()) - static_cast<double>(lastReviewDate->time_since_epoch().count())
+    };
+
+    elapsedDays = elapsedSeconds / 86400.0; // TODO: Remove magic number
   }
 
-  const auto result = fsrs.calculateOutcome(card.getMemoryState(), elapsedDays, grade);
-  const auto interval = std::max(std::chrono::seconds{1},
+  const FsrsOutcome result{fsrs7_.calculateOutcome(card.getMemoryState(), elapsedDays, grade)};
+
+  const auto interval{
+    std::max(std::chrono::seconds{1},
     std::chrono::ceil<std::chrono::seconds>(
-      std::chrono::duration<double, std::ratio<86400>>{result.interval}));
+      std::chrono::duration<double, std::ratio<86400>>{result.interval}))
+  };
 
   if (reviewDate > TimestampSecs::max() - interval) {
     throw std::overflow_error{"Scheduled due date exceeds the timestamp range"};

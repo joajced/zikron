@@ -42,7 +42,7 @@ int main(int argc, char* argv[]) {
     zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
     zikron::decks::DeckService deckService{deckRepository};
     zikron::cards::CardTypeService cardTypeService{cardTypeRepository};
-    zikron::review::ReviewService reviewService{cardService};
+    zikron::review::ReviewService reviewService{cardService}; // TODO: Instantiate ReviewService once per review session instead
 
     trantor::EventLoopThread worker;
     worker.run();

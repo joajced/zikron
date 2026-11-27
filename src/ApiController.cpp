@@ -141,7 +141,8 @@ ApiController::ApiController(
 {}
 
 void ApiController::browseCards(const drogon::HttpRequestPtr& request, Callback&& callback) const {
-  const auto params = request->getParameters();
+  const auto params{request->getParameters()};
+
   enqueue(std::move(callback), drogon::k200OK, [this, params] {
     cards::BrowseQuery query;
     const auto integer = [](const std::string& text) {
@@ -150,6 +151,7 @@ void ApiController::browseCards(const drogon::HttpRequestPtr& request, Callback&
       if (error != std::errc{} || end != text.data() + text.size()) throw std::invalid_argument{"Invalid integer parameter"};
       return value;
     };
+
     for (const auto& [key, value] : params) {
       if (key == "deckId") query.deckId = integer(value);
       else if (key == "cardTypeId") query.cardTypeId = integer(value);
@@ -161,6 +163,7 @@ void ApiController::browseCards(const drogon::HttpRequestPtr& request, Callback&
         query.descending = value == "desc";
       } else throw std::invalid_argument{"Unknown Browse parameter"};
     }
+
     const auto page = cardService_.browseCards(query);
     Json::Value result;
     result["total"] = Json::Int64{page.total};
@@ -355,16 +358,19 @@ void ApiController::renameDeck(const drogon::HttpRequestPtr& request, Callback&&
 void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback&& callback) const {
   enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
     requireObject(body);
-    if (!body["cardId"].isString()) throw std::invalid_argument{"Expected a cardId UUID string"};
+
+    if (!body["cardId"].isString()) {
+      throw std::invalid_argument{"Expected a cardId UUID string"};
+    }
+
     if (!body["grade"].isInt() || body["grade"].asInt() < 1 || body["grade"].asInt() > 4) {
       throw std::invalid_argument{"Expected an integer grade from 1 (Again) to 4 (Easy)"};
     }
 
     const auto grade{static_cast<review::Grade>(body["grade"].asInt())};
     const auto reviewDate{std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())};
-    const review::Fsrs7 fsrs;
 
-    return toJson(reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), fsrs, reviewDate, grade));
+    return toJson(reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade));
   });
 }
 

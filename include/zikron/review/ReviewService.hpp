@@ -20,13 +20,16 @@ class ReviewService {
 public:
   explicit ReviewService(cards::CardService& cardService) noexcept;
 
-  std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, const Fsrs7& fsrs, TimestampSecs reviewDate) const;
-  ScheduledReview submitReview(const Uuid& cardId, const Fsrs7& fsrs, TimestampSecs reviewDate, Grade grade) const;
+  std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, TimestampSecs reviewDate) const;
+  ScheduledReview submitReview(const Uuid& cardId, TimestampSecs reviewDate, Grade grade) const;
 
 private:
-  ScheduledReview calculateOutcome(const cards::Card& card, const Fsrs7& fsrs, TimestampSecs reviewDate, Grade grade) const;
+  ScheduledReview calculateOutcome(const cards::Card& card, TimestampSecs reviewDate, Grade grade) const;
 
   cards::CardService& cardService_;
+  Fsrs7 fsrs7_;
+
+  // TODO: ReviewSession struct OR Make ReviewService once per session and add "session metadata" to its attributes
 };
 
 }
