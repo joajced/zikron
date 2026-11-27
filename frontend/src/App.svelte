@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Button, Card, Snackbar } from 'm3-svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
   import Browse from './components/Browse.svelte';
@@ -35,7 +36,7 @@
 <svelte:window onhashchange={route} />
 <a class="skip-link" href="#main-content">Skip to content</a>
 <Sidebar {active} {theme} toggleTheme={() => { theme = theme === 'dark' ? 'light' : 'dark'; }} />
-<div class="workspace">
+<div class="workspace" class:browse-workspace={active === 'browse'}>
   <main class:browse-active={active === 'browse'} id="main-content" tabindex="-1">
     <!-- Keep Review mounted: tab navigation must not discard the current session. -->
     <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} /></div>
@@ -45,12 +46,15 @@
     {:else if active !== 'browse' && tabs[active]}
       <div class="page-header"><h1>{tabs[active].title}</h1></div>
       <section class="placeholder-panel">
+        <Card variant="outlined">
         <Icon name={tabs[active].icon} size={40} />
         <h2>{tabs[active].title} is coming later</h2>
         <p>{tabs[active].description}</p>
         <p>Your place in Review is kept while you’re here.</p>
-        <a class="text-button" href="#/review">BACK TO REVIEW <Icon name="chevron_right" size={20} /></a>
+        <div class="placeholder-actions"><Button variant="text" href="#/review" iconType="left">Back to Review <Icon name="chevron_right" size={20} /></Button></div>
+        </Card>
       </section>
     {/if}
   </main>
 </div>
+<div class="notification-host" role="status" aria-live="polite" aria-atomic="true"><Snackbar /></div>

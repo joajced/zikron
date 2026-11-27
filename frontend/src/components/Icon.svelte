@@ -1,15 +1,13 @@
 <script lang="ts">
-  const icons = import.meta.glob('../assets/material/*.svg', {
-    query: '?raw', import: 'default', eager: true
-  }) as Record<string, string>;
+  import { Icon as MaterialIcon } from 'm3-svelte';
+  import { materialIcon } from '../lib/materialIcons';
   let { name, size = 24 }: { name: string; size?: number } = $props();
 </script>
 
 <span class="material-icon" style:width="{size}px" style:height="{size}px" aria-hidden="true">
-  {@html icons['../assets/material/' + name + '.svg'] ?? ''}
+  <MaterialIcon icon={materialIcon(name)} {size} />
 </span>
 
 <style>
-  .material-icon { display: inline-flex; flex: none; vertical-align: middle; }
-  .material-icon :global(svg) { width: 100%; height: 100%; fill: currentColor; }
+  .material-icon { display: inline-flex; flex: none; vertical-align: middle; pointer-events: none; }
 </style>

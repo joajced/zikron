@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Button, NavCMLX, NavCMLXItem, NavigationRail, NavigationRailItem } from 'm3-svelte';
+  import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
   let { active, theme, toggleTheme }: {
     active: string; theme: 'dark' | 'light'; toggleTheme: () => void
@@ -12,19 +14,29 @@
   ];
 </script>
 
-<aside class="sidebar">
-  <nav aria-label="Main navigation">
+{#snippet themeButton()}
+  <Button variant="text" iconType="full" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+    title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onclick={toggleTheme}>
+    <Icon name={theme === 'dark' ? 'light_mode' : 'dark_mode'} />
+  </Button>
+{/snippet}
+
+<aside class="sidebar" aria-label="Main navigation">
+  <NavigationRail collapse="no">
     {#each tabs as tab}
-      <a href="#/{tab.id}" draggable="false" class:active={active === tab.id}
-         aria-current={active === tab.id ? 'page' : undefined}>
-        <span class="nav-icon"><Icon name={tab.icon} size={26} /></span>
-        <span>{tab.label}</span>
-      </a>
+      <NavigationRailItem href="#/{tab.id}" draggable={false} label={tab.label} aria-label={tab.label} icon={materialIcon(tab.icon)}
+        active={active === tab.id} aria-current={active === tab.id ? 'page' : undefined} />
     {/each}
-  </nav>
-  <button class="theme-toggle icon-button" onclick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
-    <Icon name={theme === 'dark' ? 'light_mode' : 'dark_mode'} size={28} />
-  </button>
+  </NavigationRail>
+  <div class="theme-toggle">{@render themeButton()}</div>
 </aside>
+<header class="mobile-nav" aria-label="Main navigation">
+  <NavCMLX variant="compact">
+    {#each tabs as tab}
+      <NavCMLXItem variant="compact" href="#/{tab.id}" draggable={false} text={tab.label}
+        icon={materialIcon(tab.icon)} selected={active === tab.id}
+        aria-current={active === tab.id ? 'page' : undefined} />
+    {/each}
+  </NavCMLX>
+  <div class="mobile-theme">{@render themeButton()}</div>
+</header>

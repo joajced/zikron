@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { Button, Dialog, Divider, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { materialIcon } from '../lib/materialIcons';
   import { sanitize } from '../lib/cardContent';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
@@ -12,27 +14,32 @@
   let icons = $state<Record<string, string>>({});
   let types = $state<Record<string, CardType>>({});
   let loading = $state(true);
-  let loadError = $state('');
-  let feedback = $state('');
+  let loadFailed = $state(false);
   let view = $state<'decks' | 'study'>('decks');
   let session = $state<Session | null>(null);
   let pendingStudy = $state<string | null>(null);
   let openMenu = $state<string | null>(null);
   let menuAbove = $state(false);
-  let profileMenu = $state(false);
+  let studyMenuOpen = $state(false);
   let ready = $state(false);
-  let modal = $state<'deck' | 'icon' | 'rename' | 'delete' | null>(null);
+  let modal = $state<'deck' | 'edit' | 'delete' | 'end' | null>(null);
   let selectedDeck = $state<Deck | null>(null);
   let name = $state('');
   let emoji = $state('');
   let formError = $state('');
   let saving = $state(false);
-  let dialog: HTMLDialogElement;
-  let cancelDelete = $state<HTMLButtonElement>();
+  let dialogOpen = $state(false);
+  const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
   const emojis = ['🇩🇪', '🇹🇷', '🇮🇱', '🇬🇧', '🇫🇷', '🇪🇸', '🇯🇵', '🇰🇷', '📚', '🧠', '🧬', '💻', '🎵', '🌍', '✏️', '📐'];
   // Presentation data until scheduling and review history are available.
   const previewCounts = [[5, 0, 37], [10, 4, 82], [0, 22, 122]];
   const countLabels = ['New', 'Learn', 'Due'];
+  const previewRatings = [
+    { key: '1', label: 'Again', interval: '< 1 min' },
+    { key: '2', label: 'Hard', interval: '6 min' },
+    { key: '3', label: 'Good', interval: '1 day' },
+    { key: '4', label: 'Easy', interval: '4 days' }
+  ];
   const card = $derived(session?.cards[session.index] ?? null);
   const entries = $derived.by(() => {
     if (!card) return [];
@@ -43,14 +50,17 @@
   function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong.'; }
 
   async function loadDecks() {
-    loading = true; loadError = '';
+    loading = true; loadFailed = false;
     try { decks = await request<Deck[]>('/api/decks'); }
-    catch (error) { loadError = message(error); }
+    catch (error) {
+      loadFailed = true;
+      if (active) snackbar(message(error), { Retry: () => void loadDecks() }, true, 8000);
+    }
     finally { loading = false; }
   }
 
   async function startSession(deck: Deck, saved?: SavedSession) {
-    openMenu = null; profileMenu = false; feedback = '';
+    openMenu = null; studyMenuOpen = false;
     if (session?.deck.id === deck.id && !saved) { view = 'study'; return; }
     pendingStudy = deck.id;
     try {
@@ -63,40 +73,58 @@
       if (!Number.isInteger(index) || index < 0 || index > cards.length) index = 0;
       session = { deck, cards, index, revealed: saved?.revealed === true };
       view = saved?.view === 'decks' ? 'decks' : 'study';
-    } catch (error) { feedback = message(error); }
+    } catch (error) { if (active) snackbar(message(error), { Retry: () => void startSession(deck, saved) }, true, 8000); }
     finally { pendingStudy = null; }
   }
-  function advance() { if (session) { session.index += 1; session.revealed = false; } }
+  function rateAnswer(key: string) {
+    if (!session?.revealed || !card || !previewRatings.some(rating => rating.key === key)) return;
+    studyMenuOpen = false;
+    session.index += 1; session.revealed = false;
+  }
+  function revealAnswer() { if (session && card) session.revealed = true; }
+  async function toggleStudyMenu() {
+    studyMenuOpen = !studyMenuOpen;
+    if (studyMenuOpen) {
+      await tick();
+      document.getElementById('study-options-menu')?.focus();
+    }
+  }
 
-  async function openDialog(kind: 'deck' | 'icon' | 'rename' | 'delete', deck: Deck | null = null) {
-    openMenu = null; profileMenu = false; selectedDeck = deck;
-    name = kind === 'rename' ? deck?.name ?? '' : '';
+  async function openDialog(kind: 'deck' | 'edit' | 'delete' | 'end', deck: Deck | null = null) {
+    openMenu = null; studyMenuOpen = false; selectedDeck = deck;
+    name = kind === 'edit' ? deck?.name ?? '' : '';
     emoji = deck ? icons[deck.id] ?? '' : '';
     formError = ''; modal = kind;
+    dialogOpen = true;
     await tick();
-    if (!dialog.open) dialog.showModal();
-    await tick();
-    if (kind === 'delete') cancelDelete?.focus();
-    else dialog.querySelector<HTMLInputElement>('input')?.focus();
+    if (kind === 'delete' || kind === 'end') document.getElementById('cancel-review-dialog')?.focus();
+    else document.querySelector<HTMLInputElement>('#review-dialog input')?.focus();
   }
-  function closeDialog() { if (!saving) dialog.close(); }
+  function closeDialog() { if (!saving) dialogOpen = false; }
 
   async function submit() {
     if (saving) return;
+    if (modal === 'end') {
+      session = null; view = 'decks'; studyMenuOpen = false; dialogOpen = false;
+      return;
+    }
     saving = true; formError = '';
     try {
       if (modal === 'deck') {
         if (!name.trim()) throw new Error('Enter a deck name.');
         const deck = await request<Deck>('/api/decks', { name: name.trim() });
-        decks = [...decks, deck]; icons[deck.id] = emoji.trim(); feedback = 'Deck created.';
-      } else if (modal === 'rename' && selectedDeck) {
-        if (!name.trim()) throw new Error('Enter a deck name.');
-        const deck = await request<Deck>('/api/decks/' + selectedDeck.id, { name: name.trim() }, 'PATCH');
-        decks = decks.map(item => item.id === deck.id ? deck : item);
-        if (session?.deck.id === deck.id) session.deck = deck;
-        feedback = 'Deck renamed.';
-      } else if (modal === 'icon' && selectedDeck) {
+        decks = [...decks, deck]; icons[deck.id] = emoji.trim();
+        snackbar('Deck created.', undefined, true);
+      } else if (modal === 'edit' && selectedDeck) {
+        const updatedName = name.trim();
+        if (!updatedName) throw new Error('Enter a deck name.');
+        if (updatedName !== selectedDeck.name) {
+          const deck = await request<Deck>('/api/decks/' + selectedDeck.id, { name: updatedName }, 'PATCH');
+          decks = decks.map(item => item.id === deck.id ? deck : item);
+          if (session?.deck.id === deck.id) session.deck = deck;
+        }
         icons[selectedDeck.id] = emoji.trim();
+        snackbar('Deck updated.', undefined, true);
       } else if (modal === 'delete' && selectedDeck) {
         const id = selectedDeck.id;
         await request<void>('/api/decks/' + id, undefined, 'DELETE');
@@ -107,34 +135,42 @@
           view = 'decks';
         }
         window.dispatchEvent(new CustomEvent('zikron-deck-deleted', { detail: id }));
-        feedback = 'Deck deleted.';
+        snackbar('Deck deleted.', undefined, true);
       }
       writeStored(localStorage, 'zikron.deck-icons', icons);
-      saving = false; dialog.close();
+      saving = false; dialogOpen = false;
     } catch (error) { formError = message(error); }
     finally { saving = false; }
   }
   function outsideMenu(event: PointerEvent) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest('.deck-menu')) openMenu = null;
-    if (!target?.closest('.profile-control')) profileMenu = false;
+    if (!target?.closest('.study-more')) studyMenuOpen = false;
   }
   function keydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && profileMenu) {
-      document.getElementById('current-profile')?.focus();
-      profileMenu = false;
-    }
+    if (openMenu && event.target instanceof Element && event.target.closest('.deck-menu .context-menu')) menuKey(event);
     if (event.key === 'Escape' && openMenu) {
       document.getElementById('deck-options-' + openMenu)?.focus(); openMenu = null;
     }
-    if (active && view === 'study' && card && !modal && !openMenu && event.code === 'Space'
-        && !(event.target instanceof Element && event.target.closest('input, textarea, select, button, a, [contenteditable]'))) {
+    if (event.key === 'Escape' && studyMenuOpen) {
+      studyMenuOpen = false;
+      document.getElementById('study-options-trigger')?.focus();
       event.preventDefault();
-      if (session) { if (session.revealed) advance(); else session.revealed = true; }
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (!active || view !== 'study' || !session || !card || modal || openMenu || studyMenuOpen
+        || event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey
+        || target?.closest('input, textarea, select, a, [contenteditable]')) return;
+    if (session.revealed && previewRatings.some(rating => rating.key === event.key)) {
+      event.preventDefault();
+      rateAnswer(event.key);
+    } else if (event.code === 'Space' && (!target?.closest('button') || target.closest('.study-rating-controls'))) {
+      event.preventDefault();
+      if (session.revealed) rateAnswer('3'); else revealAnswer();
     }
   }
   async function toggleMenu(id: string) {
-    profileMenu = false;
     menuAbove = false;
     openMenu = openMenu === id ? null : id;
     if (openMenu) {
@@ -150,18 +186,12 @@
       }
     }
   }
-  async function toggleProfile() {
-    openMenu = null;
-    profileMenu = !profileMenu;
-    if (profileMenu) {
-      await tick();
-      document.getElementById('profile-menu')?.focus();
-    }
-  }
   function menuKey(event: KeyboardEvent) {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const buttons = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    const menu = document.getElementById('deck-menu-' + openMenu);
+    if (!menu) return;
+    const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
       : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
@@ -169,7 +199,7 @@
   }
 
   $effect(() => {
-    if (!active) { openMenu = null; profileMenu = false; }
+    if (!active) { openMenu = null; studyMenuOpen = false; }
   });
 
   onMount(() => {
@@ -220,32 +250,14 @@
 </script>
 
 <svelte:window onpointerdown={outsideMenu} onkeydown={keydown} />
-<div class="page-header" class:studying={view === 'study'}>
-  <div class="heading-group">
-    {#if view === 'study'}<button class="icon-button back-button" aria-label="Back to decks" onclick={() => { view = 'decks'; }}><Icon name="arrow_back" /></button>{/if}
+{#if view === 'decks'}
+  <div class="page-header">
     <h1>Review</h1>
-  </div>
-  {#if view === 'decks'}
-    <div class="profile-control">
-      <button id="current-profile" class="profile-trigger" aria-label="Profile: Joaquin" aria-haspopup="menu"
-              aria-expanded={profileMenu} onclick={toggleProfile}>Joaquin <Icon name="expand_more" size={20} /></button>
-      {#if profileMenu}
-        <div id="profile-menu" class="context-menu profile-menu" role="menu" aria-label="Profile options" tabindex="-1">
-          <button role="menuitem" disabled title="Profiles are not implemented yet">Switch profile</button>
-          <button role="menuitem" disabled title="Profiles are not implemented yet">Manage profiles</button>
-        </div>
-      {/if}
+    <div class="page-actions overview-actions">
+      <Button variant="outlined" iconType="left" disabled title="File import is not available yet"><Icon name="download" size={20} /> Import file</Button>
+      <Button iconType="left" onclick={() => openDialog('deck')}><Icon name="add" size={20} /> Create deck</Button>
     </div>
-  {/if}
-</div>
-{#if view === 'decks'}
-  <div class="page-actions overview-actions">
-    <button type="button" class="text-button" disabled title="File import is not available yet">IMPORT FILE</button>
-    <button class="primary-button" onclick={() => openDialog('deck')}>CREATE DECK</button>
   </div>
-{/if}
-{#if feedback}<p class="page-feedback" role="status">{feedback}</p>{/if}
-{#if view === 'decks'}
   <section class="deck-panel" aria-label="Decks">
     <div class="deck-table" role="table" aria-label="Your decks" aria-describedby="preview-counts">
       <div role="rowgroup">
@@ -259,37 +271,42 @@
       </div>
       <div class="deck-table-body" role="rowgroup">
         {#if loading}<p class="empty-state" role="status">Loading decks…</p>
-        {:else if loadError}
-          <div class="empty-state" role="alert"><p>{loadError}</p><button class="text-button" onclick={loadDecks}><Icon name="refresh" size={18} /> TRY AGAIN</button></div>
+        {:else if loadFailed && !decks.length}
+          <div class="empty-state"><p>Could not load decks.</p><Button variant="text" iconType="left" onclick={loadDecks}><Icon name="refresh" size={20} /> Try again</Button></div>
         {:else if !decks.length}
-          <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><button class="text-button" onclick={() => openDialog('deck')}>CREATE DECK</button></div>
+          <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div>
         {:else}
           {#each decks as deck, index (deck.id)}
             <div class="deck-grid deck-row" role="row">
               <div class="deck-name" role="cell">
-                <button class="deck-emoji icon-button" aria-label={'Change icon for ' + deck.name} title="Change deck icon" onclick={() => openDialog('icon', deck)}>
-                  {#if icons[deck.id]}<Emoji value={icons[deck.id]} />{:else}<Icon name="cards_stack" size={20} />{/if}
-                </button>
+                <span class="deck-icon">
+                  {#if icons[deck.id]}<Emoji value={icons[deck.id]} />{:else}<Icon name="cards_stack" />{/if}
+                </span>
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
               {#each previewCounts[index] ?? [0, 0, 0] as count, column}
-                <span role="cell" class="deck-count count-{column}" class:zero={count === 0} data-label={countLabels[column]}>{count || '-'}</span>
+                <span role="cell" class="deck-count" class:zero={count === 0} data-label={countLabels[column]}>{count || '-'}</span>
               {/each}
-              <div role="cell" class="study-action"><button class="text-button" disabled={pendingStudy !== null} onclick={() => startSession(deck)}>
-                {pendingStudy === deck.id ? 'LOADING…' : 'STUDY NOW'}
-              </button></div>
-              <span role="cell" class="custom-action"><button class="text-button" disabled title="Custom study is not available yet">CUSTOM STUDY</button></span>
+              <div role="cell" class="study-action">
+                <Button variant="tonal" disabled={pendingStudy !== null} onclick={() => startSession(deck)}>
+                  {pendingStudy === deck.id ? 'Loading…' : 'Study now'}
+                </Button>
+              </div>
+              <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
               <div role="cell" class="deck-menu">
-                <button id={'deck-options-' + deck.id} class="icon-button" aria-label={deck.name + ' options'}
-                        aria-expanded={openMenu === deck.id} aria-haspopup="menu" onclick={() => toggleMenu(deck.id)}><Icon name="more_vert" /></button>
+                <Button variant="text" iconType="full" id={'deck-options-' + deck.id} aria-label={deck.name + ' options'}
+                  title={deck.name + ' options'} aria-expanded={openMenu === deck.id} onclick={() => toggleMenu(deck.id)}>
+                  <Icon name="more_vert" />
+                </Button>
                 {#if openMenu === deck.id}
-                  <div id={'deck-menu-' + deck.id} class="context-menu" class:opens-up={menuAbove} role="menu" aria-label={deck.name + ' options'} tabindex="-1" onkeydown={menuKey}>
-                    <button role="menuitem" onclick={() => openDialog('rename', deck)}><Icon name="edit" size={20} /> Rename</button>
-                    <button role="menuitem" onclick={() => openDialog('icon', deck)}><Icon name="image" size={20} /> Change icon</button>
-                    <button role="menuitem" disabled title="Not available yet"><Icon name="settings" size={20} /> Deck options</button>
-                    <button role="menuitem" disabled title="Export is not available yet"><Icon name="download" size={20} /> Export</button>
-                    <div class="menu-divider" role="separator"></div>
-                    <button role="menuitem" class="danger-action" onclick={() => openDialog('delete', deck)}><Icon name="delete" size={20} /> Delete</button>
+                  <div id={'deck-menu-' + deck.id} class="context-menu" class:opens-up={menuAbove} role="group" aria-label={deck.name + ' options'} tabindex="-1">
+                    <Menu>
+                      <MenuItem icon={materialIcon('edit')} onclick={() => openDialog('edit', deck)}>Edit deck</MenuItem>
+                      <MenuItem icon={materialIcon('settings')} disabled onclick={() => {}}>Deck options</MenuItem>
+                      <MenuItem icon={materialIcon('download')} disabled onclick={() => {}}>Export</MenuItem>
+                      <Divider />
+                      <div class="danger-menu-item"><MenuItem icon={materialIcon('delete')} onclick={() => openDialog('delete', deck)}>Delete</MenuItem></div>
+                    </Menu>
                   </div>
                 {/if}
               </div>
@@ -305,67 +322,106 @@
     <header class="study-header">
       <h2 class="deck-name study-deck-name">
         <span class="study-deck-icon">
-          {#if icons[session.deck.id]}<Emoji value={icons[session.deck.id]} />{:else}<Icon name="cards_stack" size={20} />{/if}
+          {#if icons[session.deck.id]}<Emoji value={icons[session.deck.id]} />{:else}<Icon name="cards_stack" />{/if}
         </span>
         <bdi class="deck-title">{session.deck.name}</bdi>
       </h2>
+      <div class="study-header-actions">
+        {#if card}<p class="study-progress">Card {session.index + 1} of {session.cards.length}</p>{/if}
+        <Button variant="outlined" onclick={() => openDialog('end')}>End session</Button>
+      </div>
     </header>
     {#if !session.cards.length}
-      <div class="study-empty"><Icon name="cards_stack" size={44} /><h2>No cards in this deck yet.</h2><p>Add cards in Browse to see them here.</p>
-      </div>
+      <div class="study-empty"><Icon name="cards_stack" size={44} /><h2>No cards in this deck yet.</h2><p>Add cards in Browse to see them here.</p></div>
     {:else if !card}
-      <div class="study-empty"><Icon name="check" size={44} /><h2>You’ve reached the end.</h2>
+      <div class="study-empty">
+        <Icon name="check" size={44} /><h2>You’ve reached the end.</h2>
         <p>This was a preview. No scheduling or review history was changed.</p>
-        <button class="primary-button" onclick={() => { if (session) { session.index = 0; session.revealed = false; } }}>PREVIEW AGAIN</button>
-        <button class="text-button" onclick={() => { view = 'decks'; }}>BACK TO DECKS</button></div>
+        <Button onclick={() => { if (session) { session.index = 0; session.revealed = false; } }}>Preview again</Button>
+      </div>
     {:else}
       <div class="study-content">
-        <p class="study-progress">Card {session.index + 1} of {session.cards.length}</p>
         {#if !entries.length}<p class="muted">This card has no content yet.</p>{/if}
         {#each entries as field, index (field.id)}
           {#if index === 0 || session.revealed}
             <section class="card-field" class:answer={index > 0} aria-label={field.name}>
-              <div class="card-html">{@html sanitize(field.html)}</div>
+              <div class="card-html" dir="auto">{@html sanitize(field.html)}</div>
             </section>
           {/if}
         {/each}
       </div>
       <footer class="study-footer">
-        <p class="muted">Scheduling is not available yet. Your place is kept when you switch tabs.</p>
-        {#if !session.revealed}<button class="primary-button" onclick={() => { if (session) session.revealed = true; }}>SHOW ANSWER</button>
-        {:else}<button class="primary-button" onclick={advance}>NEXT CARD <Icon name="chevron_right" size={18} /></button>{/if}
+        <p class="muted study-notice">Scheduling is not available yet. Your place is kept when you switch tabs.</p>
+        <div class="study-rating-controls">
+          {#if !session.revealed}
+            <Button size="m" onclick={revealAnswer} aria-keyshortcuts="Space">Show answer</Button>
+          {:else}
+            <div class="study-ratings" role="group" aria-label="Rate your answer (preview)">
+              {#each previewRatings as rating (rating.label)}
+                <div class="study-rating">
+                  <span class="rating-interval">{rating.interval}</span>
+                  <Button variant="tonal" style="width: 100%; min-width: 0; padding-inline: 8px;" aria-label={rating.label + ', ' + rating.interval} title={rating.label + ' (' + rating.key + (rating.key === '3' ? ' or Space' : '') + ')'} aria-keyshortcuts={rating.key + (rating.key === '3' ? ' Space' : '')} onclick={() => rateAnswer(rating.key)}>{rating.label}</Button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <div class="study-more">
+          <Button variant="text" iconType="left" id="study-options-trigger" aria-expanded={studyMenuOpen} title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={20} /> More</Button>
+          {#if studyMenuOpen}
+            <div id="study-options-menu" class="context-menu opens-up" role="group" aria-label="Review options" tabindex="-1">
+              <Menu>
+                <MenuItem icon={materialIcon('edit')} disabled onclick={() => {}}>Edit card</MenuItem>
+                <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
+                <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
+                <Divider />
+                <MenuItem icon={materialIcon('info')} disabled onclick={() => {}}>Card information</MenuItem>
+              </Menu>
+            </div>
+          {/if}
+        </div>
       </footer>
     {/if}
   </section>
 {/if}
 
-<dialog bind:this={dialog} class="app-dialog" onclose={() => { modal = null; }}
-        oncancel={(event) => { if (saving) event.preventDefault(); }} aria-labelledby="dialog-title">
-  <header class="dialog-header">
-    <h2 id="dialog-title">{modal === 'deck' ? 'Create deck' : modal === 'rename' ? 'Rename deck' : modal === 'delete' ? 'Delete deck' : 'Deck icon'}</h2>
-    <button class="icon-button" aria-label="Close dialog" disabled={saving} onclick={closeDialog}><Icon name="close" /></button>
-  </header>
-  <form onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-    {#if modal === 'deck' || modal === 'rename'}
-      <label for="deck-name">Deck name</label>
-      <input id="deck-name" bind:value={name} required placeholder="What would you like to learn?" autocomplete="off" />
+<Dialog id="review-dialog" headline={dialogTitle} aria-label={dialogTitle} bind:open={dialogOpen} closedby="closerequest"
+  onclose={() => { modal = null; }} oncancel={(event) => { if (saving) event.preventDefault(); }}>
+  <form id="review-form" class="form-stack" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
+    {#if modal === 'deck' || modal === 'edit'}
+      <TextFieldOutlined label="Deck name" bind:value={name} required autocomplete="off" disabled={saving} />
     {/if}
-    {#if modal === 'delete'}
-      <p class="delete-explanation">Deleting <strong><bdi>{selectedDeck?.name}</bdi></strong> will permanently remove the deck and all of its cards.</p>
+    {#if modal === 'end'}
+      <p>End the current review session? This only closes the local preview. No scheduling or review history will change.</p>
+    {:else if modal === 'delete'}
+      <p>Deleting <strong><bdi>{selectedDeck?.name}</bdi></strong> will permanently remove the deck and all of its cards.</p>
     {/if}
-    {#if modal === 'deck' || modal === 'icon'}
-      <label for="deck-icon">Emoji icon <span class="muted">(optional)</span></label>
-      <div class="emoji-input"><input id="deck-icon" bind:value={emoji} maxlength="16" placeholder="No icon" autocomplete="off" /><button type="button" class="text-button" onclick={() => { emoji = ''; }}>REMOVE</button></div>
+    {#if modal === 'deck' || modal === 'edit'}
+      <div class="emoji-input">
+        <TextFieldOutlined label="Emoji icon (optional)" bind:value={emoji} maxlength={16} autocomplete="off" disabled={saving} />
+        <Button variant="text" onclick={() => { emoji = ''; }} disabled={saving}>Remove</Button>
+      </div>
       <div class="emoji-picker" aria-label="Choose an emoji">
-        {#each emojis as icon}<button type="button" class="icon-button" class:chosen={emoji === icon} aria-label={'Use ' + icon} onclick={() => { emoji = icon; }}><Emoji value={icon} /></button>{/each}
+        {#each emojis as icon}
+          <Button variant={emoji === icon ? 'tonal' : 'text'} iconType="full" aria-pressed={emoji === icon}
+            aria-label={'Use ' + icon} onclick={() => { emoji = icon; }} disabled={saving}><Emoji value={icon} /></Button>
+        {/each}
       </div>
     {/if}
     {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
-    <footer class="dialog-actions">
-      <button bind:this={cancelDelete} type="button" class="text-button" disabled={saving} onclick={closeDialog}>CANCEL</button>
-      <button type="submit" class="primary-button" class:danger-button={modal === 'delete'} disabled={saving}>
-        {saving ? 'SAVING…' : modal === 'deck' ? 'CREATE DECK' : modal === 'rename' ? 'RENAME' : modal === 'delete' ? 'DELETE DECK' : 'SAVE ICON'}
-      </button>
-    </footer>
   </form>
-</dialog>
+  {#snippet buttons()}
+    <Button id="cancel-review-dialog" variant="text" type="button" disabled={saving} onclick={closeDialog}>Cancel</Button>
+    {#if modal === 'end'}
+      <Button type="submit" form="review-form">End session</Button>
+    {:else if modal === 'delete'}
+      <Button type="submit" form="review-form" style="--m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error)" disabled={saving}>
+        {saving ? 'Deleting…' : 'Delete deck'}
+      </Button>
+    {:else}
+      <Button type="submit" form="review-form" disabled={saving}>
+        {saving ? 'Saving…' : modal === 'deck' ? 'Create deck' : 'Save changes'}
+      </Button>
+    {/if}
+  {/snippet}
+</Dialog>
