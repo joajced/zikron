@@ -40,6 +40,55 @@ CardType CardTypeService::getCardTypeById(std::int64_t cardTypeId) {
   return std::move(*type);
 }
 
+CardType CardTypeService::renameCardType(std::int64_t cardTypeId, std::string name) {
+  validateName(name);
+  auto type = getCardTypeById(cardTypeId);
+  type.setName(std::move(name));
+  if (!repository_.saveCardType(type)) throw std::runtime_error{repository_.getLastError()};
+  return type;
+}
+
+void CardTypeService::deleteCardType(std::int64_t cardTypeId) {
+  if (cardTypeId <= 0) throw std::invalid_argument{"Card type ID must be positive"};
+  if (!repository_.deleteCardType(cardTypeId)) throw std::out_of_range{"Card type does not exist"};
+}
+
+CardType CardTypeService::createField(std::int64_t cardTypeId, std::string name) {
+  validateName(name);
+  auto type = getCardTypeById(cardTypeId);
+  auto definitions = type.getFieldDefinitions();
+
+  if (std::ranges::any_of(definitions, [&](const auto& field) { return field.name == name; })) {
+    throw std::invalid_argument{"Field names must be unique within a card type"};
+  }
+
+  definitions.push_back({Uuid::generateV4(), std::move(name)});
+  if (!type.getSortFieldId()) type.setSortFieldId(definitions.front().id);
+  type.setFieldDefinitions(std::move(definitions));
+  if (!repository_.saveCardType(type)) throw std::runtime_error{repository_.getLastError()};
+  return type;
+}
+
+void CardTypeService::deleteField(std::int64_t cardTypeId, const Uuid& fieldId) {
+  auto type = getCardTypeById(cardTypeId);
+  auto definitions = type.getFieldDefinitions();
+  const auto field = std::ranges::find(definitions, fieldId, &FieldDefinition::id);
+  if (field == definitions.end()) throw std::out_of_range{"Field does not belong to the card type"};
+
+  definitions.erase(field);
+  if (type.getSortFieldId() == fieldId) {
+    type.setSortFieldId(definitions.empty() ? std::optional<Uuid>{} : definitions.front().id);
+  }
+  type.setFieldDefinitions(std::move(definitions));
+
+  if (!repository_.saveCardType(type)) {
+    if (repository_.getLastSaveError() == persistence::CardTypeRepository::SaveError::FieldInUse) {
+      throw std::invalid_argument{repository_.getLastError()};
+    }
+    throw std::runtime_error{repository_.getLastError()};
+  }
+}
+
 CardType CardTypeService::renameField(std::int64_t cardTypeId, const Uuid& fieldId, std::string name) {
   auto type = getCardTypeById(cardTypeId);
   renameField(type, fieldId, std::move(name));

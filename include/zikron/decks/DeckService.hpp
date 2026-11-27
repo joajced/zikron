@@ -16,6 +16,7 @@ public:
   std::vector<Deck> getAllDecks();
   Deck getDeckById(std::int64_t deckId);
   Deck renameDeck(std::int64_t deckId, std::string name);
+  void deleteDeck(std::int64_t deckId);
 
 private:
   zikron::persistence::DeckRepository& deckRepository_;

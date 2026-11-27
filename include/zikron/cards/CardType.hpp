@@ -24,7 +24,6 @@ public:
   std::optional<Uuid> getSortFieldId() const noexcept;
 
   void setName(std::string name);
-  // Field definitions use globally unique IDs. Validation belongs to the service.
   void setFieldDefinitions(std::vector<FieldDefinition> fieldDefinitions);
   void setSortFieldId(std::optional<Uuid> fieldId);
 

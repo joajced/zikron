@@ -6,10 +6,12 @@ namespace zikron::persistence {
 
 CardTypeRepository::CardTypeRepository(SqliteDatabase& database) noexcept
   : database_{database}
+  , lastSaveError_{SaveError::None}
 {}
 
 bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
   lastError_.clear();
+  lastSaveError_ = SaveError::Database;
   try {
     const auto& definitions = cardType.getFieldDefinitions();
     const auto sortId = cardType.getSortFieldId();
@@ -49,7 +51,9 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
         const auto values = serialization::fieldsFromJson(serialization::parse(cards.columnText(1)));
         for (const auto& [id, html] : values) {
           if (!ids.contains(id)) {
-            throw std::invalid_argument{"Cannot remove a field referenced by saved cards"};
+            lastSaveError_ = SaveError::FieldInUse;
+            lastError_ = "Cannot remove a field referenced by saved cards";
+            return false;
           }
         }
         if (previousSort != sortId) {
@@ -91,6 +95,7 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
     cards::CardType saved{typeId, cardType.getName(), definitions, sortId};
     transaction.commit();
     cardType = std::move(saved);
+    lastSaveError_ = SaveError::None;
     return true;
   } catch (const std::exception& error) {
     lastError_ = error.what();
@@ -115,6 +120,29 @@ std::optional<cards::CardType> CardTypeRepository::findCardTypeById(std::int64_t
   cards::CardType result{type.columnInt64(0), type.columnText(1), std::move(definitions), sortId};
   transaction.commit();
   return result;
+}
+
+bool CardTypeRepository::deleteCardType(std::int64_t id) {
+  auto transaction = database_.beginTransaction();
+  auto cards = database_.prepare("SELECT 1 FROM cards WHERE card_type_id=?1 LIMIT 1");
+  cards.bindInt64(1, id);
+  if (cards.step()) throw std::invalid_argument{"Cannot delete a card type referenced by saved cards"};
+
+  auto fields = database_.prepare("DELETE FROM card_type_fields WHERE card_type_id=?1");
+  fields.bindInt64(1, id);
+  fields.execute();
+
+  auto type = database_.prepare("DELETE FROM card_types WHERE id=?1");
+  type.bindInt64(1, id);
+  type.execute();
+  if (database_.changedRows() == 0) return false;
+
+  transaction.commit();
+  return true;
+}
+
+CardTypeRepository::SaveError CardTypeRepository::getLastSaveError() const noexcept {
+  return lastSaveError_;
 }
 
 const std::string& CardTypeRepository::getLastError() const noexcept {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import { request, readStored, type Card, type CardType, type Deck } from '../lib/api';
@@ -131,7 +131,7 @@
     if (!selected || busy) return;
     busy = true; error = '';
     try {
-      const card = await request<Card>('/api/cards/' + selected.id + '/content', { fields, tags: selected.tags }, 'PUT');
+      const card = await request<Card>('/api/cards/' + selected.id, { fields, tags: selected.tags }, 'PUT');
       selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
       await choices(); await load(card.id, 0, true); await revealSelected(); notice = 'Card saved.';
@@ -150,7 +150,7 @@
     error = '';
     try {
       const current = await request<Card>('/api/cards/' + selected.id);
-      const card = await request<Card>('/api/cards/' + selected.id + '/content',
+      const card = await request<Card>('/api/cards/' + selected.id,
         { fields: current.fields, tags: draftTags }, 'PUT');
       selected = { ...selected, tags: card.tags, dateModified: card.dateModified };
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
@@ -170,8 +170,8 @@
     if (kind === 'delete' && !canLeave()) return;
     error = ''; modal = kind; revealed = false;
     if (kind === 'add') {
-      addDeck = filter.kind === 'deckId' ? filter.value : '1';
-      addType = filter.kind === 'cardTypeId' ? filter.value : '1';
+      addDeck = filter.kind === 'deckId' ? filter.value : decks.find(deck => deck.id === '1')?.id ?? decks[0]?.id ?? '';
+      addType = filter.kind === 'cardTypeId' ? filter.value : types.find(type => type.id === '1')?.id ?? types[0]?.id ?? '';
       addFields = {}; addTags = '';
     }
     if (kind === 'tags' && selected) {
@@ -219,13 +219,36 @@
     await tick();
     listScroll?.querySelectorAll<HTMLTableRowElement>('tbody tr')[next]?.focus();
   }
+  onMount(() => {
+    const deleted = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      decks = decks.filter(deck => deck.id !== id);
+      delete icons[id];
+      ++listVersion; listController?.abort();
+      ++detailVersion; detailController?.abort();
+      loading = false; loadingMore = false; detailLoading = false; loadMoreError = '';
+
+      if (filter.kind === 'deckId' && filter.value === id) {
+        filter = { kind: 'all', value: '' };
+        rows = []; total = 0; nextPage = 0;
+      }
+      if (selected?.deckId === id || !selected) {
+        selected = null; selectedId = ''; editing = false;
+        fields = {}; draftTags = []; notice = '';
+        mobileDetail = false;
+      }
+    };
+    window.addEventListener('zikron-deck-deleted', deleted);
+    return () => window.removeEventListener('zikron-deck-deleted', deleted);
+  });
+
   $effect(() => {
     if (active && !loading && !loadingMore && !busy && !loadMoreError && rows.length && hasMore
       && (!mobileDetail || listScroll?.clientHeight) && !showFilters && listScroll) void tick().then(checkLoadMore);
   });
   $effect(() => {
     if (active) {
-      void choices().then(() => { if (!dirty && !busy) void load(selectedId); }).catch(e => error = message(e));
+      void choices().then(() => { if (!busy) void load(selectedId, 0, dirty); }).catch(e => error = message(e));
     }
   });
 </script>
@@ -234,7 +257,7 @@
 <div class="page-header browse-header"><h1>Browse</h1>
   <div class="page-actions">
     <button class="text-button mobile-filters" onclick={() => showFilters = !showFilters}><Icon name="manage_search" size={20}/>FILTERS</button>
-    <button class="primary-button" onclick={() => open('add')} disabled={busy}>ADD CARD</button>
+    <button class="primary-button" onclick={() => open('add')} disabled={busy || !decks.length || !types.length}>ADD CARD</button>
   </div>
 </div>
 {#if notice}<p class="browse-notice" role="status">{notice}</p>{/if}
@@ -350,7 +373,7 @@
         <label for="add-type">Card type</label><select id="add-type" bind:value={addType} disabled={busy} onchange={() => addFields={}}>{#each types as type}<option value={type.id}>{type.name}</option>{/each}</select>
         {#each addDefinitions as field}<label for={'add-'+field.id}>{field.name}</label><textarea id={'add-'+field.id} dir="auto" value={addFields[field.id] ?? ''} oninput={e => addFields[field.id]=e.currentTarget.value} disabled={busy} rows="3"></textarea>{/each}
         <label for="add-tags">Tags (comma-separated)</label><input id="add-tags" bind:value={addTags} disabled={busy}/>
-        <footer class="dialog-actions"><button type="button" class="text-button" disabled={busy} onclick={() => dialog.close()}>CANCEL</button><button class="primary-button" disabled={busy}>ADD CARD</button></footer>
+        <footer class="dialog-actions"><button type="button" class="text-button" disabled={busy} onclick={() => dialog.close()}>CANCEL</button><button class="primary-button" disabled={busy || !addDeck || !addType}>ADD CARD</button></footer>
       </form>
     {/if}
     {#if error}<p class="form-error" role="alert">{error}</p>{/if}

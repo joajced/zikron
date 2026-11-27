@@ -31,6 +31,8 @@ public:
 
   std::vector<decks::Deck> findAllDecks();
 
+  bool deleteDeck(std::int64_t id);
+
   const std::string& getLastError() const noexcept;
 
 private:

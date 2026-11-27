@@ -667,4 +667,64 @@ TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
   EXPECT_THROW(service.deleteCard(ids.front()), std::out_of_range);
   EXPECT_EQ(service.getTags(), (std::vector<std::string>{"even", "odd"}));
 }
+
+TEST_F(CardRepositoryTest, CardTypeServiceCreatesAndDeletesFields) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  auto type = service.createCardType("Vocabulary", {});
+  const auto id = type.getId();
+  type = service.createField(id, "Word");
+  const auto first = type.getFieldDefinitions().front().id;
+  EXPECT_EQ(type.getSortFieldId(), first);
+  type = service.createField(id, "Translation");
+  const auto second = type.getFieldDefinitions().back().id;
+  ASSERT_EQ(type.getFieldDefinitions().size(), 2);
+  EXPECT_NE(first, second);
+  EXPECT_EQ(type.getSortFieldId(), first);
+  EXPECT_THROW(service.createField(id, "Word"), std::invalid_argument);
+  EXPECT_THROW(service.createField(id, " "), std::invalid_argument);
+
+  zikron::cards::Card card{1, id};
+  card.setFields({{second, ""}});
+  ASSERT_TRUE(repository_->saveCard(card));
+  EXPECT_THROW(service.deleteField(id, second), std::invalid_argument);
+  EXPECT_EQ(service.getCardTypeById(id).getFieldDefinitions(), type.getFieldDefinitions());
+  service.deleteField(id, first);
+  const auto updated = service.getCardTypeById(id);
+  ASSERT_EQ(updated.getFieldDefinitions().size(), 1);
+  EXPECT_EQ(updated.getSortFieldId(), second);
+  EXPECT_EQ(repository_->findCardById(card.getId())->getFields(), card.getFields());
+  EXPECT_THROW(service.deleteField(id, first), std::out_of_range);
+
+  card.setFields({});
+  ASSERT_TRUE(repository_->saveCard(card));
+  service.deleteField(id, second);
+  EXPECT_TRUE(service.getCardTypeById(id).getFieldDefinitions().empty());
+  EXPECT_FALSE(service.getCardTypeById(id).getSortFieldId());
+}
+
+TEST_F(CardRepositoryTest, CardTypeServiceRenamesAndDeletesUnusedTypes) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  const auto type = service.createCardType("Original", {"Front", "Back"});
+  const auto id = type.getId();
+  const auto renamed = service.renameCardType(id, "Renamed");
+  EXPECT_EQ(renamed.getId(), id);
+  EXPECT_EQ(renamed.getName(), "Renamed");
+  EXPECT_EQ(renamed.getFieldDefinitions(), type.getFieldDefinitions());
+  EXPECT_EQ(renamed.getSortFieldId(), type.getSortFieldId());
+  EXPECT_THROW(service.renameCardType(id, " "), std::invalid_argument);
+
+  zikron::cards::Card card{1, id};
+  ASSERT_TRUE(repository_->saveCard(card));
+  EXPECT_THROW(service.deleteCardType(id), std::invalid_argument);
+  EXPECT_TRUE(types.findCardTypeById(id));
+  EXPECT_TRUE(repository_->findCardById(card.getId()));
+  ASSERT_TRUE(repository_->deleteCard(card.getId()));
+  service.deleteCardType(id);
+  EXPECT_FALSE(types.findCardTypeById(id));
+  EXPECT_EQ(query("SELECT count(*) FROM card_type_fields"), "2");
+  EXPECT_THROW(service.deleteCardType(id), std::out_of_range);
+}
+
 }

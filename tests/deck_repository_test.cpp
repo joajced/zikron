@@ -150,4 +150,33 @@ TEST_F(DeckRepositoryTest, ServiceRenamesWithoutChangingIdentityOrCards) {
   EXPECT_EQ(repository_->findDeckById(deck.getId())->getName(), "French's vocabulary");
 }
 
+TEST_F(DeckRepositoryTest, DeletingDeckRemovesOnlyItsCardsAtomically) {
+  zikron::decks::DeckService service{*repository_};
+  const auto deck = service.createDeck("To delete");
+  zikron::persistence::CardRepository cards{*database_};
+  zikron::cards::Card first{deck.getId(), 1}, second{deck.getId(), 1}, unrelated{1, 1};
+  ASSERT_TRUE(cards.saveCard(first));
+  ASSERT_TRUE(cards.saveCard(second));
+  ASSERT_TRUE(cards.saveCard(unrelated));
+
+  ASSERT_EQ(sqlite3_exec(inspection_,
+    "CREATE TRIGGER reject_deck_delete BEFORE DELETE ON decks "
+    "BEGIN SELECT RAISE(ABORT, 'Rejected'); END", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_THROW(service.deleteDeck(deck.getId()), std::runtime_error);
+  EXPECT_TRUE(repository_->findDeckById(deck.getId()));
+  EXPECT_TRUE(cards.findCardById(first.getId()));
+  EXPECT_TRUE(cards.findCardById(second.getId()));
+
+  ASSERT_EQ(sqlite3_exec(inspection_, "DROP TRIGGER reject_deck_delete", nullptr, nullptr, nullptr), SQLITE_OK);
+  service.deleteDeck(deck.getId());
+  EXPECT_FALSE(repository_->findDeckById(deck.getId()));
+  EXPECT_TRUE(cards.findCardsByDeckId(deck.getId()).empty());
+  EXPECT_FALSE(cards.findCardById(first.getId()));
+  EXPECT_FALSE(cards.findCardById(second.getId()));
+  EXPECT_TRUE(cards.findCardById(unrelated.getId()));
+  EXPECT_THROW(service.deleteDeck(deck.getId()), std::out_of_range);
+  EXPECT_THROW(service.deleteDeck(0), std::invalid_argument);
+  EXPECT_EQ(query("SELECT count(*) FROM cards"), "1");
+}
+
 }

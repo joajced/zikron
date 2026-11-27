@@ -28,6 +28,7 @@
   let formError = $state('');
   let saving = $state(false);
   let dialog: HTMLDialogElement;
+  let cancelDelete = $state<HTMLButtonElement>();
   const emojis = ['🇩🇪', '🇹🇷', '🇮🇱', '🇬🇧', '🇫🇷', '🇪🇸', '🇯🇵', '🇰🇷', '📚', '🧠', '🧬', '💻', '🎵', '🌍', '✏️', '📐'];
   // Presentation data until scheduling and review history are available.
   const previewCounts = [[5, 0, 37], [10, 4, 82], [0, 22, 122]];
@@ -57,6 +58,7 @@
       await Promise.all([...new Set(cards.map(card => card.cardTypeId))].map(async id => {
         if (!types[id]) types[id] = await request<CardType>('/api/card-types/' + id);
       }));
+      if (!decks.some(item => item.id === deck.id)) return;
       let index = saved?.cardId ? cards.findIndex(card => card.id === saved.cardId) : saved?.index ?? 0;
       if (!Number.isInteger(index) || index < 0 || index > cards.length) index = 0;
       session = { deck, cards, index, revealed: saved?.revealed === true };
@@ -74,13 +76,13 @@
     await tick();
     if (!dialog.open) dialog.showModal();
     await tick();
-    dialog.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.focus();
+    if (kind === 'delete') cancelDelete?.focus();
+    else dialog.querySelector<HTMLInputElement>('input')?.focus();
   }
   function closeDialog() { if (!saving) dialog.close(); }
 
   async function submit() {
-    // Deletion remains a non-destructive preview until its data-removal policy is approved.
-    if (saving || modal === 'delete') return;
+    if (saving) return;
     saving = true; formError = '';
     try {
       if (modal === 'deck') {
@@ -95,6 +97,17 @@
         feedback = 'Deck renamed.';
       } else if (modal === 'icon' && selectedDeck) {
         icons[selectedDeck.id] = emoji.trim();
+      } else if (modal === 'delete' && selectedDeck) {
+        const id = selectedDeck.id;
+        await request<void>('/api/decks/' + id, undefined, 'DELETE');
+        decks = decks.filter(deck => deck.id !== id);
+        delete icons[id];
+        if (session?.deck.id === id) {
+          session = null;
+          view = 'decks';
+        }
+        window.dispatchEvent(new CustomEvent('zikron-deck-deleted', { detail: id }));
+        feedback = 'Deck deleted.';
       }
       writeStored(localStorage, 'zikron.deck-icons', icons);
       saving = false; dialog.close();
@@ -338,8 +351,7 @@
       <input id="deck-name" bind:value={name} required placeholder="What would you like to learn?" autocomplete="off" />
     {/if}
     {#if modal === 'delete'}
-      <p class="delete-explanation">Deleting <strong><bdi>{selectedDeck?.name}</bdi></strong> would permanently remove the deck and all of its cards.</p>
-      <p class="muted delete-explanation">Deletion is not enabled yet.</p>
+      <p class="delete-explanation">Deleting <strong><bdi>{selectedDeck?.name}</bdi></strong> will permanently remove the deck and all of its cards.</p>
     {/if}
     {#if modal === 'deck' || modal === 'icon'}
       <label for="deck-icon">Emoji icon <span class="muted">(optional)</span></label>
@@ -350,8 +362,8 @@
     {/if}
     {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
     <footer class="dialog-actions">
-      <button type="button" class="text-button" disabled={saving} onclick={closeDialog}>CANCEL</button>
-      <button type="submit" class="primary-button" class:danger-button={modal === 'delete'} disabled={saving || modal === 'delete'}>
+      <button bind:this={cancelDelete} type="button" class="text-button" disabled={saving} onclick={closeDialog}>CANCEL</button>
+      <button type="submit" class="primary-button" class:danger-button={modal === 'delete'} disabled={saving}>
         {saving ? 'SAVING…' : modal === 'deck' ? 'CREATE DECK' : modal === 'rename' ? 'RENAME' : modal === 'delete' ? 'DELETE DECK' : 'SAVE ICON'}
       </button>
     </footer>
