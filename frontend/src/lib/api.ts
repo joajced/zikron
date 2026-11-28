@@ -6,6 +6,10 @@ export type Card = {
   dueDate: number | null; lastReviewDate: number | null;
   memoryState: { s_long: number; s_short: number; d: number } | null;
 };
+export type ScheduledReview = {
+  grade: number; reviewDate: number; interval: number; dueDate: number;
+  memoryState: NonNullable<Card['memoryState']>;
+};
 export type FieldDefinition = { id: string; name: string };
 export type CardType = {
   id: string; name: string; fieldDefinitions: FieldDefinition[]; sortFieldId: string | null;

@@ -61,6 +61,79 @@ protected:
   TimestampSecs now{seconds{1800000000}};
 };
 
+TEST_F(ReviewServiceTest, SelectsDueThenNewCardsInStableOrder) {
+  ASSERT_TRUE(repository->deleteCard(card.getId()));
+  persistence::DeckRepository decks{*database};
+  decks::Deck otherDeck{"Other deck"};
+  ASSERT_TRUE(decks.saveDeck(otherDeck));
+
+  const auto create = [&](const char* id, std::int64_t deckId, TimestampSecs created,
+                          std::optional<TimestampSecs> due) {
+    cards::Card result{Uuid::fromString(id), deckId, 1, created, created};
+    if (due) result.setDueDate(*due);
+    if (!repository->saveCard(result)) throw std::runtime_error{repository->getLastError()};
+    return result.getId();
+  };
+  const auto olderNew = create("00000000-0000-4000-8000-000000000001", 1, now - hours{2}, {});
+  const auto tiedNew = create("00000000-0000-4000-8000-000000000002", 1, now - hours{2}, {});
+  const auto newerNew = create("00000000-0000-4000-8000-000000000003", 1, now - hours{1}, {});
+  const auto olderDue = create("00000000-0000-4000-8000-000000000004", 1, now, now - hours{2});
+  const auto tiedDue = create("00000000-0000-4000-8000-000000000005", 1, now, now - hours{2});
+  const auto dueNow = create("00000000-0000-4000-8000-000000000006", 1, now, now);
+  const auto future = create("00000000-0000-4000-8000-000000000007", 1, now, now + seconds{1});
+  const auto otherDue = create("00000000-0000-4000-8000-000000000008", otherDeck.getId(), now, now - hours{3});
+
+  ASSERT_TRUE(service->getNextCard(otherDeck.getId(), now));
+  EXPECT_EQ(service->getNextCard(otherDeck.getId(), now)->getId(), otherDue);
+  for (const auto& expected : {olderDue, tiedDue, dueNow, olderNew, tiedNew, newerNew}) {
+    const auto next = service->getNextCard(1, now);
+    ASSERT_TRUE(next);
+    EXPECT_EQ(next->getId(), expected);
+    EXPECT_EQ(service->getNextCard(1, now)->getId(), expected);
+    const auto outcome = service->submitReview(expected, now, Grade::Easy);
+    EXPECT_GT(outcome.dueDate, now + seconds{1});
+  }
+  EXPECT_FALSE(service->getNextCard(1, now));
+  ASSERT_TRUE(service->getNextCard(1, now + seconds{1}));
+  EXPECT_EQ(service->getNextCard(1, now + seconds{1})->getId(), future);
+  EXPECT_EQ(historyCount(), 6);
+  EXPECT_THROW(service->getNextCard(0, now), std::invalid_argument);
+}
+
+TEST_F(ReviewServiceTest, NextCardQueriesUseTheReviewIndexes) {
+  const auto check = [&](const char* sql, const char* indexName) {
+    auto statement = database->prepare(sql);
+    std::string plan;
+    while (statement.step()) plan += statement.columnText(3) + '\n';
+    EXPECT_NE(plan.find(indexName), std::string::npos) << plan;
+    EXPECT_EQ(plan.find("TEMP B-TREE"), std::string::npos) << plan;
+    EXPECT_EQ(plan.find("SCAN cards"), std::string::npos) << plan;
+  };
+  check("EXPLAIN QUERY PLAN SELECT * FROM cards WHERE deck_id=1 AND due_date<=1800000000"
+        " ORDER BY due_date, id LIMIT 1", "cards_deck_due_date");
+  check("EXPLAIN QUERY PLAN SELECT * FROM cards WHERE deck_id=1 AND due_date IS NULL"
+        " ORDER BY date_created, id LIMIT 1", "cards_deck_new");
+}
+
+TEST_F(ReviewServiceTest, RejectsStaleSubmissionsBeforeAnyWrite) {
+  const auto first = service->submitReview(card.getId(), now, Grade::Good, ReviewPrecondition{std::nullopt});
+  EXPECT_THROW(service->submitReview(card.getId(), now + hours{1}, Grade::Again, ReviewPrecondition{std::nullopt}),
+               StaleReviewError);
+  EXPECT_THROW(service->submitReview(card.getId(), now, Grade::Again, ReviewPrecondition{now}), StaleReviewError);
+  ASSERT_EQ(historyCount(), 1);
+  const auto stored = repository->findCardById(card.getId());
+  ASSERT_TRUE(stored);
+  EXPECT_EQ(stored->getDueDate(), first.dueDate);
+  EXPECT_EQ(stored->getLastReviewDate(), now);
+
+  const auto later = now + hours{1};
+  const auto second = service->submitReview(card.getId(), later, Grade::Easy, ReviewPrecondition{now});
+  EXPECT_THROW(service->submitReview(card.getId(), later + seconds{1}, Grade::Again, ReviewPrecondition{now}),
+               StaleReviewError);
+  EXPECT_EQ(historyCount(), 2);
+  EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), second.dueDate);
+}
+
 TEST_F(ReviewServiceTest, CalculatesAllAnswersWithoutSaving) {
   const auto options = service->calculateIntervals(card.getId(), now);
   for (std::size_t i{0}; i < options.size(); ++i) {
@@ -245,6 +318,8 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
   ASSERT_TRUE(type);
   const auto definitions = type->getFieldDefinitions();
   database->prepare("DROP TABLE review_history").execute();
+  database->prepare("DROP INDEX cards_deck_due_date").execute();
+  database->prepare("DROP INDEX cards_deck_new").execute();
   database->prepare("PRAGMA user_version = 1").execute();
 
   reopen();
@@ -262,6 +337,21 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
   service->submitReview(card.getId(), now + hours{24}, Grade::Easy);
   reopen();
   EXPECT_EQ(historyCount(), 1);
+}
+
+TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
+  const auto first = service->submitReview(card.getId(), now, Grade::Good);
+  database->prepare("DROP INDEX cards_deck_due_date").execute();
+  database->prepare("DROP INDEX cards_deck_new").execute();
+  database->prepare("PRAGMA user_version = 2").execute();
+
+  reopen();
+  auto version = database->prepare("PRAGMA user_version");
+  ASSERT_TRUE(version.step());
+  EXPECT_EQ(version.columnInt64(0), 3);
+  EXPECT_EQ(historyCount(), 1);
+  EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), first.dueDate);
+  EXPECT_FALSE(service->getNextCard(1, now));
 }
 
 TEST_F(ReviewServiceTest, CardAndDeckDeletionCascadeToHistory) {

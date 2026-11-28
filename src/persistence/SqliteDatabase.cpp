@@ -177,7 +177,7 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 2;
+  constexpr std::int64_t schemaVersion = 3;
   std::int64_t version;
   {
     auto statement = prepare("PRAGMA user_version");
@@ -199,12 +199,20 @@ void SqliteDatabase::initializeSchema() {
       CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
       PRAGMA user_version = 2;
     )sql");
+    version = 2;
+  }
+  if (version == 2) {
+    execute(R"sql(
+      CREATE INDEX cards_deck_due_date ON cards(deck_id, due_date, id);
+      CREATE INDEX cards_deck_new ON cards(deck_id, date_created, id) WHERE due_date IS NULL;
+      PRAGMA user_version = 3;
+    )sql");
     transaction.commit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 2"};
+    throw std::runtime_error{"Incompatible database schema; expected version 3"};
   }
   execute(schemaSql);
   execute(R"sql(

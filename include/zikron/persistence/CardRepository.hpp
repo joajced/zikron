@@ -23,6 +23,8 @@ public:
   bool saveCard(zikron::cards::Card& card);
   bool saveCard(zikron::cards::Card& card, const SqliteTransaction& transaction);
   std::optional<cards::Card> findCardById(const Uuid& id);
+  std::optional<cards::Card> findNextDueCard(std::int64_t deckId, TimestampSecs now);
+  std::optional<cards::Card> findNextNewCard(std::int64_t deckId);
   // Ordered by creation timestamp, then UUID. Empty when no cards match.
   std::vector<cards::Card> findCardsByDeckId(std::int64_t deckId);
   std::vector<cards::Card> findCardsByCardTypeId(std::int64_t cardTypeId);

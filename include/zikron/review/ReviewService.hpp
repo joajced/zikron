@@ -14,6 +14,15 @@ struct ScheduledReview {
   TimestampSecs dueDate;
 };
 
+struct ReviewPrecondition {
+  std::optional<TimestampSecs> lastReviewDate;
+};
+
+class StaleReviewError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
 /**
  * @brief Coordinates review session management and scheduling.
  */
@@ -23,8 +32,10 @@ public:
                 persistence::ReviewHistoryRepository& historyRepository,
                 persistence::SqliteDatabase& database) noexcept;
 
+  std::optional<cards::Card> getNextCard(std::int64_t deckId, TimestampSecs now) const;
   std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, TimestampSecs reviewDate) const;
-  ScheduledReview submitReview(const Uuid& cardId, TimestampSecs reviewDate, Grade grade) const;
+  ScheduledReview submitReview(const Uuid& cardId, TimestampSecs reviewDate, Grade grade,
+                               std::optional<ReviewPrecondition> precondition = std::nullopt) const;
 
 private:
   ScheduledReview calculateOutcome(const cards::Card& card, TimestampSecs reviewDate, Grade grade) const;

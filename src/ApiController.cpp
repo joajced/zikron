@@ -9,6 +9,7 @@ void respond(const ApiController::Callback& callback, drogon::HttpStatusCode sta
              const Json::Value& body) {
   auto response = drogon::HttpResponse::newHttpJsonResponse(body);
   response->setStatusCode(status);
+  response->addHeader("Cache-Control", "no-store");
   callback(response);
 }
 
@@ -224,6 +225,17 @@ void ApiController::deleteCard(const drogon::HttpRequestPtr&, Callback&& callbac
   });
 }
 
+void ApiController::getCardIntervals(const drogon::HttpRequestPtr&, Callback&& callback, std::string id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id = std::move(id)] {
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    Json::Value result{Json::arrayValue};
+    for (const auto& outcome : reviewService_.calculateIntervals(Uuid::fromString(id), now)) {
+      result.append(toJson(outcome));
+    }
+    return result;
+  });
+}
+
 void ApiController::getAllCardTypes(const drogon::HttpRequestPtr&, Callback&& callback) const {
   enqueue(std::move(callback), drogon::k200OK, [this] {
     Json::Value result{Json::arrayValue};
@@ -405,6 +417,16 @@ void ApiController::getAllCardsInDeck(const drogon::HttpRequestPtr&, Callback&& 
   });
 }
 
+void ApiController::getNextCardInDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    if (id <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+    deckService_.getDeckById(id);
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    const auto card = reviewService_.getNextCard(id, now);
+    return card ? toJson(*card) : Json::Value{};
+  });
+}
+
 void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback&& callback) const {
   enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
     requireObject(body);
@@ -417,10 +439,22 @@ void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback
       throw std::invalid_argument{"Expected an integer grade from 1 (Again) to 4 (Easy)"};
     }
 
+    std::optional<review::ReviewPrecondition> precondition;
+    if (body.isMember("expectedLastReviewDate")) {
+      const auto& date = body["expectedLastReviewDate"];
+      if (!date.isNull() && !date.isInt64()) {
+        throw std::invalid_argument{"Expected expectedLastReviewDate to be null or Unix seconds"};
+      }
+      precondition.emplace();
+      if (!date.isNull()) {
+        precondition->lastReviewDate = TimestampSecs{std::chrono::seconds{date.asInt64()}};
+      }
+    }
+
     const auto grade{static_cast<review::Grade>(body["grade"].asInt())};
     const auto reviewDate{std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())};
 
-    return toJson(reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade));
+    return toJson(reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade, precondition));
   });
 }
 
@@ -448,6 +482,8 @@ void ApiController::enqueue(Callback callback, drogon::HttpStatusCode status,
       error(callback, drogon::k400BadRequest, exception.what());
     } catch (const std::out_of_range& exception) {
       error(callback, drogon::k404NotFound, exception.what());
+    } catch (const review::StaleReviewError& exception) {
+      error(callback, drogon::k409Conflict, exception.what());
     } catch (const std::exception& exception) {
       LOG_ERROR << exception.what();
       error(callback, drogon::k500InternalServerError, "Could not complete request");

@@ -41,6 +41,10 @@ Send JSON bodies with `Content-Type: application/json`.
 |Delete a card
 
 |GET
+|/api/cards/{id}/intervals
+|Get the four possible review outcomes without saving
+
+|GET
 |/api/card-types
 |List card types and field definitions
 
@@ -112,6 +116,10 @@ Send JSON bodies with `Content-Type: application/json`.
 |/api/decks/{id}/cards
 |Get complete cards in a deck
 
+|GET
+|/api/decks/{id}/next-card
+|Get the next eligible card, or null when caught up
+
 |POST
 |/api/reviews
 |Submit a review with `cardId` and an integer `grade` from 1 to 4
@@ -145,11 +153,18 @@ Field deletion is rejected when saved cards contain a value for that field, incl
 Card-type deletion is rejected while cards reference the type.
 Deleting a deck removes the deck and all its cards in one transaction.
 
+The next-card endpoint returns a complete card from the specified deck, prioritizing the earliest due date at or before the server time, then the oldest new card (null due date).
+Equal dates are ordered by UUID. A caught-up deck returns JSON `null`; a missing deck returns 404.
+The intervals endpoint returns an array of four scheduling outcomes, ordered by grade. It does not modify the card or review history.
+
 Review submission accepts `{"cardId":"<UUID>","grade":3}`, where 1 is Again, 2 is Hard, 3 is Good, and 4 is Easy.
+Clients may include `expectedLastReviewDate` (the card's last review timestamp or null for an unreviewed card).
+When supplied, the server checks it inside the review transaction and returns 409 if the card's review state has changed.
+Checked submissions also require the review timestamp to advance beyond the previous review timestamp.
 The server supplies the review time and uses the default FSRS parameters and desired retention of 0.9.
 A successful response returns `grade`, `reviewDate`, `interval`, `dueDate`, and `memoryState`.
 The interval is in seconds and timestamps are Unix seconds.
-The updated scheduling state is saved before the response is returned.
+The updated scheduling state and review history entry are committed together before the response is returned.
 
 == Examples
 

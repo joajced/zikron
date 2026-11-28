@@ -113,10 +113,9 @@ main:focus { outline: none; }
 .study-footer {
   flex: none; border-top: 1px solid var(--m3c-outline-variant); padding: 16px 24px 20px;
   display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 420px) minmax(96px, 1fr);
-  grid-template-areas: 'message message message' '. controls more'; align-items: center; gap: 12px;
+  grid-template-areas: '. controls more'; align-items: center; gap: 12px;
   font-size: 12px; text-align: center;
 }
-.study-notice { grid-area: message; }
 .study-rating-controls { grid-area: controls; display: flex; justify-content: center; align-items: center; min-height: 68px; }
 .study-ratings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .study-rating { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
@@ -160,7 +159,7 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
 @media (max-width: 760px) {
   .study-header { flex-wrap: wrap; }
   .study-header-actions { margin-left: auto; gap: 12px; }
-  .study-footer { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'message' 'controls' 'more'; gap: 8px; }
+  .study-footer { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'controls' 'more'; gap: 8px; }
   .study-rating-controls { width: 100%; max-width: 420px; justify-self: center; }
 }
 @media (max-width: 600px) {

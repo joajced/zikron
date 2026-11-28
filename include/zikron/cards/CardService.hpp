@@ -18,6 +18,8 @@ public:
   void deleteCard(const Uuid& id);
   std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
+  std::optional<Card> getNextDueCard(std::int64_t deckId, TimestampSecs now);
+  std::optional<Card> getNextNewCard(std::int64_t deckId);
   void saveCard(Card& card);
   void saveCard(Card& card, const persistence::SqliteTransaction& transaction);
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);

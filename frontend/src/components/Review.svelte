@@ -5,11 +5,15 @@
   import { sanitize } from '../lib/cardContent';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, writeStored, type Deck, type Card, type CardType } from '../lib/api';
+  import { request, readStored, writeStored, type Deck, type Card, type CardType, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
-  type Session = { deck: Deck; cards: Card[]; index: number; revealed: boolean };
-  type SavedSession = { deckId: string; cardId?: string; index: number; revealed: boolean; view: string };
+  type Session = { deck: Deck; card: Card | null; reviewed: number; revealed: boolean };
+  type SavedSession = {
+    deckId: string; cardId?: string; lastReviewDate?: number | null;
+    reviewed?: number; revealed: boolean; view: string;
+  };
+  type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
   let decks = $state<Deck[]>([]);
   let icons = $state<Record<string, string>>({});
   let types = $state<Record<string, CardType>>({});
@@ -17,11 +21,18 @@
   let loadFailed = $state(false);
   let view = $state<'decks' | 'study'>('decks');
   let session = $state<Session | null>(null);
-  let pendingStudy = $state<string | null>(null);
+  let loadingCard = $state(false);
+  let loadingIntervals = $state(false);
+  let submittingReview = $state(false);
+  let reviewFailure = $state<'card' | 'intervals' | 'submission' | null>(null);
+  let intervals = $state<ScheduledReview[]>([]);
+  let cardVersion = 0;
+  let intervalVersion = 0;
   let openMenu = $state<string | null>(null);
   let menuAbove = $state(false);
   let studyMenuOpen = $state(false);
   let ready = $state(false);
+  let savedSession: SavedSession | null = null;
   let modal = $state<'deck' | 'edit' | 'delete' | 'end' | null>(null);
   let selectedDeck = $state<Deck | null>(null);
   let name = $state('');
@@ -31,16 +42,14 @@
   let dialogOpen = $state(false);
   const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
   const emojis = ['🇩🇪', '🇹🇷', '🇮🇱', '🇬🇧', '🇫🇷', '🇪🇸', '🇯🇵', '🇰🇷', '📚', '🧠', '🧬', '💻', '🎵', '🌍', '✏️', '📐'];
-  // Presentation data until scheduling and review history are available.
-  const previewCounts = [[5, 0, 37], [10, 4, 82], [0, 22, 122]];
   const countLabels = ['New', 'Learn', 'Due'];
-  const previewRatings = [
-    { key: '1', label: 'Again', interval: '< 1 min' },
-    { key: '2', label: 'Hard', interval: '6 min' },
-    { key: '3', label: 'Good', interval: '1 day' },
-    { key: '4', label: 'Easy', interval: '4 days' }
+  const ratings = [
+    { key: '1', grade: 1, label: 'Again' },
+    { key: '2', grade: 2, label: 'Hard' },
+    { key: '3', grade: 3, label: 'Good' },
+    { key: '4', grade: 4, label: 'Easy' }
   ];
-  const card = $derived(session?.cards[session.index] ?? null);
+  const card = $derived(session?.card ?? null);
   const entries = $derived.by(() => {
     if (!card) return [];
     const definitions = types[card.cardTypeId]?.fieldDefinitions ?? [];
@@ -51,37 +60,145 @@
 
   async function loadDecks() {
     loading = true; loadFailed = false;
-    try { decks = await request<Deck[]>('/api/decks'); }
-    catch (error) {
+    try {
+      decks = await request<Deck[]>('/api/decks');
+      const saved = savedSession;
+      savedSession = null;
+      if (saved && typeof saved.deckId === 'string') {
+        const deck = decks.find(deck => deck.id === saved.deckId);
+        if (deck) void startSession(deck, saved);
+      }
+      ready = true;
+    } catch (error) {
       loadFailed = true;
       if (active) snackbar(message(error), { Retry: () => void loadDecks() }, true, 8000);
     }
     finally { loading = false; }
   }
 
-  async function startSession(deck: Deck, saved?: SavedSession) {
-    openMenu = null; studyMenuOpen = false;
-    if (session?.deck.id === deck.id && !saved) { view = 'study'; return; }
-    pendingStudy = deck.id;
-    try {
-      const cards = await request<Card[]>('/api/decks/' + deck.id + '/cards');
-      await Promise.all([...new Set(cards.map(card => card.cardTypeId))].map(async id => {
-        if (!types[id]) types[id] = await request<CardType>('/api/card-types/' + id);
-      }));
-      if (!decks.some(item => item.id === deck.id)) return;
-      let index = saved?.cardId ? cards.findIndex(card => card.id === saved.cardId) : saved?.index ?? 0;
-      if (!Number.isInteger(index) || index < 0 || index > cards.length) index = 0;
-      session = { deck, cards, index, revealed: saved?.revealed === true };
-      view = saved?.view === 'decks' ? 'decks' : 'study';
-    } catch (error) { if (active) snackbar(message(error), { Retry: () => void startSession(deck, saved) }, true, 8000); }
-    finally { pendingStudy = null; }
-  }
-  function rateAnswer(key: string) {
-    if (!session?.revealed || !card || !previewRatings.some(rating => rating.key === key)) return;
+  function resetReviewRequests() {
+    ++cardVersion;
+    ++intervalVersion;
+    loadingCard = false;
+    loadingIntervals = false;
+    reviewFailure = null;
+    intervals = [];
     studyMenuOpen = false;
-    session.index += 1; session.revealed = false;
   }
-  function revealAnswer() { if (session && card) session.revealed = true; }
+
+  async function startSession(deck: Deck, saved?: SavedSession) {
+    if (submittingReview) return;
+    openMenu = null;
+    resetReviewRequests();
+    const reviewed = saved?.reviewed ?? 0;
+    session = {
+      deck, card: null,
+      reviewed: Number.isSafeInteger(reviewed) && reviewed >= 0 ? reviewed : 0,
+      revealed: false
+    };
+    view = 'study';
+    await loadNextCard(saved);
+  }
+
+  async function loadNextCard(position?: CardPosition) {
+    if (!session || loadingCard || submittingReview) return;
+    resetReviewRequests();
+    const version = cardVersion;
+    const currentSession = session;
+    currentSession.card = null;
+    currentSession.revealed = false;
+    loadingCard = true;
+    try {
+      const next = await request<Card | null>('/api/decks/' + currentSession.deck.id + '/next-card');
+      if (version !== cardVersion) return;
+      if (next && !types[next.cardTypeId]) {
+        const type = await request<CardType>('/api/card-types/' + next.cardTypeId);
+        if (version !== cardVersion) return;
+        types[next.cardTypeId] = type;
+      }
+      currentSession.card = next;
+      currentSession.revealed = !!next && position?.revealed === true
+        && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
+    } catch (error) {
+      if (version === cardVersion) {
+        reviewFailure = 'card';
+        if (active) snackbar(message(error), { Retry: () => { if (version === cardVersion) void loadNextCard(position); } }, true, 8000);
+      }
+    } finally {
+      if (version === cardVersion) loadingCard = false;
+    }
+    if (version === cardVersion && currentSession.revealed) await loadIntervals();
+  }
+
+  async function loadIntervals() {
+    if (!session?.revealed || !card || loadingCard || loadingIntervals || submittingReview) return;
+    const currentCard = card;
+    const version = ++intervalVersion;
+    loadingIntervals = true;
+    reviewFailure = null;
+    intervals = [];
+    try {
+      const outcomes = await request<ScheduledReview[]>('/api/cards/' + currentCard.id + '/intervals');
+      if (version !== intervalVersion) return;
+      if (outcomes.length !== ratings.length || outcomes.some((outcome, index) =>
+        outcome.grade !== ratings[index].grade || !Number.isFinite(outcome.interval) || outcome.interval <= 0)) {
+        throw new Error('Zikron returned invalid review intervals.');
+      }
+      intervals = outcomes;
+    } catch (error) {
+      if (version === intervalVersion) {
+        reviewFailure = 'intervals';
+        if (active) snackbar(message(error), { Retry: () => { if (version === intervalVersion) refreshCard(); } }, true, 8000);
+      }
+    } finally {
+      if (version === intervalVersion) loadingIntervals = false;
+    }
+  }
+
+  function refreshCard() {
+    if (!card) { void loadNextCard(); return; }
+    void loadNextCard({ cardId: card.id, lastReviewDate: card.lastReviewDate, revealed: true });
+  }
+
+  async function rateAnswer(key: string) {
+    const rating = ratings.find(rating => rating.key === key);
+    if (!session?.revealed || !card || !rating || loadingCard || loadingIntervals || submittingReview
+        || reviewFailure || intervals.length !== ratings.length) return;
+    const currentSession = session;
+    const currentCard = card;
+    studyMenuOpen = false;
+    submittingReview = true;
+    try {
+      await request<ScheduledReview>('/api/reviews', {
+        cardId: currentCard.id, grade: rating.grade, expectedLastReviewDate: currentCard.lastReviewDate
+      });
+      currentSession.reviewed++;
+      currentSession.card = null;
+      currentSession.revealed = false;
+      intervals = [];
+    } catch (error) {
+      reviewFailure = 'submission';
+      if (active) snackbar(message(error), { Refresh: () => { if (session === currentSession && reviewFailure === 'submission') refreshCard(); } }, true, 8000);
+      return;
+    } finally {
+      submittingReview = false;
+    }
+    await loadNextCard();
+  }
+
+  function revealAnswer() {
+    if (!session || !card || loadingCard || submittingReview || session.revealed) return;
+    session.revealed = true;
+    void loadIntervals();
+  }
+
+  function formatInterval(seconds: number) {
+    if (seconds < 60) return seconds + ' s';
+    if (seconds < 3600) return Math.round(seconds / 60) + ' min';
+    if (seconds < 86400) return Math.round(seconds / 3600) + ' h';
+    const days = Math.round(seconds / 86400);
+    return days + (days === 1 ? ' day' : ' days');
+  }
   async function toggleStudyMenu() {
     studyMenuOpen = !studyMenuOpen;
     if (studyMenuOpen) {
@@ -105,7 +222,9 @@
   async function submit() {
     if (saving) return;
     if (modal === 'end') {
-      session = null; view = 'decks'; studyMenuOpen = false; dialogOpen = false;
+      if (submittingReview) return;
+      resetReviewRequests();
+      session = null; view = 'decks'; dialogOpen = false;
       return;
     }
     saving = true; formError = '';
@@ -131,6 +250,7 @@
         decks = decks.filter(deck => deck.id !== id);
         delete icons[id];
         if (session?.deck.id === id) {
+          resetReviewRequests();
           session = null;
           view = 'decks';
         }
@@ -162,7 +282,7 @@
     if (!active || view !== 'study' || !session || !card || modal || openMenu || studyMenuOpen
         || event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey
         || target?.closest('input, textarea, select, a, [contenteditable]')) return;
-    if (session.revealed && previewRatings.some(rating => rating.key === event.key)) {
+    if (session.revealed && ratings.some(rating => rating.key === event.key)) {
       event.preventDefault();
       rateAnswer(event.key);
     } else if (event.code === 'Space' && (!target?.closest('button') || target.closest('.study-rating-controls'))) {
@@ -204,47 +324,32 @@
 
   onMount(() => {
     const deleted = (event: Event) => {
-      if (!session) return;
       const id = (event as CustomEvent<string>).detail;
-      const index = session.cards.findIndex(card => card.id === id);
-      if (index < 0) return;
-      session.cards = session.cards.filter(card => card.id !== id);
-      if (index < session.index) session.index--;
-      else if (index === session.index) session.revealed = false;
+      if (card?.id === id && !submittingReview) void loadNextCard();
     };
     const updated = (event: Event) => {
-      if (!session) return;
       const changed = (event as CustomEvent<Card>).detail;
-      session.cards = session.cards.map(card => card.id === changed.id ? changed : card);
-    };
-    const added = (event: Event) => {
-      const changed = (event as CustomEvent<Card>).detail;
-      if (session?.deck.id === changed.deckId && !session.cards.some(card => card.id === changed.id)) {
-        session.cards = [...session.cards, changed];
+      if (!session || card?.id !== changed.id) return;
+      if (card.lastReviewDate !== changed.lastReviewDate || card.deckId !== changed.deckId) {
+        if (!submittingReview) void loadNextCard();
+      } else {
+        session.card = changed;
       }
     };
-    window.addEventListener('zikron-card-added', added);
     window.addEventListener('zikron-card-deleted', deleted);
     window.addEventListener('zikron-card-updated', updated);
     icons = readStored(localStorage, 'zikron.deck-icons', {});
-    const saved = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
-    ready = true;
-    void loadDecks().then(() => {
-      if (saved && typeof saved.deckId === 'string') {
-        const deck = decks.find(deck => deck.id === saved.deckId);
-        if (deck) void startSession(deck, saved);
-      }
-    });
+    savedSession = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
+    void loadDecks();
     return () => {
-      window.removeEventListener('zikron-card-added', added);
       window.removeEventListener('zikron-card-deleted', deleted);
       window.removeEventListener('zikron-card-updated', updated);
     };
   });
   $effect(() => {
     if (ready) writeStored(sessionStorage, 'zikron.review-session', session ? {
-      deckId: session.deck.id, cardId: card?.id, index: session.index,
-      revealed: session.revealed, view
+      deckId: session.deck.id, cardId: card?.id, lastReviewDate: card?.lastReviewDate,
+      reviewed: session.reviewed, revealed: session.revealed, view
     } : null);
   });
 </script>
@@ -259,7 +364,7 @@
     </div>
   </div>
   <section class="deck-panel" aria-label="Decks">
-    <div class="deck-table" role="table" aria-label="Your decks" aria-describedby="preview-counts">
+    <div class="deck-table" role="table" aria-label="Your decks" aria-describedby="deck-counts-note">
       <div role="rowgroup">
         <div class="deck-grid deck-table-head" role="row">
           <span role="columnheader" class="deck-column-heading">Deck</span>
@@ -276,7 +381,7 @@
         {:else if !decks.length}
           <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div>
         {:else}
-          {#each decks as deck, index (deck.id)}
+          {#each decks as deck (deck.id)}
             <div class="deck-grid deck-row" role="row">
               <div class="deck-name" role="cell">
                 <span class="deck-icon">
@@ -284,12 +389,12 @@
                 </span>
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
-              {#each previewCounts[index] ?? [0, 0, 0] as count, column}
-                <span role="cell" class="deck-count" class:zero={count === 0} data-label={countLabels[column]}>{count || '-'}</span>
+              {#each countLabels as label}
+                <span role="cell" class="deck-count zero" data-label={label}>–</span>
               {/each}
               <div role="cell" class="study-action">
-                <Button variant="tonal" disabled={pendingStudy !== null} onclick={() => startSession(deck)}>
-                  {pendingStudy === deck.id ? 'Loading…' : 'Study now'}
+                <Button variant="tonal" onclick={() => startSession(deck)}>
+                  Study now
                 </Button>
               </div>
               <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
@@ -315,7 +420,7 @@
         {/if}
       </div>
     </div>
-    <p id="preview-counts" class="preview-note">New, Learn and Due counts are a design preview.</p>
+    <p id="deck-counts-note" class="preview-note">Deck counts are not available yet.</p>
   </section>
 {:else if session}
   <section class="study-panel" aria-label={'Study ' + session.deck.name}>
@@ -327,17 +432,22 @@
         <bdi class="deck-title">{session.deck.name}</bdi>
       </h2>
       <div class="study-header-actions">
-        {#if card}<p class="study-progress">Card {session.index + 1} of {session.cards.length}</p>{/if}
-        <Button variant="outlined" onclick={() => openDialog('end')}>End session</Button>
+        <p class="study-progress">{session.reviewed} reviewed</p>
+        <Button variant="outlined" disabled={submittingReview} onclick={() => openDialog('end')}>End session</Button>
       </div>
     </header>
-    {#if !session.cards.length}
-      <div class="study-empty"><Icon name="cards_stack" size={44} /><h2>No cards in this deck yet.</h2><p>Add cards in Browse to see them here.</p></div>
+    {#if loadingCard}
+      <div class="study-empty" role="status"><p>Loading next card…</p></div>
+    {:else if reviewFailure === 'card'}
+      <div class="study-empty">
+        <h2>Could not load the next card.</h2>
+        <Button onclick={() => loadNextCard()}>Try again</Button>
+      </div>
     {:else if !card}
       <div class="study-empty">
-        <Icon name="check" size={44} /><h2>You’ve reached the end.</h2>
-        <p>This was a preview. No scheduling or review history was changed.</p>
-        <Button onclick={() => { if (session) { session.index = 0; session.revealed = false; } }}>Preview again</Button>
+        <Icon name="check" size={44} /><h2>You're caught up.</h2>
+        <p>No cards are available to review right now.</p>
+        <Button onclick={() => loadNextCard()}>Check again</Button>
       </div>
     {:else}
       <div class="study-content">
@@ -351,16 +461,22 @@
         {/each}
       </div>
       <footer class="study-footer">
-        <p class="muted study-notice">Scheduling is not available yet. Your place is kept when you switch tabs.</p>
         <div class="study-rating-controls">
           {#if !session.revealed}
             <Button size="m" onclick={revealAnswer} aria-keyshortcuts="Space">Show answer</Button>
+          {:else if reviewFailure === 'submission'}
+            <Button onclick={refreshCard}>Refresh card</Button>
+          {:else if reviewFailure === 'intervals'}
+            <Button onclick={refreshCard}>Retry intervals</Button>
+          {:else if loadingIntervals || intervals.length !== ratings.length}
+            <p role="status" class="muted">Calculating intervals…</p>
           {:else}
-            <div class="study-ratings" role="group" aria-label="Rate your answer (preview)">
-              {#each previewRatings as rating (rating.label)}
+            <div class="study-ratings" role="group" aria-label="Rate your answer" aria-busy={submittingReview}>
+              {#each ratings as rating (rating.grade)}
+                {@const interval = formatInterval(intervals[rating.grade - 1].interval)}
                 <div class="study-rating">
-                  <span class="rating-interval">{rating.interval}</span>
-                  <Button variant="tonal" style="width: 100%; min-width: 0; padding-inline: 8px;" aria-label={rating.label + ', ' + rating.interval} title={rating.label + ' (' + rating.key + (rating.key === '3' ? ' or Space' : '') + ')'} aria-keyshortcuts={rating.key + (rating.key === '3' ? ' Space' : '')} onclick={() => rateAnswer(rating.key)}>{rating.label}</Button>
+                  <span class="rating-interval">{interval}</span>
+                  <Button variant="tonal" style="width: 100%; min-width: 0; padding-inline: 8px;" aria-label={rating.label + ', ' + interval} title={rating.label + ' (' + rating.key + (rating.key === '3' ? ' or Space' : '') + ')'} aria-keyshortcuts={rating.key + (rating.key === '3' ? ' Space' : '')} disabled={submittingReview} onclick={() => rateAnswer(rating.key)}>{rating.label}</Button>
                 </div>
               {/each}
             </div>
@@ -392,7 +508,7 @@
       <TextFieldOutlined label="Deck name" bind:value={name} required autocomplete="off" disabled={saving} />
     {/if}
     {#if modal === 'end'}
-      <p>End the current review session? This only closes the local preview. No scheduling or review history will change.</p>
+      <p>End the current review session? Your submitted reviews are already saved.</p>
     {:else if modal === 'delete'}
       <p>Deleting <strong><bdi>{selectedDeck?.name}</bdi></strong> will permanently remove the deck and all of its cards.</p>
     {/if}

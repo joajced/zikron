@@ -11,6 +11,13 @@ ReviewService::ReviewService(cards::CardService& cardService,
   , database_{database}
 {}
 
+std::optional<cards::Card> ReviewService::getNextCard(std::int64_t deckId, TimestampSecs now) const {
+  if (auto card = cardService_.getNextDueCard(deckId, now)) {
+    return card;
+  }
+  return cardService_.getNextNewCard(deckId);
+}
+
 std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
   const cards::Card card{cardService_.getCardById(cardId)};
 
@@ -22,9 +29,16 @@ std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& car
   };
 }
 
-ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade) const {
+ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade,
+                                             const std::optional<ReviewPrecondition> precondition) const {
   auto transaction{database_.beginTransaction()};
   cards::Card card{cardService_.getCardById(cardId)};
+
+  const auto lastReviewDate = card.getLastReviewDate();
+  if (precondition && (precondition->lastReviewDate != lastReviewDate
+                       || (lastReviewDate && reviewDate <= *lastReviewDate))) {
+    throw StaleReviewError{"This card's review state has changed. Refresh and try again."};
+  }
 
   if (card.getMemoryState().has_value() != card.getLastReviewDate().has_value()) {
     throw std::logic_error{"Card memory state and last review date must both be present or absent"};

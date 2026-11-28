@@ -140,6 +140,25 @@ std::optional<cards::Card> CardRepository::findCardById(const Uuid& id) {
   return readCard(statement);
 }
 
+std::optional<cards::Card> CardRepository::findNextDueCard(std::int64_t deckId, TimestampSecs now) {
+  const auto sql = std::string{selectCard}
+    + " WHERE deck_id=?1 AND due_date<=?2 ORDER BY due_date, id LIMIT 1";
+  auto statement = database_.prepare(sql.c_str());
+  statement.bindInt64(1, deckId);
+  statement.bindInt64(2, now.time_since_epoch().count());
+  if (!statement.step()) return std::nullopt;
+  return readCard(statement);
+}
+
+std::optional<cards::Card> CardRepository::findNextNewCard(std::int64_t deckId) {
+  const auto sql = std::string{selectCard}
+    + " WHERE deck_id=?1 AND due_date IS NULL ORDER BY date_created, id LIMIT 1";
+  auto statement = database_.prepare(sql.c_str());
+  statement.bindInt64(1, deckId);
+  if (!statement.step()) return std::nullopt;
+  return readCard(statement);
+}
+
 std::vector<cards::Card> CardRepository::findCards(const char* sql, std::int64_t id) {
   auto statement = database_.prepare(sql);
   statement.bindInt64(1, id);
