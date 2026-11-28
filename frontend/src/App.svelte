@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { version } from '../package.json';
   import { Button, Card, Snackbar } from 'm3-svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
@@ -7,10 +8,10 @@
   import Activity from './components/Activity.svelte';
   import Icon from './components/Icon.svelte';
   import { readStored, writeStored } from './lib/api';
-  const tabs: Record<string, { title: string; icon: string; description: string }> = {
+  const tabs: Record<string, { title: string; icon: string; description?: string }> = {
     browse: { title: 'Browse', icon: 'database_search', description: 'Your card browser will live here.' },
     settings: { title: 'Settings', icon: 'settings', description: 'Your app and scheduling preferences will live here.' },
-    help: { title: 'Help', icon: 'help', description: 'Guides and help will live here.' }
+    help: { title: 'Help', icon: 'help' }
   };
   let active = $state('review');
   let ready = $state(false);
@@ -43,6 +44,14 @@
     <div hidden={active !== 'browse'}><Browse active={active === 'browse'} /></div>
     {#if active === 'activity'}
       <Activity />
+    {:else if active === 'help'}
+      <div class="page-header"><h1>Help</h1></div>
+      <section class="about-panel" aria-labelledby="about-zikron">
+        <Card variant="outlined">
+          <h2 id="about-zikron">About Zikron</h2>
+          <p class="muted">Version {version}</p>
+        </Card>
+      </section>
     {:else if active !== 'browse' && tabs[active]}
       <div class="page-header"><h1>{tabs[active].title}</h1></div>
       <section class="placeholder-panel">

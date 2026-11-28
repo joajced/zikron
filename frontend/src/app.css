@@ -98,6 +98,7 @@ main:focus { outline: none; }
 .placeholder-panel .material-icon { color: var(--m3c-primary); }
 .placeholder-panel p { color: var(--m3c-on-surface-variant); line-height: 1.5; }
 .placeholder-actions { margin-top: 8px; }
+.about-panel p { margin-top: 8px; }
 .study-panel { display: flex; flex-direction: column; height: max(380px, calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px)); min-height: 0; }
 .study-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--m3c-outline-variant); }
 .study-header h2 { font-size: 22px; overflow-wrap: anywhere; }
