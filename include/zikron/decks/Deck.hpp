@@ -15,6 +15,7 @@ public:
   const std::string& getName() const noexcept;
   TimestampSecs getDateCreated() const noexcept;
   TimestampSecs getDateModified() const noexcept;
+
   void setName(std::string name);
   void setDateModified(TimestampSecs timestamp);
 

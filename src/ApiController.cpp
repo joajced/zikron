@@ -1,0 +1,494 @@
+#include <trantor/net/EventLoop.h>
+#include <zikron/ApiController.hpp>
+
+namespace zikron {
+
+namespace {
+
+void respond(const ApiController::Callback& callback, drogon::HttpStatusCode status,
+             const Json::Value& body) {
+  auto response = drogon::HttpResponse::newHttpJsonResponse(body);
+  response->setStatusCode(status);
+  response->addHeader("Cache-Control", "no-store");
+  callback(response);
+}
+
+void error(const ApiController::Callback& callback, const drogon::HttpStatusCode status,
+           const std::string& message) {
+  Json::Value body;
+  body["error"] = message;
+  respond(callback, status, body);
+}
+
+Json::Value toJson(const std::vector<cards::FieldDefinition>& definitions) {
+  Json::Value result{Json::arrayValue};
+  for (const auto& [id, name] : definitions) {
+    Json::Value field;
+    field["id"] = id.toString();
+    field["name"] = name;
+    result.append(std::move(field));
+  }
+  return result;
+}
+
+Json::Value toJson(const cards::CardType& type) {
+  Json::Value result;
+  result["id"] = Json::Int64{type.getId()};
+  result["name"] = type.getName();
+  result["fieldDefinitions"] = toJson(type.getFieldDefinitions());
+  result["sortFieldId"] = type.getSortFieldId() ? Json::Value{type.getSortFieldId()->toString()} : Json::Value{};
+  return result;
+}
+
+Json::Value toJson(const cards::Card& card) {
+  Json::Value result;
+  result["id"] = card.getId().toString();
+  result["deckId"] = Json::Int64{card.getDeckId()};
+  result["cardTypeId"] = Json::Int64{card.getCardTypeId()};
+  result["dateCreated"] = Json::Int64{card.getDateCreated().time_since_epoch().count()};
+  result["dateModified"] = Json::Int64{card.getDateModified().time_since_epoch().count()};
+  result["sortField"] = card.getSortField();
+  result["dueDate"] = card.getDueDate() ? Json::Value{Json::Int64{card.getDueDate()->time_since_epoch().count()}} : Json::Value{};
+  result["lastReviewDate"] = card.getLastReviewDate() ? Json::Value{Json::Int64{card.getLastReviewDate()->time_since_epoch().count()}} : Json::Value{};
+  result["memoryState"] = Json::Value{};
+  if (const auto state = card.getMemoryState()) {
+    result["memoryState"]["s_long"] = state->s_long;
+    result["memoryState"]["s_short"] = state->s_short;
+    result["memoryState"]["d"] = state->d;
+  }
+  result["fields"] = Json::Value{Json::objectValue};
+  for (const auto& [id, value] : card.getFields()) result["fields"][id.toString()] = value;
+  result["tags"] = Json::Value{Json::arrayValue};
+  for (const auto& tag : card.getTags()) result["tags"].append(tag);
+
+  return result;
+}
+
+Json::Value toJson(const std::vector<cards::Card>& cards) {
+  Json::Value result{Json::arrayValue};
+  for (const auto& card : cards) result.append(toJson(card));
+  return result;
+}
+
+Json::Value toJson(const review::ScheduledReview& review) {
+  Json::Value result;
+  result["grade"] = static_cast<Json::UInt>(review.grade);
+  result["reviewDate"] = Json::Int64{review.reviewDate.time_since_epoch().count()};
+  result["interval"] = Json::Int64{review.interval.count()};
+  result["dueDate"] = Json::Int64{review.dueDate.time_since_epoch().count()};
+  result["memoryState"]["s_long"] = review.memoryState.s_long;
+  result["memoryState"]["s_short"] = review.memoryState.s_short;
+  result["memoryState"]["d"] = review.memoryState.d;
+  return result;
+}
+
+Json::Value requestBody(const drogon::HttpRequestPtr& request) {
+  const auto json = request->getJsonObject();
+  return json ? *json : Json::Value{};
+}
+
+void requireObject(const Json::Value& body) {
+  if (!body.isObject()) throw std::invalid_argument{"Expected a JSON object"};
+}
+
+void requireEditableContent(const Json::Value& body) {
+  for (const auto key : {"sortField", "dueDate", "lastReviewDate", "memoryState"}) {
+    if (body.isMember(key)) throw std::invalid_argument{std::string{key} + " is read-only"};
+  }
+}
+
+std::int64_t readId(const Json::Value& body, const char* key) {
+  if (!body[key].isInt64() || body[key].asInt64() <= 0) {
+    throw std::invalid_argument{std::string{"Expected a positive integer "} + key};
+  }
+  return body[key].asInt64();
+}
+
+std::string readName(const Json::Value& body) {
+  if (!body["name"].isString()) throw std::invalid_argument{"Expected a string name"};
+  return body["name"].asString();
+}
+
+std::map<Uuid, std::string> readFields(const Json::Value& fields) {
+  if (!fields.isObject()) throw std::invalid_argument{"Expected fields to be a UUID-to-HTML object"};
+  std::map<Uuid, std::string> result;
+  for (auto field = fields.begin(); field != fields.end(); ++field) {
+    if (!field->isString()) throw std::invalid_argument{"Field values must be strings"};
+    if (!result.emplace(Uuid::fromString(field.name()), field->asString()).second) {
+      throw std::invalid_argument{"Duplicate field UUID"};
+    }
+  }
+  return result;
+}
+
+std::set<std::string> readTags(const Json::Value& tags) {
+  if (!tags.isArray()) throw std::invalid_argument{"Expected tags to be an array of strings"};
+  std::set<std::string> result;
+  for (const auto& tag : tags) {
+    if (!tag.isString()) throw std::invalid_argument{"Tags must be strings"};
+    result.insert(tag.asString());
+  }
+  return result;
+}
+
+}
+
+ApiController::ApiController(
+    cards::CardService& cardService,
+    cards::CardTypeService& cardTypeService,
+    decks::DeckService& deckService,
+    review::ReviewService& reviewService,
+    trantor::EventLoop& worker) noexcept
+  : cardService_{cardService}
+  , deckService_{deckService}
+  , cardTypeService_{cardTypeService}
+  , reviewService_{reviewService}
+  , worker_{worker}
+{}
+
+void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  const auto params{request->getParameters()};
+
+  enqueue(std::move(callback), drogon::k200OK, [this, params] {
+    cards::BrowseQuery query;
+    const auto integer = [](const std::string& text) {
+      std::int64_t value{};
+      const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+      if (error != std::errc{} || end != text.data() + text.size()) throw std::invalid_argument{"Invalid integer parameter"};
+      return value;
+    };
+
+    for (const auto& [key, value] : params) {
+      if (key == "deckId") query.deckId = integer(value);
+      else if (key == "cardTypeId") query.cardTypeId = integer(value);
+      else if (key == "tag") query.tag = value;
+      else if (key == "page") query.page = integer(value);
+      else if (key == "sort") query.sort = value;
+      else if (key == "direction") {
+        if (value != "asc" && value != "desc") throw std::invalid_argument{"Invalid sort direction"};
+        query.descending = value == "desc";
+      } else throw std::invalid_argument{"Unknown Browse parameter"};
+    }
+
+    const auto page = cardService_.browseCards(query);
+    Json::Value result;
+    result["total"] = Json::Int64{page.total};
+    result["items"] = Json::Value{Json::arrayValue};
+    for (const auto& card : page.items) {
+      Json::Value row;
+      row["id"] = card.id.toString();
+      row["sortField"] = card.sortField;
+      row["answer"] = card.answer;
+      row["dueDate"] = card.dueDate ? Json::Value{Json::Int64{card.dueDate->time_since_epoch().count()}} : Json::Value{};
+      row["dateModified"] = Json::Int64{card.dateModified.time_since_epoch().count()};
+      result["items"].append(std::move(row));
+    }
+    return result;
+  });
+}
+
+void ApiController::createCard(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k201Created, [this, body = requestBody(request)] {
+    requireObject(body);
+    requireEditableContent(body);
+    auto fields = body.isMember("fields") ? readFields(body["fields"]) : std::map<Uuid, std::string>{};
+    auto tags = body.isMember("tags") ? readTags(body["tags"]) : std::set<std::string>{};
+    return toJson(
+      cardService_.createCard(readId(body, "deckId"),
+      readId(body, "cardTypeId"),
+      std::move(fields), std::move(tags))
+    );
+  });
+}
+
+void ApiController::getCard(const drogon::HttpRequestPtr&, Callback&& callback, std::string id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id = std::move(id)] {
+    return toJson(cardService_.getCardById(Uuid::fromString(id)));
+  });
+}
+
+void ApiController::editCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id = std::move(id), body = requestBody(request)] {
+    requireObject(body);
+    requireEditableContent(body);
+    return toJson(
+      cardService_.updateCardContent(Uuid::fromString(id),
+      readFields(body["fields"]), readTags(body["tags"]))
+    );
+  });
+}
+
+void ApiController::deleteCard(const drogon::HttpRequestPtr&, Callback&& callback, std::string id) const {
+  enqueue(std::move(callback), drogon::k204NoContent, [this, id = std::move(id)] {
+    cardService_.deleteCard(Uuid::fromString(id));
+    return Json::Value{};
+  });
+}
+
+void ApiController::getCardIntervals(const drogon::HttpRequestPtr&, Callback&& callback, std::string id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id = std::move(id)] {
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    Json::Value result{Json::arrayValue};
+    for (const auto& outcome : reviewService_.calculateIntervals(Uuid::fromString(id), now)) {
+      result.append(toJson(outcome));
+    }
+    return result;
+  });
+}
+
+void ApiController::getAllCardTypes(const drogon::HttpRequestPtr&, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this] {
+    Json::Value result{Json::arrayValue};
+    for (const auto& type : cardTypeService_.getAllCardTypes()) result.append(toJson(type));
+    return result;
+  });
+}
+
+void ApiController::createCardType(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k201Created, [this, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["fields"].isArray()) throw std::invalid_argument{"Expected fields to be an array of names"};
+    std::vector<std::string> names;
+    for (const auto& name : body["fields"]) {
+      if (!name.isString()) throw std::invalid_argument{"Field names must be strings"};
+      names.push_back(name.asString());
+    }
+    return toJson(cardTypeService_.createCardType(readName(body), std::move(names)));
+  });
+}
+
+void ApiController::getCardType(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    return toJson(cardTypeService_.getCardTypeById(id));
+  });
+}
+
+void ApiController::renameCardType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id, body = requestBody(request)] {
+    requireObject(body);
+    return toJson(cardTypeService_.renameCardType(id, readName(body)));
+  });
+}
+
+void ApiController::deleteCardType(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k204NoContent, [this, id] {
+    cardTypeService_.deleteCardType(id);
+    return Json::Value{};
+  });
+}
+
+void ApiController::reorderFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback,
+                                  std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["fieldIds"].isArray()) throw std::invalid_argument{"Expected fieldIds to be an array"};
+    std::vector<Uuid> fieldIds;
+    for (const auto& fieldId : body["fieldIds"]) {
+      if (!fieldId.isString()) throw std::invalid_argument{"Field IDs must be UUID strings"};
+      fieldIds.push_back(Uuid::fromString(fieldId.asString()));
+    }
+    return toJson(cardTypeService_.reorderFields(id, fieldIds));
+  });
+}
+
+void ApiController::setSortFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback,
+                                 std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["fieldId"].isString()) throw std::invalid_argument{"Expected a fieldId UUID string"};
+    return toJson(cardTypeService_.setSortField(id, Uuid::fromString(body["fieldId"].asString())));
+  });
+}
+
+void ApiController::getAllCardsOfType(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    return toJson(cardService_.getCardsByCardTypeId(id));
+  });
+}
+
+void ApiController::getAllFieldsForType(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    return toJson(cardTypeService_.getCardTypeById(id).getFieldDefinitions());
+  });
+}
+
+void ApiController::createFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k201Created, [this, id, body = requestBody(request)] {
+    requireObject(body);
+    return toJson(cardTypeService_.createField(id, readName(body)));
+  });
+}
+
+void ApiController::renameFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback,
+                                std::int64_t id, std::string fieldId) const {
+  enqueue(std::move(callback), drogon::k200OK,
+          [this, id, fieldId = std::move(fieldId), body = requestBody(request)] {
+    requireObject(body);
+    return toJson(cardTypeService_.renameField(id, Uuid::fromString(fieldId), readName(body)));
+  });
+}
+
+void ApiController::deleteFieldForType(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id, std::string fieldId) const {
+  enqueue(std::move(callback), drogon::k204NoContent, [this, id, fieldId = std::move(fieldId)] {
+    cardTypeService_.deleteField(id, Uuid::fromString(fieldId));
+    return Json::Value{};
+  });
+}
+
+void ApiController::getAllDecks(const drogon::HttpRequestPtr&, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this] {
+    Json::Value result{Json::arrayValue};
+    for (const auto& deck : deckService_.getAllDecks()) {
+      Json::Value item;
+      item["id"] = Json::Int64{deck.getId()};
+      item["name"] = deck.getName();
+      result.append(std::move(item));
+    }
+    return result;
+  });
+}
+
+void ApiController::createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  const auto json{request->getJsonObject()};
+
+  if (!json || !json->isObject() || !(*json)["name"].isString()) {
+    error(callback, drogon::k400BadRequest, "Expected a JSON object with a string name");
+    return;
+  }
+
+  auto name{(*json)["name"].asString()};
+  worker_.queueInLoop([this, name = std::move(name), callback = std::move(callback)] {
+    try {
+      const auto deck = deckService_.createDeck(name);
+      Json::Value body;
+      body["id"] = Json::Int64{deck.getId()};
+      body["name"] = deck.getName();
+      respond(callback, drogon::k201Created, body);
+    } catch (const std::invalid_argument& exception) {
+      error(callback, drogon::k400BadRequest, exception.what());
+    } catch (const std::exception& exception) {
+      LOG_ERROR << exception.what();
+      error(callback, drogon::k500InternalServerError, "Could not create deck");
+    }
+  });
+}
+
+void ApiController::getDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
+  worker_.queueInLoop([this, id, callback = std::move(callback)] {
+    try {
+      // 1. Fetch deck
+      const auto foundDeck = deckService_.getDeckById(id);
+
+      // 2. Fetch fields from deck
+      Json::Value responseBody;
+      responseBody["id"] = foundDeck.getId();
+      responseBody["name"] = foundDeck.getName();
+      respond(callback, drogon::k200OK, responseBody);
+    } catch (const std::out_of_range& exception) {
+      error(callback, drogon::k404NotFound, exception.what());
+    } catch (const std::exception& exception) {
+      LOG_ERROR << exception.what();
+      error(callback, drogon::k500InternalServerError, exception.what());
+    }
+  });
+}
+
+void ApiController::renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id, body = requestBody(request)] {
+    requireObject(body);
+    const auto deck = deckService_.renameDeck(id, readName(body));
+    Json::Value result;
+    result["id"] = Json::Int64{deck.getId()};
+    result["name"] = deck.getName();
+    return result;
+  });
+}
+
+void ApiController::deleteDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k204NoContent, [this, id] {
+    deckService_.deleteDeck(id);
+    return Json::Value{};
+  });
+}
+
+void ApiController::getAllCardsInDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    return toJson(cardService_.getCardsByDeckId(id));
+  });
+}
+
+void ApiController::getNextCardInDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    if (id <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+    deckService_.getDeckById(id);
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    const auto card = reviewService_.getNextCard(id, now);
+    return card ? toJson(*card) : Json::Value{};
+  });
+}
+
+void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
+    requireObject(body);
+
+    if (!body["cardId"].isString()) {
+      throw std::invalid_argument{"Expected a cardId UUID string"};
+    }
+
+    if (!body["grade"].isInt() || body["grade"].asInt() < 1 || body["grade"].asInt() > 4) {
+      throw std::invalid_argument{"Expected an integer grade from 1 (Again) to 4 (Easy)"};
+    }
+
+    std::optional<review::ReviewPrecondition> precondition;
+    if (body.isMember("expectedLastReviewDate")) {
+      const auto& date = body["expectedLastReviewDate"];
+      if (!date.isNull() && !date.isInt64()) {
+        throw std::invalid_argument{"Expected expectedLastReviewDate to be null or Unix seconds"};
+      }
+      precondition.emplace();
+      if (!date.isNull()) {
+        precondition->lastReviewDate = TimestampSecs{std::chrono::seconds{date.asInt64()}};
+      }
+    }
+
+    const auto grade{static_cast<review::Grade>(body["grade"].asInt())};
+    const auto reviewDate{std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())};
+
+    return toJson(reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade, precondition));
+  });
+}
+
+void ApiController::getAllTags(const drogon::HttpRequestPtr&, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this] {
+    Json::Value result{Json::arrayValue};
+    for (const auto& tag : cardService_.getTags()) result.append(tag);
+    return result;
+  });
+}
+
+void ApiController::enqueue(Callback callback, drogon::HttpStatusCode status,
+                              std::function<Json::Value()> operation) const {
+  worker_.queueInLoop([callback = std::move(callback), status, operation = std::move(operation)] {
+    try {
+      const auto body = operation();
+      if (status == drogon::k204NoContent) {
+        auto response = drogon::HttpResponse::newHttpResponse();
+        response->setStatusCode(status);
+        callback(response);
+      } else {
+        respond(callback, status, body);
+      }
+    } catch (const std::invalid_argument& exception) {
+      error(callback, drogon::k400BadRequest, exception.what());
+    } catch (const std::out_of_range& exception) {
+      error(callback, drogon::k404NotFound, exception.what());
+    } catch (const review::StaleReviewError& exception) {
+      error(callback, drogon::k409Conflict, exception.what());
+    } catch (const std::exception& exception) {
+      LOG_ERROR << exception.what();
+      error(callback, drogon::k500InternalServerError, "Could not complete request");
+    }
+  });
+}
+
+}

@@ -14,7 +14,14 @@ public:
    */
   Card createCard(std::int64_t deckId, std::int64_t cardTypeId,
                   std::map<Uuid, std::string> fields, std::set<std::string> tags);
+  CardPage browseCards(const BrowseQuery& query);
+  void deleteCard(const Uuid& id);
+  std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
+  std::optional<Card> getNextDueCard(std::int64_t deckId, TimestampSecs now);
+  std::optional<Card> getNextNewCard(std::int64_t deckId);
+  void saveCard(Card& card);
+  void saveCard(Card& card, const persistence::SqliteTransaction& transaction);
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);
   std::vector<Card> getCardsByCardTypeId(std::int64_t cardTypeId);
   // Replaces both collections; omitted entries are removed.
@@ -22,8 +29,8 @@ public:
                          std::set<std::string> tags);
 
 private:
+  void checkSaveResult(bool saved) const;
   void validateFields(std::int64_t cardTypeId, const std::map<Uuid, std::string>& fields);
-  void saveCard(const Card& card);
 
   zikron::persistence::CardRepository& repository_;
   zikron::persistence::CardTypeRepository& cardTypes_;

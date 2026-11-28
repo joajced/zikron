@@ -1,0 +1,198 @@
+= Zikron API
+
+The API uses HTTP with JSON request and response bodies. Zikron serves the frontend and the API at `http://127.0.0.1:8080` by default.
+
+== Running Zikron
+
+Follow the build instructions in link:../README.adoc[the README].
+The optional port argument is `zikron [port]`.
+The database is stored at `data/zikron.sqlite3` relative to the working directory.
+On first use, Zikron creates the schema, Default deck, and Basic card type.
+Application paths are defined in link:../src/main.cpp[main.cpp].
+
+== Endpoints
+
+Send JSON bodies with `Content-Type: application/json`.
+
+[cols="1,3,4",options="header"]
+|===
+|Method
+|Path
+|Purpose
+
+|GET
+|/api/cards
+|Browse card summaries
+
+|POST
+|/api/cards
+|Create a card with `deckId`, `cardTypeId`, optional `fields` and `tags`
+
+|GET
+|/api/cards/{id}
+|Get a complete card
+
+|PUT
+|/api/cards/{id}
+|Replace fields and tags
+
+|DELETE
+|/api/cards/{id}
+|Delete a card
+
+|GET
+|/api/cards/{id}/intervals
+|Get the four possible review outcomes without saving
+
+|GET
+|/api/card-types
+|List card types and field definitions
+
+|POST
+|/api/card-types
+|Create a card type with `name` and ordered field names in `fields`
+
+|GET
+|/api/card-types/{id}
+|Get a card type
+
+|PATCH
+|/api/card-types/{id}
+|Rename a card type with `name`
+
+|DELETE
+|/api/card-types/{id}
+|Delete an unused card type and its field definitions
+
+|PUT
+|/api/card-types/{id}/field-order
+|Reorder definitions with `fieldIds`
+
+|PUT
+|/api/card-types/{id}/sort-field
+|Choose the sort field with `fieldId`
+
+|GET
+|/api/card-types/{id}/cards
+|Get complete cards of a type
+
+|GET
+|/api/card-types/{id}/fields
+|Get ordered field definitions
+
+|POST
+|/api/card-types/{id}/fields
+|Append a field with `name`
+
+|PATCH
+|/api/card-types/{id}/fields/{fieldId}
+|Rename a field with `name`
+
+|DELETE
+|/api/card-types/{id}/fields/{fieldId}
+|Delete an unreferenced field
+
+|GET
+|/api/decks
+|List decks
+
+|POST
+|/api/decks
+|Create a deck with `name`
+
+|GET
+|/api/decks/{id}
+|Get a deck
+
+|PATCH
+|/api/decks/{id}
+|Rename a deck with `name`
+
+|DELETE
+|/api/decks/{id}
+|Delete a deck and all of its cards
+
+|GET
+|/api/decks/{id}/cards
+|Get complete cards in a deck
+
+|GET
+|/api/decks/{id}/next-card
+|Get the next eligible card, or null when caught up
+
+|POST
+|/api/reviews
+|Submit a review with `cardId` and an integer `grade` from 1 to 4
+
+|GET
+|/api/tags
+|List distinct stored tags
+|===
+
+Deck and card-type IDs are positive database-assigned integers. Card and field IDs are UUID strings.
+Field contents are HTML values in an object keyed by field UUID.
+Tags are an array of strings.
+
+Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
+Use one optional filter: `deckId`, `cardTypeId`, or `tag`.
+The `sort` parameter accepts `sortField`, `dueDate`, or `dateModified`; `direction` accepts `asc` or `desc`.
+Rows contain `id`, `sortField`, `answer`, `dueDate`, and `dateModified`.
+Timestamps are Unix seconds; a missing due date is null.
+
+The path parameter `id` identifies the resource named by the first path segment.
+Additional IDs such as `fieldId` are named explicitly.
+Card editing replaces both the `fields` object and the `tags` array. Scheduling values are managed through reviews.
+
+Creating a card type takes `name` and a `fields` array of field names.
+Listing its fields returns an ordered array of objects containing `id` and `name`.
+Creating or renaming a field returns the updated card type.
+Field names must be unique within a type. New fields are appended.
+Reordering takes `fieldIds`, and choosing the sort field takes `fieldId`.
+Deleting a selected sort field chooses the first remaining field, or clears the selection if none remain.
+Field deletion is rejected when saved cards contain a value for that field, including an explicitly empty value.
+Card-type deletion is rejected while cards reference the type.
+Deleting a deck removes the deck and all its cards in one transaction.
+
+The next-card endpoint returns a complete card from the specified deck, prioritizing the earliest due date at or before the server time, then the oldest new card (null due date).
+Equal dates are ordered by UUID. A caught-up deck returns JSON `null`; a missing deck returns 404.
+The intervals endpoint returns an array of four scheduling outcomes, ordered by grade. It does not modify the card or review history.
+
+Review submission accepts `{"cardId":"<UUID>","grade":3}`, where 1 is Again, 2 is Hard, 3 is Good, and 4 is Easy.
+Clients may include `expectedLastReviewDate` (the card's last review timestamp or null for an unreviewed card).
+When supplied, the server checks it inside the review transaction and returns 409 if the card's review state has changed.
+Checked submissions also require the review timestamp to advance beyond the previous review timestamp.
+The server supplies the review time and uses the default FSRS parameters and desired retention of 0.9.
+A successful response returns `grade`, `reviewDate`, `interval`, `dueDate`, and `memoryState`.
+The interval is in seconds and timestamps are Unix seconds.
+The updated scheduling state and review history entry are committed together before the response is returned.
+
+== Examples
+
+[source,bash]
+----
+curl http://127.0.0.1:8080/api/decks
+
+curl -X POST http://127.0.0.1:8080/api/decks \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Japanese"}'
+
+curl http://127.0.0.1:8080/api/card-types
+
+curl -X POST http://127.0.0.1:8080/api/cards \
+  -H 'Content-Type: application/json' \
+  -d '{"deckId":1,"cardTypeId":1}'
+
+curl http://127.0.0.1:8080/api/cards
+----
+
+Use the IDs returned by the deck and card-type endpoints.
+
+== Errors
+
+* `400 Bad Request` indicates invalid input.
+* `404 Not Found` indicates a missing resource or unknown route.
+* `405 Method Not Allowed` indicates an unsupported method.
+* `500 Internal Server Error` indicates a processing failure.
+
+Successful creation returns `201 Created`. Successful deletion returns `204 No Content`.
+Controller errors return a JSON object such as `{"error":"Deck does not exist"}`.

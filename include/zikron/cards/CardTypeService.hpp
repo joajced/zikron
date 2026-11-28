@@ -9,7 +9,16 @@ class CardTypeService {
 public:
   explicit CardTypeService(persistence::CardTypeRepository& repository) noexcept;
   CardType createCardType(std::string name, std::vector<std::string> fieldNames);
+  std::vector<CardType> getAllCardTypes();
   CardType getCardTypeById(std::int64_t cardTypeId);
+  CardType renameCardType(std::int64_t cardTypeId, std::string name);
+  void deleteCardType(std::int64_t cardTypeId);
+  CardType createField(std::int64_t cardTypeId, std::string name);
+  void deleteField(std::int64_t cardTypeId, const Uuid& fieldId);
+  /** @brief Reorder all definitions without changing their IDs or card contents. */
+  CardType reorderFields(std::int64_t cardTypeId, const std::vector<Uuid>& fieldIds);
+  /** @brief Select the field whose content supplies each card's sorting value. */
+  CardType setSortField(std::int64_t cardTypeId, const Uuid& fieldId);
   CardType renameField(std::int64_t cardTypeId, const Uuid& fieldId, std::string name);
 
   /**

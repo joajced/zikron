@@ -68,6 +68,22 @@ std::vector<decks::Deck> DeckRepository::findAllDecks() {
   return result;
 }
 
+bool DeckRepository::deleteDeck(std::int64_t id) {
+  auto transaction = database_.beginTransaction();
+
+  auto cards = database_.prepare("DELETE FROM cards WHERE deck_id=?1");
+  cards.bindInt64(1, id);
+  cards.execute();
+
+  auto deck = database_.prepare("DELETE FROM decks WHERE id=?1");
+  deck.bindInt64(1, id);
+  deck.execute();
+  if (database_.changedRows() == 0) return false;
+
+  transaction.commit();
+  return true;
+}
+
 const std::string& DeckRepository::getLastError() const noexcept {
   return lastError_;
 }

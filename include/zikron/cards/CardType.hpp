@@ -6,23 +6,32 @@ import std;
 
 namespace zikron::cards {
 
+struct FieldDefinition {
+  Uuid id;
+  std::string name;
+  bool operator==(const FieldDefinition&) const = default;
+};
+
 class CardType {
 public:
   explicit CardType(std::string name = {});
-  CardType(std::int64_t id, std::string name, std::map<Uuid, std::string> fieldDefinitions);
+  CardType(std::int64_t id, std::string name, std::vector<FieldDefinition> fieldDefinitions,
+           std::optional<Uuid> sortFieldId);
 
   std::int64_t getId() const noexcept;
   const std::string& getName() const noexcept;
-  const std::map<Uuid, std::string>& getFieldDefinitions() const noexcept;
+  const std::vector<FieldDefinition>& getFieldDefinitions() const noexcept;
+  std::optional<Uuid> getSortFieldId() const noexcept;
 
   void setName(std::string name);
-  // Field definitions use globally unique IDs. Validation belongs to the service.
-  void setFieldDefinitions(std::map<Uuid, std::string> fieldDefinitions);
+  void setFieldDefinitions(std::vector<FieldDefinition> fieldDefinitions);
+  void setSortFieldId(std::optional<Uuid> fieldId);
 
 private:
   std::int64_t id_; // Assigned by the database on first save.
   std::string name_;
-  std::map<Uuid, std::string> fieldDefinitions_;
+  std::vector<FieldDefinition> fieldDefinitions_;
+  std::optional<Uuid> sortFieldId_;
 };
 
 }

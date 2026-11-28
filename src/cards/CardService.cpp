@@ -12,14 +12,22 @@ void CardService::validateFields(std::int64_t cardTypeId,
   const auto type = cardTypes_.findCardTypeById(cardTypeId);
   if (!type) throw std::out_of_range{"Card type does not exist"};
   for (const auto& [fieldId, value] : fields) {
-    if (!type->getFieldDefinitions().contains(fieldId)) {
+    if (std::ranges::none_of(type->getFieldDefinitions(), [&](const auto& field) { return field.id == fieldId; })) {
       throw std::invalid_argument{"Field does not belong to the card type"};
     }
   }
 }
 
-void CardService::saveCard(const Card& card) {
-  if (!repository_.saveCard(card)) {
+void CardService::saveCard(Card& card) {
+  checkSaveResult(repository_.saveCard(card));
+}
+
+void CardService::saveCard(Card& card, const persistence::SqliteTransaction& transaction) {
+  checkSaveResult(repository_.saveCard(card, transaction));
+}
+
+void CardService::checkSaveResult(bool saved) const {
+  if (!saved) {
     switch (repository_.getLastSaveError()) {
       case persistence::CardRepository::SaveError::MissingDeck:
         throw std::out_of_range{"Deck does not exist"};
@@ -52,6 +60,16 @@ Card CardService::getCardById(const Uuid& cardId) {
   return std::move(*card);
 }
 
+std::optional<Card> CardService::getNextDueCard(std::int64_t deckId, TimestampSecs now) {
+  if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+  return repository_.findNextDueCard(deckId, now);
+}
+
+std::optional<Card> CardService::getNextNewCard(std::int64_t deckId) {
+  if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+  return repository_.findNextNewCard(deckId);
+}
+
 std::vector<Card> CardService::getCardsByDeckId(std::int64_t deckId) {
   if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
   return repository_.findCardsByDeckId(deckId);
@@ -71,6 +89,18 @@ Card CardService::updateCardContent(const Uuid& cardId, std::map<Uuid, std::stri
   card.setDateModified(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
   saveCard(card);
   return card;
+}
+
+CardPage CardService::browseCards(const BrowseQuery& query) {
+  return repository_.browseCards(query);
+}
+
+void CardService::deleteCard(const Uuid& id) {
+  if (!repository_.deleteCard(id)) throw std::out_of_range{"Card does not exist"};
+}
+
+std::vector<std::string> CardService::getTags() {
+  return repository_.findTags();
 }
 
 }

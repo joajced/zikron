@@ -1,3 +1,4 @@
+#include "CardSerialization.hpp"
 #include <zikron/persistence/CardRepository.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
 
@@ -5,9 +6,15 @@ namespace zikron::persistence {
 namespace {
 
 constexpr auto selectCard = R"sql(
-  SELECT id, deck_id, date_created, date_modified, card_type_id
+  SELECT id, deck_id, card_type_id, date_created, date_modified,
+         fields, sort_field, tags, due_date, last_review_date, memory_state
   FROM cards
 )sql";
+
+void bindDate(SqliteStatement& statement, const int parameter, const std::optional<TimestampSecs> date) {
+  if (date) statement.bindInt64(parameter, date->time_since_epoch().count());
+  else statement.bindNull(parameter);
+}
 
 }
 
@@ -16,22 +23,26 @@ CardRepository::CardRepository(SqliteDatabase& database) noexcept
   , lastSaveError_{SaveError::None}
 {}
 
-bool CardRepository::saveCard(const zikron::cards::Card& card) {
-  lastError_.clear();
-  lastSaveError_ = SaveError::Database;
-  // Existing development databases require this legacy column on insert.
-  // It is not part of Card; updates preserve any previously stored value.
-  constexpr auto sql = R"sql(
-    INSERT INTO cards (id, deck_id, date_created, date_modified, card_type_id, state)
-    VALUES (?1, ?2, ?3, ?4, ?5, 0)
-    ON CONFLICT(id) DO UPDATE SET
-      deck_id = excluded.deck_id,
-      card_type_id = excluded.card_type_id,
-      date_modified = excluded.date_modified
-  )sql";
-
+bool CardRepository::saveCard(cards::Card& card) {
+  auto previousSortField = card.getSortField();
   try {
     auto transaction = database_.beginTransaction();
+    if (!saveCard(card, transaction)) return false;
+    transaction.commit();
+    return true;
+  } catch (const std::exception& error) {
+    card.setSortField(std::move(previousSortField));
+    lastSaveError_ = SaveError::Database;
+    lastError_ = error.what();
+    return false;
+  }
+}
+
+bool CardRepository::saveCard(cards::Card& card, const SqliteTransaction& transaction) {
+  lastError_.clear();
+  lastSaveError_ = SaveError::Database;
+  try {
+    transaction.requireActiveFor(database_);
     auto deck = database_.prepare("SELECT 1 FROM decks WHERE id=?1");
     deck.bindInt64(1, card.getDeckId());
     if (!deck.step()) {
@@ -39,152 +50,120 @@ bool CardRepository::saveCard(const zikron::cards::Card& card) {
       lastError_ = "Deck does not exist";
       return false;
     }
-    auto type = database_.prepare("SELECT 1 FROM card_types WHERE id=?1");
+    auto type = database_.prepare("SELECT sort_field_id FROM card_types WHERE id=?1");
     type.bindInt64(1, card.getCardTypeId());
     if (!type.step()) {
       lastSaveError_ = SaveError::MissingCardType;
       lastError_ = "Card type does not exist";
       return false;
     }
-    for (const auto& [id, value] : card.getFields()) {
-      auto definition = database_.prepare(
-        "SELECT 1 FROM card_type_fields WHERE card_type_id=?1 AND id=?2");
-      definition.bindInt64(1, card.getCardTypeId());
-      definition.bindText(2, id.toString());
-      if (!definition.step()) {
+    const auto sortId = type.isNull(0) ? std::optional<Uuid>{}
+      : Uuid::fromString(type.columnText(0));
+    std::set<Uuid> definitions;
+    auto fields = database_.prepare("SELECT id FROM card_type_fields WHERE card_type_id=?1");
+    fields.bindInt64(1, card.getCardTypeId());
+    while (fields.step()) definitions.insert(Uuid::fromString(fields.columnText(0)));
+    for (const auto& id: card.getFields() | std::views::keys) {
+      if (!definitions.contains(id)) {
         lastSaveError_ = SaveError::InvalidField;
         lastError_ = "Field does not belong to the card type";
         return false;
       }
     }
-
-    // Remove old content before updating the type reference. Rollback restores it on failure.
-    auto removeFields = database_.prepare("DELETE FROM card_field_values WHERE card_id=?1");
-    removeFields.bindText(1, card.getId().toString());
-    removeFields.execute();
-    auto removeTags = database_.prepare("DELETE FROM card_tags WHERE card_id=?1");
-    removeTags.bindText(1, card.getId().toString());
-    removeTags.execute();
-
-    auto statement = database_.prepare(sql);
-    statement.bindInt64(5, card.getCardTypeId());
+    if (card.getMemoryState().has_value() != card.getLastReviewDate().has_value()) {
+      throw std::invalid_argument{"Memory state and last review date must both be present or absent"};
+    }
+    auto sortValue = serialization::sortField(card.getFields(), sortId);
+    auto statement = database_.prepare(R"sql(
+      INSERT INTO cards (id, deck_id, card_type_id, date_created, date_modified,
+                         fields, sort_field, tags, due_date, last_review_date, memory_state)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+      ON CONFLICT(id) DO UPDATE SET
+        deck_id=excluded.deck_id, card_type_id=excluded.card_type_id,
+        date_modified=excluded.date_modified, fields=excluded.fields,
+        sort_field=excluded.sort_field, tags=excluded.tags, due_date=excluded.due_date,
+        last_review_date=excluded.last_review_date, memory_state=excluded.memory_state
+    )sql");
     statement.bindText(1, card.getId().toString());
     statement.bindInt64(2, card.getDeckId());
-    statement.bindInt64(3, card.getDateCreated().time_since_epoch().count());
-    statement.bindInt64(4, card.getDateModified().time_since_epoch().count());
-
-    statement.execute();
-    for (const auto& [id, value] : card.getFields()) {
-      auto field = database_.prepare(
-        "INSERT INTO card_field_values (card_id, card_type_id, field_id, value)"
-        " VALUES (?1, ?2, ?3, ?4)");
-      field.bindText(1, card.getId().toString());
-      field.bindInt64(2, card.getCardTypeId());
-      field.bindText(3, id.toString());
-      field.bindText(4, value);
-      field.execute();
-    }
-    for (const auto& tag : card.getTags()) {
-      auto statement = database_.prepare("INSERT INTO card_tags (card_id, tag) VALUES (?1, ?2)");
-      statement.bindText(1, card.getId().toString());
-      statement.bindText(2, tag);
-      statement.execute();
-    }
-    auto review = database_.prepare(
-      "INSERT INTO card_review_state (card_id, s_long, s_short, difficulty, last_review_date, due_date)"
-      " VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
-      " ON CONFLICT(card_id) DO UPDATE SET s_long=excluded.s_long, s_short=excluded.s_short,"
-      " difficulty=excluded.difficulty, last_review_date=excluded.last_review_date,"
-      " due_date=excluded.due_date");
-    review.bindText(1, card.getId().toString());
+    statement.bindInt64(3, card.getCardTypeId());
+    statement.bindInt64(4, card.getDateCreated().time_since_epoch().count());
+    statement.bindInt64(5, card.getDateModified().time_since_epoch().count());
+    statement.bindText(6, serialization::write(serialization::fieldsToJson(card.getFields())));
+    statement.bindText(7, sortValue);
+    statement.bindText(8, serialization::write(serialization::tagsToJson(card.getTags())));
+    bindDate(statement, 9, card.getDueDate());
+    bindDate(statement, 10, card.getLastReviewDate());
     if (const auto state = card.getMemoryState()) {
-      review.bindDouble(2, state->s_long);
-      review.bindDouble(3, state->s_short);
-      review.bindDouble(4, state->d);
+      statement.bindText(11, serialization::write(serialization::memoryToJson(*state)));
     } else {
-      review.bindNull(2);
-      review.bindNull(3);
-      review.bindNull(4);
+      statement.bindNull(11);
     }
-    if (const auto date = card.getLastReviewDate()) {
-      review.bindInt64(5, date->time_since_epoch().count());
-    } else {
-      review.bindNull(5);
-    }
-    if (const auto date = card.getDueDate()) {
-      review.bindInt64(6, date->time_since_epoch().count());
-    } else {
-      review.bindNull(6);
-    }
-    review.execute();
-    transaction.commit();
-  } catch (const SqliteError& error) {
+    statement.execute();
+    card.setSortField(std::move(sortValue));
+    lastSaveError_ = SaveError::None;
+    return true;
+  } catch (const std::exception& error) {
     lastError_ = error.what();
     return false;
   }
-  lastSaveError_ = SaveError::None;
-  return true;
 }
 
-cards::Card CardRepository::readCard(SqliteStatement& statement) {
-  cards::Card result{
-    Uuid::fromString(statement.columnText(0)),
-    statement.columnInt64(1), statement.columnInt64(4),
-    TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}},
-    TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}};
-  auto fields = database_.prepare(
-    "SELECT field_id, value FROM card_field_values WHERE card_id=?1");
-  fields.bindText(1, result.getId().toString());
-  std::map<Uuid, std::string> values;
-  while (fields.step()) {
-    values.emplace(Uuid::fromString(fields.columnText(0)), fields.columnText(1));
+cards::Card CardRepository::readCard(const SqliteStatement& statement) {
+  try {
+    cards::Card card{Uuid::fromString(statement.columnText(0)),
+      statement.columnInt64(1), statement.columnInt64(2),
+      TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}},
+      TimestampSecs{std::chrono::seconds{statement.columnInt64(4)}}};
+    card.setFields(serialization::fieldsFromJson(serialization::parse(statement.columnText(5))));
+    card.setSortField(statement.columnText(6));
+    card.setTags(serialization::tagsFromJson(serialization::parse(statement.columnText(7))));
+    if (!statement.isNull(8)) card.setDueDate(TimestampSecs{std::chrono::seconds{statement.columnInt64(8)}});
+    if (!statement.isNull(9)) card.setLastReviewDate(TimestampSecs{std::chrono::seconds{statement.columnInt64(9)}});
+    if (!statement.isNull(10)) {
+      card.setMemoryState(serialization::memoryFromJson(serialization::parse(statement.columnText(10))));
+    }
+    if (card.getMemoryState().has_value() != card.getLastReviewDate().has_value()) {
+      throw std::invalid_argument{"Inconsistent review state"};
+    }
+    return card;
+  } catch (const std::invalid_argument& error) {
+    throw std::runtime_error{std::string{"Invalid stored card: "} + error.what()};
   }
-  result.setFields(std::move(values));
-  auto tags = database_.prepare("SELECT tag FROM card_tags WHERE card_id=?1");
-  tags.bindText(1, result.getId().toString());
-  std::set<std::string> names;
-  while (tags.step()) names.insert(tags.columnText(0));
-  result.setTags(std::move(names));
-  auto review = database_.prepare(
-    "SELECT s_long, s_short, difficulty, last_review_date, due_date"
-    " FROM card_review_state WHERE card_id=?1");
-  review.bindText(1, result.getId().toString());
-  if (review.step()) {
-    if (!review.isNull(0)) {
-      result.setMemoryState(zikron::review::MemoryState{
-        review.columnDouble(0), review.columnDouble(1), review.columnDouble(2)});
-    }
-    if (!review.isNull(3)) {
-      result.setLastReviewDate(TimestampSecs{std::chrono::seconds{review.columnInt64(3)}});
-    }
-    if (!review.isNull(4)) {
-      result.setDueDate(TimestampSecs{std::chrono::seconds{review.columnInt64(4)}});
-    }
-  }
-  return result;
 }
 
 std::optional<cards::Card> CardRepository::findCardById(const Uuid& id) {
-  auto transaction = database_.beginTransaction();
   const auto sql = std::string{selectCard} + " WHERE id=?1";
   auto statement = database_.prepare(sql.c_str());
   statement.bindText(1, id.toString());
-  if (!statement.step()) {
-    transaction.commit();
-    return std::nullopt;
-  }
-  auto result = readCard(statement);
-  transaction.commit();
-  return result;
+  if (!statement.step()) return std::nullopt;
+  return readCard(statement);
+}
+
+std::optional<cards::Card> CardRepository::findNextDueCard(std::int64_t deckId, TimestampSecs now) {
+  const auto sql = std::string{selectCard}
+    + " WHERE deck_id=?1 AND due_date<=?2 ORDER BY due_date, id LIMIT 1";
+  auto statement = database_.prepare(sql.c_str());
+  statement.bindInt64(1, deckId);
+  statement.bindInt64(2, now.time_since_epoch().count());
+  if (!statement.step()) return std::nullopt;
+  return readCard(statement);
+}
+
+std::optional<cards::Card> CardRepository::findNextNewCard(std::int64_t deckId) {
+  const auto sql = std::string{selectCard}
+    + " WHERE deck_id=?1 AND due_date IS NULL ORDER BY date_created, id LIMIT 1";
+  auto statement = database_.prepare(sql.c_str());
+  statement.bindInt64(1, deckId);
+  if (!statement.step()) return std::nullopt;
+  return readCard(statement);
 }
 
 std::vector<cards::Card> CardRepository::findCards(const char* sql, std::int64_t id) {
-  auto transaction = database_.beginTransaction();
   auto statement = database_.prepare(sql);
   statement.bindInt64(1, id);
   std::vector<cards::Card> result;
   while (statement.step()) result.push_back(readCard(statement));
-  transaction.commit();
   return result;
 }
 
@@ -198,12 +177,90 @@ std::vector<cards::Card> CardRepository::findCardsByCardTypeId(std::int64_t card
   return findCards(sql.c_str(), cardTypeId);
 }
 
-CardRepository::SaveError CardRepository::getLastSaveError() const noexcept {
-  return lastSaveError_;
-}
-
 const std::string& CardRepository::getLastError() const noexcept {
   return lastError_;
 }
 
+CardRepository::SaveError CardRepository::getLastSaveError() const noexcept {
+  return lastSaveError_;
+}
+
+
+cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
+  if (query.page < 0 || query.page > std::numeric_limits<std::int64_t>::max() / 50
+      || (query.deckId && *query.deckId <= 0) || (query.cardTypeId && *query.cardTypeId <= 0)
+      || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value()) > 1) {
+    throw std::invalid_argument{"Invalid Browse filter or page"};
+  }
+  const std::map<std::string, std::string> columns{
+    {"sortField", "sort_field"}, {"dueDate", "due_date"}, {"dateModified", "date_modified"}};
+  const auto column = columns.find(query.sort);
+  if (column == columns.end()) throw std::invalid_argument{"Invalid Browse sort column"};
+  std::string where;
+  if (query.deckId) where = " WHERE deck_id=?1";
+  if (query.cardTypeId) where = " WHERE card_type_id=?1";
+  if (query.tag) where = " WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value=?1)";
+  const auto bindFilter = [&](SqliteStatement& statement) {
+    if (query.deckId) statement.bindInt64(1, *query.deckId);
+    if (query.cardTypeId) statement.bindInt64(1, *query.cardTypeId);
+    if (query.tag) statement.bindText(1, *query.tag);
+  };
+  auto transaction = database_.beginTransaction();
+  auto count = database_.prepare(("SELECT count(*) FROM cards" + where).c_str());
+  bindFilter(count);
+  count.step();
+  cards::CardPage result{{}, count.columnInt64(0)};
+  const auto sql = "SELECT id, sort_field, due_date, date_modified, card_type_id, fields FROM cards" + where
+    + " ORDER BY " + column->second + (query.descending ? " DESC" : " ASC") + ", id ASC LIMIT 50 OFFSET ?2";
+  auto rows = database_.prepare(sql.c_str());
+  bindFilter(rows);
+  rows.bindInt64(2, query.page * 50);
+  std::map<std::int64_t, std::vector<Uuid>> answerFields;
+  while (rows.step()) {
+    const auto typeId = rows.columnInt64(4);
+    if (!answerFields.contains(typeId)) {
+      auto definitions = database_.prepare("SELECT id FROM card_type_fields WHERE card_type_id=?1 ORDER BY position");
+      definitions.bindInt64(1, typeId);
+      bool question = true;
+      auto& ids = answerFields[typeId];
+      while (definitions.step()) {
+        if (!question) ids.push_back(Uuid::fromString(definitions.columnText(0)));
+        question = false;
+      }
+    }
+    const auto fields = serialization::fieldsFromJson(serialization::parse(rows.columnText(5)));
+    std::string answer;
+    for (const auto& id : answerFields.at(typeId)) {
+      const auto text = serialization::sortField(fields, id);
+      if (!text.empty()) {
+        if (!answer.empty()) answer += " · ";
+        answer += text;
+      }
+      if (answer.size() >= 240) break;
+    }
+    if (answer.size() > 240) {
+      std::size_t end = 240;
+      while (end > 0 && (static_cast<unsigned char>(answer[end]) & 0xC0) == 0x80) --end;
+      answer.resize(end);
+      answer += "…";
+    }
+    result.items.push_back({Uuid::fromString(rows.columnText(0)), rows.columnText(1), std::move(answer),
+      rows.isNull(2) ? std::optional<TimestampSecs>{} : TimestampSecs{std::chrono::seconds{rows.columnInt64(2)}},
+      TimestampSecs{std::chrono::seconds{rows.columnInt64(3)}}});
+  }
+  transaction.commit();
+  return result;
+}
+bool CardRepository::deleteCard(const Uuid& id) {
+  auto statement = database_.prepare("DELETE FROM cards WHERE id=?1");
+  statement.bindText(1, id.toString());
+  statement.execute();
+  return database_.changedRows() != 0;
+}
+std::vector<std::string> CardRepository::findTags() {
+  auto statement = database_.prepare("SELECT DISTINCT value FROM cards, json_each(cards.tags) WHERE type='text' ORDER BY value");
+  std::vector<std::string> tags;
+  while (statement.step()) tags.push_back(statement.columnText(0));
+  return tags;
+}
 }

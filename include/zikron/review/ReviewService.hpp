@@ -1,6 +1,7 @@
 #pragma once
 
-#include <zikron/persistence/CardRepository.hpp>
+#include <zikron/cards/CardService.hpp>
+#include <zikron/persistence/ReviewHistoryRepository.hpp>
 #include <zikron/review/Fsrs7.hpp>
 
 namespace zikron::review {
@@ -13,36 +14,38 @@ struct ScheduledReview {
   TimestampSecs dueDate;
 };
 
+struct ReviewPrecondition {
+  std::optional<TimestampSecs> lastReviewDate;
+};
+
+class StaleReviewError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
 /**
- * @brief Coordinates review calculations and saving the selected answer.
- *
- * The repository must outlive the service. The caller supplies the session's
- * configured FSRS model for each operation.
+ * @brief Coordinates review session management and scheduling.
  */
 class ReviewService {
 public:
-  explicit ReviewService(persistence::CardRepository& repository) noexcept;
+  ReviewService(cards::CardService& cardService,
+                persistence::ReviewHistoryRepository& historyRepository,
+                persistence::SqliteDatabase& database) noexcept;
 
-  /**
-   * @brief Calculates outcomes once per possible answer using the same saved card.
-   *
-   * Results are ordered Again, Hard, Good, Easy. This operation does not save changes.
-   */
-  std::array<ScheduledReview, 4> calculateIntervals(
-    const Uuid& cardId, const Fsrs7& fsrs, TimestampSecs reviewDate) const;
-
-  /**
-   * @brief Calculates and saves the selected grade's state and review dates.
-   */
-  ScheduledReview submitReview(const Uuid& cardId, const Fsrs7& fsrs,
-                               TimestampSecs reviewDate, Grade grade);
+  std::optional<cards::Card> getNextCard(std::int64_t deckId, TimestampSecs now) const;
+  std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, TimestampSecs reviewDate) const;
+  ScheduledReview submitReview(const Uuid& cardId, TimestampSecs reviewDate, Grade grade,
+                               std::optional<ReviewPrecondition> precondition = std::nullopt) const;
 
 private:
-  cards::Card loadCard(const Uuid& cardId) const;
-  ScheduledReview calculateOutcome(const cards::Card& card, const Fsrs7& fsrs,
-                                    TimestampSecs reviewDate, Grade grade) const;
+  ScheduledReview calculateOutcome(const cards::Card& card, TimestampSecs reviewDate, Grade grade) const;
 
-  persistence::CardRepository& repository_;
+  cards::CardService& cardService_;
+  persistence::ReviewHistoryRepository& reviewHistoryRepository_;
+  persistence::SqliteDatabase& database_;
+  Fsrs7 fsrs7_;
+
+  // TODO: ReviewSession struct OR Make ReviewService once per session and add "session metadata" to its attributes
 };
 
 }

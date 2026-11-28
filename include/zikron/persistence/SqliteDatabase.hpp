@@ -60,6 +60,7 @@ public:
   SqliteTransaction& operator=(SqliteTransaction&&) = delete;
 
   void commit();
+  void requireActiveFor(const SqliteDatabase& database) const;
 
 private:
   friend class SqliteDatabase;

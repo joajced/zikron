@@ -15,10 +15,10 @@ compile_commands.json
 /data/
 
 # Svelte / Vite
-web/node_modules/
-web/dist/
-web/.vite/
-web/*.tsbuildinfo
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
 
 # vcpkg manifest
 /vcpkg_installed/

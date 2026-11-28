@@ -64,11 +64,11 @@ TEST_F(CardRepositoryTest, DatabaseCreatesSchemaAndPreservesExistingDeck) {
   EXPECT_EQ(query("SELECT name FROM decks WHERE id=1"), "Renamed");
 }
 
-TEST_F(CardRepositoryTest, DatabaseRollsBackIfSchemaSetupFails) {
+TEST_F(CardRepositoryTest, UnversionedExistingSchemaIsRejected) {
   repository_.reset();
   database_.reset();
   ASSERT_EQ(sqlite3_exec(inspection_,
-    "DROP TABLE cards; DROP TABLE decks; CREATE VIEW cards AS SELECT 1 AS deck_id;",
+    "PRAGMA user_version=0; DROP TABLE cards; DROP TABLE decks; CREATE VIEW cards AS SELECT 1 AS deck_id;",
     nullptr, nullptr, nullptr), SQLITE_OK);
 
   EXPECT_THROW(zikron::persistence::SqliteDatabase{path_}, std::runtime_error);
@@ -112,8 +112,8 @@ TEST_F(CardRepositoryTest, CompleteCardRoundTripsAndReplacesContent) {
   ASSERT_TRUE(basic);
   ASSERT_EQ(basic->getFieldDefinitions().size(), 2);
   auto fields = basic->getFieldDefinitions().begin();
-  const auto first = fields++->first;
-  const auto second = fields->first;
+  const auto first = fields++->id;
+  const auto second = fields->id;
   zikron::cards::Card card{1, 1};
   card.setFields({{first, std::string{"<p>caf\u00e9\0HTML</p>", sizeof("<p>caf\u00e9\0HTML</p>") - 1}}, {second, ""}});
   card.setTags({"language::French", "daily", ""});
@@ -138,8 +138,8 @@ TEST_F(CardRepositoryTest, CompleteCardRoundTripsAndReplacesContent) {
   ASSERT_TRUE(updated);
   EXPECT_EQ(updated->getFields(), card.getFields());
   EXPECT_EQ(updated->getTags(), card.getTags());
-  EXPECT_EQ(query("SELECT count(*) FROM card_field_values"), "1");
-  EXPECT_EQ(query("SELECT count(*) FROM card_tags"), "1");
+  EXPECT_EQ(query("SELECT count(*) FROM cards, json_each(cards.fields)"), "1");
+  EXPECT_EQ(query("SELECT json_array_length(tags) FROM cards"), "1");
   card.setFields({});
   card.setTags({});
   ASSERT_TRUE(repository_->saveCard(card));
@@ -153,6 +153,7 @@ TEST_F(CardRepositoryTest, CollectionQueriesFilterAndOrderCompleteCards) {
   zikron::cards::CardType otherType{"Vocabulary"};
   const auto fieldId = zikron::Uuid::generateV4();
   otherType.setFieldDefinitions({{fieldId, "Word"}});
+  otherType.setSortFieldId(fieldId);
   ASSERT_TRUE(types.saveCardType(otherType));
   ASSERT_EQ(sqlite3_exec(inspection_,
     "INSERT INTO decks VALUES (2, 'Other', 0, 0)", nullptr, nullptr, nullptr), SQLITE_OK);
@@ -191,7 +192,7 @@ TEST_F(CardRepositoryTest, CollectionQueriesFilterAndOrderCompleteCards) {
 
 TEST_F(CardRepositoryTest, InvalidReferencesPreserveSavedContent) {
   zikron::persistence::CardTypeRepository types{*database_};
-  const auto fieldId = types.findCardTypeById(1)->getFieldDefinitions().begin()->first;
+  const auto fieldId = types.findCardTypeById(1)->getFieldDefinitions().begin()->id;
   zikron::cards::Card card{1, 1};
   card.setFields({{fieldId, "Original"}});
   card.setTags({"original"});
@@ -209,6 +210,7 @@ TEST_F(CardRepositoryTest, InvalidReferencesPreserveSavedContent) {
   zikron::cards::CardType other{"Other"};
   const auto foreignField = zikron::Uuid::generateV4();
   other.setFieldDefinitions({{foreignField, "Foreign"}});
+  other.setSortFieldId(foreignField);
   ASSERT_TRUE(types.saveCardType(other));
   card.setFields({{foreignField, "Wrong type"}});
   EXPECT_FALSE(repository_->saveCard(card));
@@ -221,7 +223,7 @@ TEST_F(CardRepositoryTest, InvalidReferencesPreserveSavedContent) {
 
 TEST_F(CardRepositoryTest, FailedContentSaveRollsBackAndAllowsRetry) {
   zikron::persistence::CardTypeRepository types{*database_};
-  const auto fieldId = types.findCardTypeById(1)->getFieldDefinitions().begin()->first;
+  const auto fieldId = types.findCardTypeById(1)->getFieldDefinitions().begin()->id;
   zikron::cards::Card card{1, 1};
   card.setFields({{fieldId, "Original"}});
   card.setTags({"original"});
@@ -230,7 +232,7 @@ TEST_F(CardRepositoryTest, FailedContentSaveRollsBackAndAllowsRetry) {
   card.setDateModified(TimestampSecs{std::chrono::seconds{123}});
   card.setTags({"rejected"});
   ASSERT_EQ(sqlite3_exec(inspection_,
-    "CREATE TRIGGER reject_tag BEFORE INSERT ON card_tags"
+    "CREATE TRIGGER reject_tag BEFORE UPDATE ON cards"
     " BEGIN SELECT RAISE(ABORT, 'Rejected'); END", nullptr, nullptr, nullptr), SQLITE_OK);
   EXPECT_FALSE(repository_->saveCard(card));
   const auto saved = repository_->findCardById(card.getId());
@@ -245,10 +247,11 @@ TEST_F(CardRepositoryTest, FailedContentSaveRollsBackAndAllowsRetry) {
 
 TEST_F(CardRepositoryTest, ChangingCardTypeReplacesItsFields) {
   zikron::persistence::CardTypeRepository types{*database_};
-  const auto oldField = types.findCardTypeById(1)->getFieldDefinitions().begin()->first;
+  const auto oldField = types.findCardTypeById(1)->getFieldDefinitions().begin()->id;
   zikron::cards::CardType other{"Other"};
   const auto newField = zikron::Uuid::generateV4();
   other.setFieldDefinitions({{newField, "New"}});
+  other.setSortFieldId(newField);
   ASSERT_TRUE(types.saveCardType(other));
   zikron::cards::Card card{1, 1};
   card.setFields({{oldField, "Old"}});
@@ -268,6 +271,7 @@ TEST_F(CardRepositoryTest, CardTypesRoundTripAndRenamesPreserveValues) {
   const auto first = zikron::Uuid::generateV4();
   const auto second = zikron::Uuid::generateV4();
   type.setFieldDefinitions({{first, "Word"}, {second, "Translation"}});
+  type.setSortFieldId(first);
   ASSERT_TRUE(types.saveCardType(type)) << types.getLastError();
   const auto typeId = type.getId();
   EXPECT_GT(typeId, 1);
@@ -277,6 +281,7 @@ TEST_F(CardRepositoryTest, CardTypesRoundTripAndRenamesPreserveValues) {
   type.setName("French");
   // Exchange existing names to exercise uniqueness without replacing IDs.
   type.setFieldDefinitions({{first, "Translation"}, {second, "Word"}});
+  type.setSortFieldId(first);
   ASSERT_TRUE(types.saveCardType(type)) << types.getLastError();
   reopenDatabase();
   zikron::persistence::CardTypeRepository reopened{*database_};
@@ -295,10 +300,12 @@ TEST_F(CardRepositoryTest, CardTypeFailuresAreAtomicAndDoNotAssignIds) {
   const auto first = zikron::Uuid::generateV4();
   const auto second = zikron::Uuid::generateV4();
   type.setFieldDefinitions({{first, "Duplicate"}, {second, "Duplicate"}});
+  type.setSortFieldId(first);
   EXPECT_FALSE(types.saveCardType(type));
   EXPECT_EQ(type.getId(), 0);
   EXPECT_EQ(query("SELECT count(*) FROM card_types"), "1");
   type.setFieldDefinitions({{first, "First"}, {second, "Second"}});
+  type.setSortFieldId(first);
   ASSERT_TRUE(types.saveCardType(type));
   EXPECT_TRUE(types.getLastError().empty());
   zikron::cards::Card card{1, type.getId()};
@@ -306,21 +313,24 @@ TEST_F(CardRepositoryTest, CardTypeFailuresAreAtomicAndDoNotAssignIds) {
   ASSERT_TRUE(repository_->saveCard(card));
   type.setName("Must roll back");
   type.setFieldDefinitions({{second, "Renamed"}});
+  type.setSortFieldId(second);
   EXPECT_FALSE(types.saveCardType(type));
   auto saved = types.findCardTypeById(type.getId());
   ASSERT_TRUE(saved);
   EXPECT_EQ(saved->getName(), "New");
-  EXPECT_EQ(saved->getFieldDefinitions().at(first), "First");
-  EXPECT_EQ(saved->getFieldDefinitions().at(second), "Second");
+  EXPECT_EQ(saved->getFieldDefinitions().at(0).name, "First");
+  EXPECT_EQ(saved->getFieldDefinitions().at(1).name, "Second");
 
   zikron::cards::CardType other{"Other"};
   other.setFieldDefinitions({{first, "Stolen ID"}});
+  other.setSortFieldId(first);
   EXPECT_FALSE(types.saveCardType(other));
   EXPECT_EQ(other.getId(), 0);
   EXPECT_EQ(query("SELECT count(*) FROM card_types"), "2");
 
   type.setName("New");
   type.setFieldDefinitions({{first, "First"}});
+  type.setSortFieldId(first);
   ASSERT_TRUE(types.saveCardType(type));
   EXPECT_EQ(types.findCardTypeById(type.getId())->getFieldDefinitions().size(), 1);
 }
@@ -333,6 +343,7 @@ TEST_F(CardRepositoryTest, ReopeningPreservesBasicTypeEditsAndDefinitionIds) {
   EXPECT_EQ(fields.size(), 2);
   basic->setName("Renamed Basic");
   basic->setFieldDefinitions({});
+  basic->setSortFieldId(std::nullopt);
   ASSERT_TRUE(types.saveCardType(*basic));
   reopenDatabase();
   zikron::persistence::CardTypeRepository reopened{*database_};
@@ -382,15 +393,15 @@ TEST_F(CardRepositoryTest, TypeServiceCreatesValidTypesAndPersistsRenames) {
   EXPECT_EQ(query("SELECT count(*) FROM card_types"), "1");
   const auto type = service.createCardType("Vocabulary", {"Word", "Translation"});
   ASSERT_EQ(type.getFieldDefinitions().size(), 2);
-  const auto first = type.getFieldDefinitions().begin()->first;
-  const auto second = std::next(type.getFieldDefinitions().begin())->first;
+  const auto first = type.getFieldDefinitions().begin()->id;
+  const auto second = std::next(type.getFieldDefinitions().begin())->id;
   zikron::cards::CardService cards{*repository_, types};
   const auto card = cards.createCard(1, type.getId(), {{first, "<b>Bonjour</b>"}}, {"French"});
   const auto renamed = service.renameField(type.getId(), first, "Question");
-  EXPECT_EQ(renamed.getFieldDefinitions().at(first), "Question");
+  EXPECT_EQ(renamed.getFieldDefinitions().at(0).name, "Question");
   EXPECT_EQ(service.getCardTypeById(type.getId()).getFieldDefinitions(), renamed.getFieldDefinitions());
   EXPECT_EQ(cards.getCardById(card.getId()).getFields().at(first), "<b>Bonjour</b>");
-  EXPECT_THROW(service.renameField(type.getId(), first, renamed.getFieldDefinitions().at(second)),
+  EXPECT_THROW(service.renameField(type.getId(), first, renamed.getFieldDefinitions().at(1).name),
                std::invalid_argument);
   EXPECT_THROW(service.renameField(type.getId(), first, " "), std::invalid_argument);
   EXPECT_THROW(service.renameField(type.getId(), zikron::Uuid::generateV4(), "Missing"),
@@ -403,7 +414,7 @@ TEST_F(CardRepositoryTest, TypeServiceCreatesValidTypesAndPersistsRenames) {
 TEST_F(CardRepositoryTest, CardServiceValidatesContentAndExposesCompleteCollections) {
   zikron::persistence::CardTypeRepository types{*database_};
   zikron::cards::CardService service{*repository_, types};
-  const auto fieldId = types.findCardTypeById(1)->getFieldDefinitions().begin()->first;
+  const auto fieldId = types.findCardTypeById(1)->getFieldDefinitions().begin()->id;
   auto card = service.createCard(1, 1, {{fieldId, "Original"}}, {"initial"});
   card.setDateModified(TimestampSecs{std::chrono::seconds{123}});
   ASSERT_TRUE(repository_->saveCard(card));
@@ -430,6 +441,292 @@ TEST_F(CardRepositoryTest, CardServiceValidatesContentAndExposesCompleteCollecti
   const auto cleared = service.updateCardContent(card.getId(), {}, {});
   EXPECT_TRUE(cleared.getFields().empty());
   EXPECT_TRUE(cleared.getTags().empty());
+}
+
+
+TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
+  EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_master WHERE type='table' ORDER BY name)"),
+            "card_type_fields,card_types,cards,decks,review_history");
+  EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('cards')"),
+            "id,deck_id,date_created,date_modified,card_type_id,fields,sort_field,tags,due_date,last_review_date,memory_state");
+  EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
+            "id,card_id,review_date,grade");
+  EXPECT_EQ(query("PRAGMA user_version"), "3");
+  EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
+            "Front,Back");
+  EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),
+            "Front");
+}
+
+TEST_F(CardRepositoryTest, UnsupportedVersionLeavesExistingDataUntouched) {
+  repository_.reset();
+  database_.reset();
+  ASSERT_EQ(sqlite3_exec(inspection_, "PRAGMA user_version=99", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_THROW(zikron::persistence::SqliteDatabase{path_}, std::runtime_error);
+  EXPECT_EQ(query("PRAGMA user_version"), "99");
+  EXPECT_EQ(query("SELECT name FROM card_types WHERE id=1"), "Basic");
+}
+
+TEST_F(CardRepositoryTest, SortFieldExtractsTextAndFollowsContentChanges) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardService service{*repository_, types};
+  const auto front = types.findCardTypeById(1)->getFieldDefinitions().front().id;
+  const std::string html = "<p>  caf&#233;&nbsp;&amp; <b>Tea</b></p><div>שלום<br>世界</div>"
+    "<!-- hidden --><script>hidden</script><style>hidden</style>";
+  auto card = service.createCard(1, 1, {{front, html}}, {});
+  EXPECT_EQ(card.getSortField(), "café & Tea שלום 世界");
+  EXPECT_EQ(card.getFields().at(front), html);
+  EXPECT_EQ(query("SELECT sort_field FROM cards"), card.getSortField());
+  auto updated = service.updateCardContent(card.getId(), {{front, "<b>New</b> value"}}, {});
+  EXPECT_EQ(updated.getSortField(), "New value");
+  EXPECT_EQ(service.updateCardContent(card.getId(), {}, {}).getSortField(), "");
+}
+
+TEST_F(CardRepositoryTest, ReorderAndRenameDoNotRewriteCardsOrChangeSortSelection) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  const auto basic = service.getCardTypeById(1);
+  const auto front = basic.getFieldDefinitions()[0].id;
+  const auto back = basic.getFieldDefinitions()[1].id;
+  zikron::cards::Card card{1, 1};
+  card.setFields({{front, "Question"}, {back, "Answer"}});
+  ASSERT_TRUE(repository_->saveCard(card));
+  const auto storedJson = query("SELECT fields FROM cards");
+  ASSERT_EQ(sqlite3_exec(inspection_,
+    "CREATE TRIGGER reject_card_rewrite BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'Unexpected rewrite'); END",
+    nullptr, nullptr, nullptr), SQLITE_OK);
+  const auto reordered = service.reorderFields(1, {back, front});
+  EXPECT_EQ(reordered.getFieldDefinitions()[0].id, back);
+  EXPECT_EQ(reordered.getSortFieldId(), front);
+  service.renameField(1, front, "Prompt");
+  EXPECT_EQ(query("SELECT fields FROM cards"), storedJson);
+  EXPECT_EQ(repository_->findCardById(card.getId())->getDateModified(), card.getDateModified());
+  reopenDatabase();
+  zikron::persistence::CardTypeRepository reopened{*database_};
+  const auto saved = reopened.findCardTypeById(1);
+  EXPECT_EQ(saved->getFieldDefinitions()[0].id, back);
+  EXPECT_EQ(saved->getFieldDefinitions()[1].name, "Prompt");
+  EXPECT_EQ(saved->getSortFieldId(), front);
+}
+
+TEST_F(CardRepositoryTest, SortSelectionRefreshesAllCardsWithoutChangingContentOrDates) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  const auto basic = service.getCardTypeById(1);
+  const auto front = basic.getFieldDefinitions()[0].id;
+  const auto back = basic.getFieldDefinitions()[1].id;
+  zikron::cards::Card first{1, 1}, second{1, 1};
+  first.setFields({{front, "Z"}, {back, "<b>A</b>"}});
+  second.setFields({{front, "B"}});
+  ASSERT_TRUE(repository_->saveCard(first));
+  ASSERT_TRUE(repository_->saveCard(second));
+  service.setSortField(1, back);
+  auto saved = repository_->findCardById(first.getId());
+  EXPECT_EQ(saved->getSortField(), "A");
+  EXPECT_EQ(saved->getFields(), first.getFields());
+  EXPECT_EQ(saved->getDateModified(), first.getDateModified());
+  EXPECT_EQ(repository_->findCardById(second.getId())->getSortField(), "");
+  // A card loaded before the setting change also uses the current definition when saved.
+  ASSERT_TRUE(repository_->saveCard(first));
+  EXPECT_EQ(first.getSortField(), "A");
+}
+
+TEST_F(CardRepositoryTest, SortSelectionRollsBackAllCachesAndDefinitionOnFailure) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  const auto basic = service.getCardTypeById(1);
+  const auto front = basic.getFieldDefinitions()[0].id;
+  const auto back = basic.getFieldDefinitions()[1].id;
+  zikron::cards::Card first{1, 1}, second{1, 1};
+  first.setFields({{front, "old"}, {back, "new"}});
+  second.setFields(first.getFields());
+  ASSERT_TRUE(repository_->saveCard(first));
+  ASSERT_TRUE(repository_->saveCard(second));
+  ASSERT_EQ(sqlite3_exec(inspection_,
+    "CREATE TRIGGER reject_second_cache BEFORE UPDATE ON cards "
+    "WHEN (SELECT count(*) FROM cards WHERE sort_field='new')=1 "
+    "BEGIN SELECT RAISE(ABORT, 'Rejected'); END", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_THROW(service.setSortField(1, back), std::runtime_error);
+  EXPECT_EQ(service.getCardTypeById(1).getSortFieldId(), front);
+  EXPECT_EQ(query("SELECT count(*) FROM cards WHERE sort_field='old'"), "2");
+  ASSERT_EQ(sqlite3_exec(inspection_, "DROP TRIGGER reject_second_cache", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_NO_THROW(service.setSortField(1, back));
+  EXPECT_EQ(query("SELECT count(*) FROM cards WHERE sort_field='new'"), "2");
+}
+
+TEST_F(CardRepositoryTest, InvalidFieldSettingsLeaveDefinitionsUnchanged) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  const auto original = service.getCardTypeById(1);
+  const auto first = original.getFieldDefinitions()[0].id;
+  const auto second = original.getFieldDefinitions()[1].id;
+  const auto foreign = service.createCardType("Other", {"Other"}).getFieldDefinitions()[0].id;
+  EXPECT_THROW(service.reorderFields(1, {first}), std::invalid_argument);
+  EXPECT_THROW(service.reorderFields(1, {first, first}), std::invalid_argument);
+  EXPECT_THROW(service.reorderFields(1, {first, foreign}), std::invalid_argument);
+  EXPECT_THROW(service.reorderFields(1, {first, second, foreign}), std::invalid_argument);
+  EXPECT_THROW(service.setSortField(1, foreign), std::invalid_argument);
+  EXPECT_EQ(service.getCardTypeById(1).getFieldDefinitions(), original.getFieldDefinitions());
+  EXPECT_EQ(service.getCardTypeById(1).getSortFieldId(), first);
+  const auto empty = service.createCardType("Empty", {});
+  EXPECT_FALSE(empty.getSortFieldId());
+  EXPECT_TRUE(service.reorderFields(empty.getId(), {}).getFieldDefinitions().empty());
+  EXPECT_THROW(service.setSortField(empty.getId(), first), std::invalid_argument);
+}
+
+TEST_F(CardRepositoryTest, EmptyStoredValueStillPreventsDefinitionRemoval) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  auto type = *types.findCardTypeById(1);
+  const auto front = type.getFieldDefinitions()[0];
+  const auto back = type.getFieldDefinitions()[1];
+  zikron::cards::Card card{1, 1};
+  card.setFields({{back.id, ""}});
+  ASSERT_TRUE(repository_->saveCard(card));
+  type.setFieldDefinitions({front});
+  EXPECT_FALSE(types.saveCardType(type));
+  EXPECT_EQ(types.findCardTypeById(1)->getFieldDefinitions().size(), 2);
+  card.setFields({});
+  ASSERT_TRUE(repository_->saveCard(card));
+  EXPECT_TRUE(types.saveCardType(type));
+}
+
+TEST_F(CardRepositoryTest, JsonTypesAndMemoryStateAreValidated) {
+  zikron::cards::Card card{1, 1};
+  ASSERT_TRUE(repository_->saveCard(card));
+  ASSERT_EQ(sqlite3_exec(inspection_, "UPDATE cards SET fields='[]'", nullptr, nullptr, nullptr), SQLITE_CONSTRAINT);
+  ASSERT_EQ(sqlite3_exec(inspection_, "UPDATE cards SET tags='{}'", nullptr, nullptr, nullptr), SQLITE_CONSTRAINT);
+  ASSERT_EQ(sqlite3_exec(inspection_, "UPDATE cards SET fields='invalid'", nullptr, nullptr, nullptr), SQLITE_CONSTRAINT);
+  card.setMemoryState(zikron::review::MemoryState{1, 2, 3});
+  EXPECT_FALSE(repository_->saveCard(card));
+  card.setLastReviewDate(TimestampSecs{std::chrono::seconds{100}});
+  card.setDueDate(TimestampSecs{std::chrono::seconds{200}});
+  card.setMemoryState(zikron::review::MemoryState{1.123456789012345, 2.987654321098765, 3.123456789012345});
+  ASSERT_TRUE(repository_->saveCard(card));
+  reopenDatabase();
+  auto saved = repository_->findCardById(card.getId());
+  EXPECT_DOUBLE_EQ(saved->getMemoryState()->s_long, card.getMemoryState()->s_long);
+  EXPECT_DOUBLE_EQ(saved->getMemoryState()->s_short, card.getMemoryState()->s_short);
+  EXPECT_DOUBLE_EQ(saved->getMemoryState()->d, card.getMemoryState()->d);
+  EXPECT_EQ(saved->getLastReviewDate(), card.getLastReviewDate());
+  EXPECT_EQ(saved->getDueDate(), card.getDueDate());
+  card.setMemoryState(zikron::review::MemoryState{std::numeric_limits<double>::infinity(), 1, 3});
+  EXPECT_FALSE(repository_->saveCard(card));
+  EXPECT_DOUBLE_EQ(repository_->findCardById(card.getId())->getMemoryState()->s_long, saved->getMemoryState()->s_long);
+  ASSERT_EQ(sqlite3_exec(inspection_, "UPDATE cards SET tags='[1]'", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_THROW(repository_->findCardById(card.getId()), std::runtime_error);
+  ASSERT_EQ(sqlite3_exec(inspection_, "UPDATE cards SET tags='[]', memory_state='{}'", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_THROW(repository_->findCardById(card.getId()), std::runtime_error);
+}
+TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  auto type = typeService.createCardType("Hebrew", {"Hebrew", "Transliteration", "English"});
+  const auto& definitions = type.getFieldDefinitions();
+  std::vector<zikron::Uuid> ids;
+  for (int i = 0; i < 52; ++i) {
+    auto card = service.createCard(1, type.getId(), {
+      {definitions[0].id, "same"}, {definitions[1].id, "<b>rimon</b>"},
+      {definitions[2].id, "pomegranate &amp; fruit"}}, {i % 2 ? "odd" : "even"});
+    ids.push_back(card.getId());
+  }
+  std::ranges::sort(ids);
+  zikron::cards::BrowseQuery query;
+  auto result = service.browseCards(query);
+  ASSERT_EQ(result.total, 52);
+  ASSERT_EQ(result.items.size(), 50);
+  EXPECT_EQ(result.items.front().id, ids.front());
+  EXPECT_EQ(result.items.front().answer, "rimon · pomegranate & fruit");
+  EXPECT_FALSE(result.items.front().dueDate);
+  query.page = 1;
+  result = service.browseCards(query);
+  ASSERT_EQ(result.items.size(), 2);
+  EXPECT_EQ(result.items[0].id, ids[50]);
+  query.page = 0;
+  query.tag = "odd";
+  EXPECT_EQ(service.browseCards(query).total, 26);
+  query.deckId = 1;
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  query.tag.reset();
+  EXPECT_EQ(service.browseCards(query).total, 52);
+  query.deckId.reset();
+  query.cardTypeId = 1;
+  EXPECT_EQ(service.browseCards(query).total, 0);
+  query.cardTypeId = type.getId();
+  EXPECT_EQ(service.browseCards(query).total, 52);
+  query.sort = "dueDate";
+  EXPECT_EQ(service.browseCards(query).items[0].id, ids[0]);
+  query.sort = "dateModified";
+  query.descending = true;
+  EXPECT_EQ(service.browseCards(query).total, 52);
+  query.sort = "invalid";
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  query.sort = "sortField";
+  query.page = -1;
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  service.deleteCard(ids.front());
+  EXPECT_FALSE(repository_->findCardById(ids.front()));
+  EXPECT_THROW(service.deleteCard(ids.front()), std::out_of_range);
+  EXPECT_EQ(service.getTags(), (std::vector<std::string>{"even", "odd"}));
+}
+
+TEST_F(CardRepositoryTest, CardTypeServiceCreatesAndDeletesFields) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  auto type = service.createCardType("Vocabulary", {});
+  const auto id = type.getId();
+  type = service.createField(id, "Word");
+  const auto first = type.getFieldDefinitions().front().id;
+  EXPECT_EQ(type.getSortFieldId(), first);
+  type = service.createField(id, "Translation");
+  const auto second = type.getFieldDefinitions().back().id;
+  ASSERT_EQ(type.getFieldDefinitions().size(), 2);
+  EXPECT_NE(first, second);
+  EXPECT_EQ(type.getSortFieldId(), first);
+  EXPECT_THROW(service.createField(id, "Word"), std::invalid_argument);
+  EXPECT_THROW(service.createField(id, " "), std::invalid_argument);
+
+  zikron::cards::Card card{1, id};
+  card.setFields({{second, ""}});
+  ASSERT_TRUE(repository_->saveCard(card));
+  EXPECT_THROW(service.deleteField(id, second), std::invalid_argument);
+  EXPECT_EQ(service.getCardTypeById(id).getFieldDefinitions(), type.getFieldDefinitions());
+  service.deleteField(id, first);
+  const auto updated = service.getCardTypeById(id);
+  ASSERT_EQ(updated.getFieldDefinitions().size(), 1);
+  EXPECT_EQ(updated.getSortFieldId(), second);
+  EXPECT_EQ(repository_->findCardById(card.getId())->getFields(), card.getFields());
+  EXPECT_THROW(service.deleteField(id, first), std::out_of_range);
+
+  card.setFields({});
+  ASSERT_TRUE(repository_->saveCard(card));
+  service.deleteField(id, second);
+  EXPECT_TRUE(service.getCardTypeById(id).getFieldDefinitions().empty());
+  EXPECT_FALSE(service.getCardTypeById(id).getSortFieldId());
+}
+
+TEST_F(CardRepositoryTest, CardTypeServiceRenamesAndDeletesUnusedTypes) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  const auto type = service.createCardType("Original", {"Front", "Back"});
+  const auto id = type.getId();
+  const auto renamed = service.renameCardType(id, "Renamed");
+  EXPECT_EQ(renamed.getId(), id);
+  EXPECT_EQ(renamed.getName(), "Renamed");
+  EXPECT_EQ(renamed.getFieldDefinitions(), type.getFieldDefinitions());
+  EXPECT_EQ(renamed.getSortFieldId(), type.getSortFieldId());
+  EXPECT_THROW(service.renameCardType(id, " "), std::invalid_argument);
+
+  zikron::cards::Card card{1, id};
+  ASSERT_TRUE(repository_->saveCard(card));
+  EXPECT_THROW(service.deleteCardType(id), std::invalid_argument);
+  EXPECT_TRUE(types.findCardTypeById(id));
+  EXPECT_TRUE(repository_->findCardById(card.getId()));
+  ASSERT_TRUE(repository_->deleteCard(card.getId()));
+  service.deleteCardType(id);
+  EXPECT_FALSE(types.findCardTypeById(id));
+  EXPECT_EQ(query("SELECT count(*) FROM card_type_fields"), "2");
+  EXPECT_THROW(service.deleteCardType(id), std::out_of_range);
 }
 
 }

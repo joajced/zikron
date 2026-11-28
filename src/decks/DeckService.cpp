@@ -40,4 +40,9 @@ Deck DeckService::getDeckById(std::int64_t deckId) {
   return *foundDeck;
 }
 
+void DeckService::deleteDeck(std::int64_t deckId) {
+  if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+  if (!deckRepository_.deleteDeck(deckId)) throw std::out_of_range{"Deck does not exist"};
+}
+
 }

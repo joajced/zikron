@@ -1,0 +1,57 @@
+CREATE TABLE decks (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  date_created INTEGER NOT NULL,
+  date_modified INTEGER NOT NULL
+);
+
+CREATE TABLE card_types (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  sort_field_id TEXT,
+  FOREIGN KEY (id, sort_field_id) REFERENCES card_type_fields(card_type_id, id)
+    DEFERRABLE INITIALLY DEFERRED
+);
+
+CREATE TABLE card_type_fields (
+  id TEXT PRIMARY KEY NOT NULL,
+  card_type_id INTEGER NOT NULL REFERENCES card_types(id),
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  UNIQUE (card_type_id, name),
+  UNIQUE (card_type_id, position),
+  UNIQUE (card_type_id, id)
+);
+
+CREATE TABLE cards (
+  id TEXT PRIMARY KEY NOT NULL,
+  deck_id INTEGER NOT NULL REFERENCES decks(id),
+  date_created INTEGER NOT NULL,
+  date_modified INTEGER NOT NULL,
+  card_type_id INTEGER NOT NULL REFERENCES card_types(id),
+  fields TEXT NOT NULL CHECK (CASE WHEN json_valid(fields) THEN json_type(fields) = 'object' ELSE 0 END),
+  sort_field TEXT NOT NULL,
+  tags TEXT NOT NULL CHECK (CASE WHEN json_valid(tags) THEN json_type(tags) = 'array' ELSE 0 END),
+  due_date INTEGER,
+  last_review_date INTEGER,
+  memory_state TEXT CHECK (memory_state IS NULL OR
+    CASE WHEN json_valid(memory_state) THEN json_type(memory_state) = 'object' ELSE 0 END),
+  CHECK ((memory_state IS NULL) = (last_review_date IS NULL))
+);
+
+CREATE TABLE review_history (
+  id TEXT PRIMARY KEY NOT NULL,
+  card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  review_date INTEGER NOT NULL,
+  grade INTEGER NOT NULL CHECK (grade IN (1, 2, 3, 4))
+);
+
+CREATE INDEX cards_deck_id ON cards(deck_id, date_created, id);
+CREATE INDEX cards_card_type_id ON cards(card_type_id, date_created, id);
+CREATE INDEX cards_sort_field ON cards(sort_field, id);
+CREATE INDEX cards_due_date ON cards(due_date);
+CREATE INDEX cards_deck_due_date ON cards(deck_id, due_date, id);
+CREATE INDEX cards_deck_new ON cards(deck_id, date_created, id) WHERE due_date IS NULL;
+CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
+
+PRAGMA user_version = 3;

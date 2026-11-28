@@ -1,11 +1,13 @@
 #pragma once
 
 #include <zikron/cards/Card.hpp>
+#include <zikron/cards/CardBrowse.hpp>
 
 namespace zikron::persistence {
 
 class SqliteDatabase;
 class SqliteStatement;
+class SqliteTransaction;
 
 class CardRepository {
 public:
@@ -18,17 +20,23 @@ public:
   CardRepository& operator=(const CardRepository&) = delete;
 
   // Inserts or updates by UUID. Returns false on a SQLite or serialization error.
-  bool saveCard(const zikron::cards::Card& card);
+  bool saveCard(zikron::cards::Card& card);
+  bool saveCard(zikron::cards::Card& card, const SqliteTransaction& transaction);
   std::optional<cards::Card> findCardById(const Uuid& id);
+  std::optional<cards::Card> findNextDueCard(std::int64_t deckId, TimestampSecs now);
+  std::optional<cards::Card> findNextNewCard(std::int64_t deckId);
   // Ordered by creation timestamp, then UUID. Empty when no cards match.
   std::vector<cards::Card> findCardsByDeckId(std::int64_t deckId);
   std::vector<cards::Card> findCardsByCardTypeId(std::int64_t cardTypeId);
 
+  cards::CardPage browseCards(const cards::BrowseQuery& query);
+  bool deleteCard(const Uuid& id);
+  std::vector<std::string> findTags();
   const std::string& getLastError() const noexcept;
   SaveError getLastSaveError() const noexcept;
 
 private:
-  cards::Card readCard(SqliteStatement& statement);
+  cards::Card readCard(const SqliteStatement& statement);
   std::vector<cards::Card> findCards(const char* sql, std::int64_t id);
 
   SqliteDatabase& database_;
