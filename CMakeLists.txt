@@ -46,6 +46,7 @@ set(zikron_sources
   src/persistence/CardRepository.cpp
   src/persistence/CardTypeRepository.cpp
   src/persistence/DeckRepository.cpp
+  src/persistence/ReviewHistoryRepository.cpp
   src/persistence/SqliteDatabase.cpp
   src/persistence/CardSerialization.cpp
 )

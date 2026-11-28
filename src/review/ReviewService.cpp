@@ -1,9 +1,14 @@
 #include <zikron/review/ReviewService.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 
 namespace zikron::review {
 
-ReviewService::ReviewService(cards::CardService& cardService) noexcept
+ReviewService::ReviewService(cards::CardService& cardService,
+                             persistence::ReviewHistoryRepository& historyRepository,
+                             persistence::SqliteDatabase& database) noexcept
   : cardService_{cardService}
+  , reviewHistoryRepository_{historyRepository}
+  , database_{database}
 {}
 
 std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
@@ -18,6 +23,7 @@ std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& car
 }
 
 ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade) const {
+  auto transaction{database_.beginTransaction()};
   cards::Card card{cardService_.getCardById(cardId)};
 
   if (card.getMemoryState().has_value() != card.getLastReviewDate().has_value()) {
@@ -29,7 +35,9 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   card.setLastReviewDate(reviewDate);
   card.setDueDate(result.dueDate);
 
-  cardService_.saveCard(card); // TODO: Save to ReviewHistoryRepository
+  cardService_.saveCard(card, transaction);
+  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade}, transaction);
+  transaction.commit();
 
   return result;
 }

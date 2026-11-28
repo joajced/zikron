@@ -19,7 +19,15 @@ void CardService::validateFields(std::int64_t cardTypeId,
 }
 
 void CardService::saveCard(Card& card) {
-  if (!repository_.saveCard(card)) {
+  checkSaveResult(repository_.saveCard(card));
+}
+
+void CardService::saveCard(Card& card, const persistence::SqliteTransaction& transaction) {
+  checkSaveResult(repository_.saveCard(card, transaction));
+}
+
+void CardService::checkSaveResult(bool saved) const {
+  if (!saved) {
     switch (repository_.getLastSaveError()) {
       case persistence::CardRepository::SaveError::MissingDeck:
         throw std::out_of_range{"Deck does not exist"};

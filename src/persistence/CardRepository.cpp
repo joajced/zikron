@@ -24,10 +24,25 @@ CardRepository::CardRepository(SqliteDatabase& database) noexcept
 {}
 
 bool CardRepository::saveCard(cards::Card& card) {
+  auto previousSortField = card.getSortField();
+  try {
+    auto transaction = database_.beginTransaction();
+    if (!saveCard(card, transaction)) return false;
+    transaction.commit();
+    return true;
+  } catch (const std::exception& error) {
+    card.setSortField(std::move(previousSortField));
+    lastSaveError_ = SaveError::Database;
+    lastError_ = error.what();
+    return false;
+  }
+}
+
+bool CardRepository::saveCard(cards::Card& card, const SqliteTransaction& transaction) {
   lastError_.clear();
   lastSaveError_ = SaveError::Database;
   try {
-    auto transaction = database_.beginTransaction();
+    transaction.requireActiveFor(database_);
     auto deck = database_.prepare("SELECT 1 FROM decks WHERE id=?1");
     deck.bindInt64(1, card.getDeckId());
     if (!deck.step()) {
@@ -85,7 +100,6 @@ bool CardRepository::saveCard(cards::Card& card) {
       statement.bindNull(11);
     }
     statement.execute();
-    transaction.commit();
     card.setSortField(std::move(sortValue));
     lastSaveError_ = SaveError::None;
     return true;

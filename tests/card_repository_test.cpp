@@ -446,10 +446,12 @@ TEST_F(CardRepositoryTest, CardServiceValidatesContentAndExposesCompleteCollecti
 
 TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_master WHERE type='table' ORDER BY name)"),
-            "card_type_fields,card_types,cards,decks");
+            "card_type_fields,card_types,cards,decks,review_history");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('cards')"),
             "id,deck_id,date_created,date_modified,card_type_id,fields,sort_field,tags,due_date,last_review_date,memory_state");
-  EXPECT_EQ(query("PRAGMA user_version"), "1");
+  EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
+            "id,card_id,review_date,grade");
+  EXPECT_EQ(query("PRAGMA user_version"), "2");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),

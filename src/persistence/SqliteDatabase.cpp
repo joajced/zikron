@@ -165,13 +165,19 @@ void SqliteTransaction::commit() {
   active_ = false;
 }
 
+void SqliteTransaction::requireActiveFor(const SqliteDatabase& database) const {
+  if (!active_ || &database_ != &database || sqlite3_get_autocommit(database_.connection_.get())) {
+    throw std::logic_error{"Expected an active transaction on this database"};
+  }
+}
+
 SqliteTransaction SqliteDatabase::beginTransaction() {
   return SqliteTransaction{*this};
 }
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 1;
+  constexpr std::int64_t schemaVersion = 2;
   std::int64_t version;
   {
     auto statement = prepare("PRAGMA user_version");
@@ -182,9 +188,23 @@ void SqliteDatabase::initializeSchema() {
     transaction.commit();
     return;
   }
+  if (version == 1) {
+    execute(R"sql(
+      CREATE TABLE review_history (
+        id TEXT PRIMARY KEY NOT NULL,
+        card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+        review_date INTEGER NOT NULL,
+        grade INTEGER NOT NULL CHECK (grade IN (1, 2, 3, 4))
+      );
+      CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
+      PRAGMA user_version = 2;
+    )sql");
+    transaction.commit();
+    return;
+  }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 1"};
+    throw std::runtime_error{"Incompatible database schema; expected version 2"};
   }
   execute(schemaSql);
   execute(R"sql(

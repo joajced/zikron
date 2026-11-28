@@ -39,9 +39,17 @@ CREATE TABLE cards (
   CHECK ((memory_state IS NULL) = (last_review_date IS NULL))
 );
 
+CREATE TABLE review_history (
+  id TEXT PRIMARY KEY NOT NULL,
+  card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  review_date INTEGER NOT NULL,
+  grade INTEGER NOT NULL CHECK (grade IN (1, 2, 3, 4))
+);
+
 CREATE INDEX cards_deck_id ON cards(deck_id, date_created, id);
 CREATE INDEX cards_card_type_id ON cards(card_type_id, date_created, id);
 CREATE INDEX cards_sort_field ON cards(sort_field, id);
 CREATE INDEX cards_due_date ON cards(due_date);
+CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
 
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;

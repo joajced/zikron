@@ -7,6 +7,7 @@ namespace zikron::persistence {
 
 class SqliteDatabase;
 class SqliteStatement;
+class SqliteTransaction;
 
 class CardRepository {
 public:
@@ -20,6 +21,7 @@ public:
 
   // Inserts or updates by UUID. Returns false on a SQLite or serialization error.
   bool saveCard(zikron::cards::Card& card);
+  bool saveCard(zikron::cards::Card& card, const SqliteTransaction& transaction);
   std::optional<cards::Card> findCardById(const Uuid& id);
   // Ordered by creation timestamp, then UUID. Empty when no cards match.
   std::vector<cards::Card> findCardsByDeckId(std::int64_t deckId);

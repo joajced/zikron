@@ -37,12 +37,13 @@ int main(int argc, char* argv[]) {
     zikron::persistence::CardRepository cardRepository{database};
     zikron::persistence::DeckRepository deckRepository{database};
     zikron::persistence::CardTypeRepository cardTypeRepository{database};
+    zikron::persistence::ReviewHistoryRepository reviewHistoryRepository{database};
 
     /* Services */
     zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
     zikron::decks::DeckService deckService{deckRepository};
     zikron::cards::CardTypeService cardTypeService{cardTypeRepository};
-    zikron::review::ReviewService reviewService{cardService}; // TODO: Instantiate ReviewService once per review session instead
+    zikron::review::ReviewService reviewService{cardService, reviewHistoryRepository, database}; // TODO: Instantiate ReviewService once per review session instead
 
     trantor::EventLoopThread worker;
     worker.run();

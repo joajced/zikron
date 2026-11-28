@@ -19,6 +19,7 @@ public:
   std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
   void saveCard(Card& card);
+  void saveCard(Card& card, const persistence::SqliteTransaction& transaction);
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);
   std::vector<Card> getCardsByCardTypeId(std::int64_t cardTypeId);
   // Replaces both collections; omitted entries are removed.
@@ -26,6 +27,7 @@ public:
                          std::set<std::string> tags);
 
 private:
+  void checkSaveResult(bool saved) const;
   void validateFields(std::int64_t cardTypeId, const std::map<Uuid, std::string>& fields);
 
   zikron::persistence::CardRepository& repository_;
