@@ -670,6 +670,34 @@ TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
   EXPECT_EQ(service.getTags(), (std::vector<std::string>{"even", "odd"}));
 }
 
+TEST_F(CardRepositoryTest, BrowseUntaggedMatchesOnlyCardsWithNoTags) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardService service{*repository_, types};
+  const auto untagged = service.createCard(1, 1, {}, {});
+  service.createCard(1, 1, {}, {"Untagged"});
+  const auto emptyTag = service.createCard(1, 1, {}, {""});
+
+  zikron::cards::BrowseQuery query;
+  query.untagged = true;
+  const auto result = service.browseCards(query);
+  EXPECT_EQ(result.total, 1);
+  ASSERT_EQ(result.items.size(), 1);
+  EXPECT_EQ(result.items.front().id, untagged.getId());
+
+  query.tag = "";
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  query.untagged = false;
+  const auto literalTag = service.browseCards(query);
+  EXPECT_EQ(literalTag.total, 1);
+  ASSERT_EQ(literalTag.items.size(), 1);
+  EXPECT_EQ(literalTag.items.front().id, emptyTag.getId());
+
+  query.tag.reset();
+  query.untagged = true;
+  service.updateCardContent(untagged.getId(), {}, {"new tag"});
+  EXPECT_EQ(service.browseCards(query).total, 0);
+}
+
 TEST_F(CardRepositoryTest, CardTypeServiceCreatesAndDeletesFields) {
   zikron::persistence::CardTypeRepository types{*database_};
   zikron::cards::CardTypeService service{types};

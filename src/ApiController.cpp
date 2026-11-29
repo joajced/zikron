@@ -162,7 +162,10 @@ void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&
       if (key == "deckId") query.deckId = integer(value);
       else if (key == "cardTypeId") query.cardTypeId = integer(value);
       else if (key == "tag") query.tag = value;
-      else if (key == "page") query.page = integer(value);
+      else if (key == "untagged") {
+        if (value != "true") throw std::invalid_argument{"Expected untagged=true"};
+        query.untagged = true;
+      } else if (key == "page") query.page = integer(value);
       else if (key == "sort") query.sort = value;
       else if (key == "direction") {
         if (value != "asc" && value != "desc") throw std::invalid_argument{"Invalid sort direction"};

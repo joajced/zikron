@@ -1,5 +1,6 @@
 import iconAdd from '@ktibow/iconset-material-symbols/add';
 import iconArchive from '@ktibow/iconset-material-symbols/archive-outline';
+import iconArticle from '@ktibow/iconset-material-symbols/article-outline';
 import iconArrowBack from '@ktibow/iconset-material-symbols/arrow-back';
 import iconArrowDownward from '@ktibow/iconset-material-symbols/arrow-downward';
 import iconArrowUpward from '@ktibow/iconset-material-symbols/arrow-upward';
@@ -16,7 +17,8 @@ import iconExpandMore from '@ktibow/iconset-material-symbols/expand-more';
 import iconHelp from '@ktibow/iconset-material-symbols/help-outline';
 import iconHistory from '@ktibow/iconset-material-symbols/history';
 import iconInfo from '@ktibow/iconset-material-symbols/info-outline';
-import iconLibraryBooks from '@ktibow/iconset-material-symbols/library-books-outline';
+import iconLabel from '@ktibow/iconset-material-symbols/label-outline';
+import iconLabelOff from '@ktibow/iconset-material-symbols/label-off-outline';
 import iconLightMode from '@ktibow/iconset-material-symbols/light-mode-outline';
 import iconManageSearch from '@ktibow/iconset-material-symbols/manage-search';
 import iconMoreVert from '@ktibow/iconset-material-symbols/more-vert';
@@ -24,13 +26,13 @@ import iconPauseCircle from '@ktibow/iconset-material-symbols/pause-circle-outli
 import iconRefresh from '@ktibow/iconset-material-symbols/refresh';
 import iconSave from '@ktibow/iconset-material-symbols/save-outline';
 import iconSearch from '@ktibow/iconset-material-symbols/search';
-import iconSell from '@ktibow/iconset-material-symbols/sell-outline';
 import iconSettings from '@ktibow/iconset-material-symbols/settings-outline';
 import iconVisibility from '@ktibow/iconset-material-symbols/visibility-outline';
 
 const icons: Record<string, typeof iconAdd> = {
   add: iconAdd,
   archive: iconArchive,
+  article: iconArticle,
   arrow_back: iconArrowBack,
   arrow_downward: iconArrowDownward,
   arrow_upward: iconArrowUpward,
@@ -47,7 +49,8 @@ const icons: Record<string, typeof iconAdd> = {
   help: iconHelp,
   history: iconHistory,
   info: iconInfo,
-  library_books: iconLibraryBooks,
+  label: iconLabel,
+  label_off: iconLabelOff,
   light_mode: iconLightMode,
   manage_search: iconManageSearch,
   more_vert: iconMoreVert,
@@ -55,7 +58,6 @@ const icons: Record<string, typeof iconAdd> = {
   refresh: iconRefresh,
   save: iconSave,
   search: iconSearch,
-  sell: iconSell,
   settings: iconSettings,
   visibility: iconVisibility,
 };

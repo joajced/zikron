@@ -134,7 +134,7 @@ Field contents are HTML values in an object keyed by field UUID.
 Tags are an array of strings.
 
 Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
-Use one optional filter: `deckId`, `cardTypeId`, or `tag`.
+Use one optional filter: `deckId`, `cardTypeId`, `tag`, or `untagged=true` for cards with no tags.
 The `sort` parameter accepts `sortField`, `dueDate`, or `dateModified`; `direction` accepts `asc` or `desc`.
 Rows contain `id`, `sortField`, `answer`, `dueDate`, and `dateModified`.
 Timestamps are Unix seconds; a missing due date is null.

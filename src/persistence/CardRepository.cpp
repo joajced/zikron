@@ -189,7 +189,7 @@ CardRepository::SaveError CardRepository::getLastSaveError() const noexcept {
 cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   if (query.page < 0 || query.page > std::numeric_limits<std::int64_t>::max() / 50
       || (query.deckId && *query.deckId <= 0) || (query.cardTypeId && *query.cardTypeId <= 0)
-      || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value()) > 1) {
+      || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value() + query.untagged) > 1) {
     throw std::invalid_argument{"Invalid Browse filter or page"};
   }
   const std::map<std::string, std::string> columns{
@@ -200,6 +200,7 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   if (query.deckId) where = " WHERE deck_id=?1";
   if (query.cardTypeId) where = " WHERE card_type_id=?1";
   if (query.tag) where = " WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value=?1)";
+  if (query.untagged) where = " WHERE json_array_length(cards.tags)=0";
   const auto bindFilter = [&](SqliteStatement& statement) {
     if (query.deckId) statement.bindInt64(1, *query.deckId);
     if (query.cardTypeId) statement.bindInt64(1, *query.cardTypeId);

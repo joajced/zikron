@@ -20,8 +20,7 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .filter-list.nested button { padding-inline-start: 28px; }
 .filter-list .headline { overflow-wrap: anywhere; }
 .filter-list .emoji-graphic { width: 20px; height: 20px; }
-.deck-filter-icon { color: var(--m3c-on-surface-variant); }
-.filter-indent { width: 20px; }
+.filter-item-icon { color: var(--m3c-on-surface-variant); }
 .browse-filters summary { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; list-style: none; border-radius: 24px; font-size: 14px; font-weight: 500; color: var(--m3c-on-surface-variant); }
 .browse-filters summary::-webkit-details-marker { display: none; }
 .browse-filters summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
