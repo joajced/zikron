@@ -10,6 +10,7 @@ CREATE TABLE card_types (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   sort_field_id TEXT,
+  front_field_ids TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(front_field_ids) AND json_type(front_field_ids) = 'array'),
   FOREIGN KEY (id, sort_field_id) REFERENCES card_type_fields(card_type_id, id)
     DEFERRABLE INITIALLY DEFERRED
 );
@@ -56,4 +57,4 @@ CREATE INDEX cards_deck_due_date ON cards(deck_id, due_date, id);
 CREATE INDEX cards_deck_new ON cards(deck_id, date_created, id) WHERE due_date IS NULL;
 CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
 
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

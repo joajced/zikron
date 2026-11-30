@@ -44,6 +44,8 @@ Json::Value toJson(const cards::CardType& type) {
   result["id"] = Json::Int64{type.getId()};
   result["name"] = type.getName();
   result["fieldDefinitions"] = toJson(type.getFieldDefinitions());
+  result["frontFieldIds"] = Json::Value{Json::arrayValue};
+  for (const auto& id : type.getFrontFieldIds()) result["frontFieldIds"].append(id.toString());
   result["sortFieldId"] = type.getSortFieldId() ? Json::Value{type.getSortFieldId()->toString()} : Json::Value{};
   return result;
 }
@@ -311,6 +313,20 @@ void ApiController::reorderFieldsForType(const drogon::HttpRequestPtr& request, 
       fieldIds.push_back(Uuid::fromString(fieldId.asString()));
     }
     return toJson(cardTypeService_.reorderFields(id, fieldIds));
+  });
+}
+
+void ApiController::setFrontFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback,
+                                         std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["fieldIds"].isArray()) throw std::invalid_argument{"Expected fieldIds to be an array"};
+    std::vector<Uuid> fieldIds;
+    for (const auto& fieldId : body["fieldIds"]) {
+      if (!fieldId.isString()) throw std::invalid_argument{"Field IDs must be UUID strings"};
+      fieldIds.push_back(Uuid::fromString(fieldId.asString()));
+    }
+    return toJson(cardTypeService_.setFrontFields(id, std::move(fieldIds)));
   });
 }
 

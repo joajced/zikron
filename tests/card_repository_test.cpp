@@ -505,7 +505,7 @@ TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
             "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,memory_state,due_date,last_review_date");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
             "id,card_id,review_date,grade");
-  EXPECT_EQ(query("PRAGMA user_version"), "5");
+  EXPECT_EQ(query("PRAGMA user_version"), "6");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),
@@ -809,6 +809,44 @@ TEST_F(CardRepositoryTest, CardTypeServiceRenamesAndDeletesUnusedTypes) {
   EXPECT_FALSE(types.findCardTypeById(id));
   EXPECT_EQ(query("SELECT count(*) FROM card_type_fields"), "2");
   EXPECT_THROW(service.deleteCardType(id), std::out_of_range);
+}
+
+TEST_F(CardRepositoryTest, FrontFieldsPersistIndependentlyOfBrowseAndSorting) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  auto type = typeService.createCardType("Hebrew", {"Hebrew", "Transliteration", "English"});
+  const auto id = type.getId();
+  const auto front = type.getFieldDefinitions()[0].id;
+  const auto extra = type.getFieldDefinitions()[1].id;
+  const auto back = type.getFieldDefinitions()[2].id;
+  EXPECT_TRUE(type.getFrontFieldIds().empty());
+  auto card = service.createCard(1, id, {{front, "Question"}, {extra, "Transliteration"}, {back, "Answer"}}, {});
+  const std::vector<zikron::Uuid> selected{front, extra};
+  EXPECT_EQ(typeService.setFrontFields(id, selected).getFrontFieldIds(), selected);
+  EXPECT_THROW(typeService.setFrontFields(id, {front, front}), std::invalid_argument);
+  EXPECT_THROW(typeService.setFrontFields(id, {zikron::Uuid::generateV4()}), std::invalid_argument);
+  typeService.renameField(id, extra, "Pronunciation");
+  const auto rows = service.browseCards(zikron::cards::BrowseQuery{});
+  ASSERT_EQ(rows.total, 1);
+  EXPECT_EQ(rows.items.front().answer, "Transliteration · Answer");
+  EXPECT_EQ(repository_->findCardById(card.getId())->getSortField(), "Question");
+  reopenDatabase();
+  zikron::persistence::CardTypeRepository reopened{*database_};
+  zikron::cards::CardTypeService reopenedService{reopened};
+  EXPECT_EQ(reopenedService.getCardTypeById(id).getFrontFieldIds(), selected);
+  EXPECT_TRUE(reopenedService.setFrontFields(id, {}).getFrontFieldIds().empty());
+}
+
+TEST_F(CardRepositoryTest, DeletingUnusedFrontFieldRemovesItsSelection) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  auto type = service.createCardType("Example", {"First", "Second"});
+  const auto first = type.getFieldDefinitions()[0].id;
+  const auto second = type.getFieldDefinitions()[1].id;
+  service.setFrontFields(type.getId(), {first, second});
+  service.deleteField(type.getId(), second);
+  EXPECT_EQ(service.getCardTypeById(type.getId()).getFrontFieldIds(), (std::vector<zikron::Uuid>{first}));
 }
 
 }

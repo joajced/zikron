@@ -44,6 +44,7 @@ public:
   ADD_METHOD_TO(ApiController::deleteCardType,       "/api/card-types/{id}", drogon::Delete);
 
   ADD_METHOD_TO(ApiController::reorderFieldsForType, "/api/card-types/{id}/field-order", drogon::Put);
+  ADD_METHOD_TO(ApiController::setFrontFieldsForType, "/api/card-types/{id}/front-fields", drogon::Put);
   ADD_METHOD_TO(ApiController::setSortFieldForType,  "/api/card-types/{id}/sort-field", drogon::Put);
 
   ADD_METHOD_TO(ApiController::getAllCardsOfType,    "/api/card-types/{id}/cards", drogon::Get);
@@ -93,6 +94,7 @@ public:
   void renameCardType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void deleteCardType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void reorderFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
+  void setFrontFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void setSortFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getAllCardsOfType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getAllFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;

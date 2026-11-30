@@ -86,6 +86,10 @@ Send JSON bodies with `Content-Type: application/json`.
 |Reorder definitions with `fieldIds`
 
 |PUT
+|/api/card-types/{id}/front-fields
+|Choose fields visible before revealing the answer with `fieldIds`. Empty array restores the first-field default. Fields display in definition order; Browse summaries and sorting are unchanged.
+
+|PUT
 |/api/card-types/{id}/sort-field
 |Choose the sort field with `fieldId`
 

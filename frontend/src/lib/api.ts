@@ -14,7 +14,7 @@ export type ScheduledReview = {
 };
 export type FieldDefinition = { id: string; name: string };
 export type CardType = {
-  id: string; name: string; fieldDefinitions: FieldDefinition[]; sortFieldId: string | null;
+  id: string; name: string; fieldDefinitions: FieldDefinition[]; sortFieldId: string | null; frontFieldIds: string[];
 };
 
 export async function request<T>(path: string, body?: unknown, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST', signal?: AbortSignal, rawBody?: string): Promise<T> {

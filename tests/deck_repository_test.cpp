@@ -234,9 +234,10 @@ TEST_F(DeckRepositoryTest, UpgradingVersionFourPreservesExistingDecksAndCards) {
     ASSERT_TRUE(cards.saveCard(card));
   }
   database_->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
+  database_->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
   database_->prepare("PRAGMA user_version=4").execute();
   reopenDatabase();
-  EXPECT_EQ(query("PRAGMA user_version"), "5");
+  EXPECT_EQ(query("PRAGMA user_version"), "6");
   const auto loaded = repository_->findDeckById(deck.getId());
   ASSERT_TRUE(loaded);
   EXPECT_EQ(loaded->getName(), deck.getName());

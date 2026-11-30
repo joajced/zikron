@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { Button, Dialog, Divider, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
-  import { sanitize } from '../lib/cardContent';
+  import { sanitize, cardPresentation } from '../lib/cardContent';
   import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
@@ -53,8 +53,7 @@
   const card = $derived(session?.card ?? null);
   const entries = $derived.by(() => {
     if (!card) return [];
-    const definitions = types[card.cardTypeId]?.fieldDefinitions ?? [];
-    return definitions.map(({ id, name }) => ({ id, name, html: card.fields[id] ?? '' }));
+    return cardPresentation(types[card.cardTypeId]).map(field => ({ ...field, html: card.fields[field.id] ?? '' }));
   });
 
   function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong.'; }
@@ -122,6 +121,7 @@
     if (submittingReview) return;
     openMenu = null;
     resetReviewRequests();
+    types = {};
     const reviewed = saved?.reviewed ?? 0;
     session = {
       deck, card: null,
@@ -491,9 +491,9 @@
     {:else}
       <div class="study-content">
         {#if !entries.length}<p class="muted">This card has no content yet.</p>{/if}
-        {#each entries as field, index (field.id)}
-          {#if index === 0 || session.revealed}
-            <section class="card-field" class:answer={index > 0} aria-label={field.name}>
+        {#each entries as field (field.id)}
+          {#if !field.answer || session.revealed}
+            <section class="card-field" class:answer={field.separator} aria-label={field.name}>
               <div class="card-html" dir="auto">{@html sanitize(field.html)}</div>
             </section>
           {/if}

@@ -6,7 +6,7 @@
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import { request, type Card, type CardType, type Deck } from '../lib/api';
-  import { sanitize, createCard } from '../lib/cardContent';
+  import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
   type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified'> & { answer: string };
   type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
@@ -451,8 +451,8 @@
   {#if modal === 'delete'}<p>Delete “{selected?.sortField || 'Untitled card'}”? This permanently removes the card.</p>
   {:else if modal === 'preview' && selected}
     <div class="preview-content">
-      {#each definitions as field,index}
-        <div class="card-field" class:answer={index > 0} class:preview-concealed={index > 0 && !revealed}>
+      {#each cardPresentation(types.find(type => type.id === selected?.cardTypeId)) as field (field.id)}
+        <div class="card-field" class:answer={field.separator} class:preview-concealed={field.answer && !revealed}>
           <div class="card-html" dir="auto">{@html sanitize(fields[field.id] ?? '')}</div>
         </div>
       {/each}

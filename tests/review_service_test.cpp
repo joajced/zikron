@@ -101,6 +101,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionThreeAssignsPhaseAndPreservesCardsAndH
   const auto result = service->submitReview(card.getId(), now, Grade::Good);
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
+  database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
   database->prepare("PRAGMA user_version = 3").execute();
   reopen();
   EXPECT_EQ(repository->findCardById(card.getId())->getReviewPhase(), ReviewPhase::Review);
@@ -450,6 +451,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
   database->prepare("DROP INDEX cards_deck_new").execute();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
+  database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
   database->prepare("PRAGMA user_version = 1").execute();
 
   reopen();
@@ -475,12 +477,13 @@ TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
   database->prepare("DROP INDEX cards_deck_new").execute();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
+  database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
   database->prepare("PRAGMA user_version = 2").execute();
 
   reopen();
   auto version = database->prepare("PRAGMA user_version");
   ASSERT_TRUE(version.step());
-  EXPECT_EQ(version.columnInt64(0), 5);
+  EXPECT_EQ(version.columnInt64(0), 6);
   EXPECT_EQ(historyCount(), 1);
   EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), first.dueDate);
   EXPECT_FALSE(service->getNextCard(1, now));

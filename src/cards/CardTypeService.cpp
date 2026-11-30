@@ -76,6 +76,9 @@ void CardTypeService::deleteField(std::int64_t cardTypeId, const Uuid& fieldId) 
   if (field == definitions.end()) throw std::out_of_range{"Field does not belong to the card type"};
 
   definitions.erase(field);
+  auto frontFields = type.getFrontFieldIds();
+  std::erase(frontFields, fieldId);
+  type.setFrontFieldIds(std::move(frontFields));
   if (type.getSortFieldId() == fieldId) {
     type.setSortFieldId(definitions.empty() ? std::optional<Uuid>{} : definitions.front().id);
   }
@@ -141,6 +144,20 @@ CardType CardTypeService::setSortField(std::int64_t cardTypeId, const Uuid& fiel
   return type;
 }
 
+
+CardType CardTypeService::setFrontFields(std::int64_t cardTypeId, std::vector<Uuid> fieldIds) {
+  auto type = getCardTypeById(cardTypeId);
+  std::set<Uuid> seen;
+  for (const auto& id : fieldIds) {
+    if (std::ranges::find(type.getFieldDefinitions(), id, &FieldDefinition::id)
+        == type.getFieldDefinitions().end() || !seen.insert(id).second) {
+      throw std::invalid_argument{"Front field IDs must be unique and belong to the card type"};
+    }
+  }
+  type.setFrontFieldIds(std::move(fieldIds));
+  if (!repository_.saveCardType(type)) throw std::runtime_error{repository_.getLastError()};
+  return type;
+}
 
 std::vector<CardType> CardTypeService::getAllCardTypes() { return repository_.findAllCardTypes(); }
 }

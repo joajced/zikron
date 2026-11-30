@@ -29,6 +29,14 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
     if (cardType.getName().find_first_not_of(" \t\n\r\f\v") == std::string::npos) {
       throw std::invalid_argument{"Card type name must not be blank"};
     }
+    Json::Value frontFields{Json::arrayValue};
+    std::set<Uuid> frontIds;
+    for (const auto& id : cardType.getFrontFieldIds()) {
+      if (!ids.contains(id) || !frontIds.insert(id).second) {
+        throw std::invalid_argument{"Invalid front field IDs"};
+      }
+      frontFields.append(id.toString());
+    }
     auto transaction = database_.beginTransaction();
     const bool inserting = cardType.getId() == 0;
     std::optional<Uuid> previousSort;
@@ -63,12 +71,13 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
     }
 
     auto type = database_.prepare(inserting
-      ? "INSERT INTO card_types (name, sort_field_id) VALUES (?1, ?2)"
-      : "UPDATE card_types SET name=?1, sort_field_id=?2 WHERE id=?3");
+      ? "INSERT INTO card_types (name, sort_field_id, front_field_ids) VALUES (?1, ?2, ?3)"
+      : "UPDATE card_types SET name=?1, sort_field_id=?2, front_field_ids=?3 WHERE id=?4");
     type.bindText(1, cardType.getName());
     if (sortId) type.bindText(2, sortId->toString());
     else type.bindNull(2);
-    if (!inserting) type.bindInt64(3, cardType.getId());
+    type.bindText(3, serialization::write(frontFields));
+    if (!inserting) type.bindInt64(4, cardType.getId());
     type.execute();
     const auto typeId = inserting ? database_.lastInsertId() : cardType.getId();
 
@@ -92,7 +101,7 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
       update.bindText(2, id);
       update.execute();
     }
-    cards::CardType saved{typeId, cardType.getName(), definitions, sortId};
+    cards::CardType saved{typeId, cardType.getName(), definitions, sortId, cardType.getFrontFieldIds()};
     transaction.commit();
     cardType = std::move(saved);
     lastSaveError_ = SaveError::None;
@@ -105,7 +114,7 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
 
 std::optional<cards::CardType> CardTypeRepository::findCardTypeById(std::int64_t id) {
   auto transaction = database_.beginTransaction();
-  auto type = database_.prepare("SELECT id, name, sort_field_id FROM card_types WHERE id=?1");
+  auto type = database_.prepare("SELECT id, name, sort_field_id, front_field_ids FROM card_types WHERE id=?1");
   type.bindInt64(1, id);
   if (!type.step()) {
     transaction.commit();
@@ -117,7 +126,10 @@ std::optional<cards::CardType> CardTypeRepository::findCardTypeById(std::int64_t
     "SELECT id, name FROM card_type_fields WHERE card_type_id=?1 ORDER BY position");
   fields.bindInt64(1, id);
   while (fields.step()) definitions.push_back({Uuid::fromString(fields.columnText(0)), fields.columnText(1)});
-  cards::CardType result{type.columnInt64(0), type.columnText(1), std::move(definitions), sortId};
+  std::vector<Uuid> frontFields;
+  const auto frontJson = serialization::parse(type.columnText(3));
+  for (const auto& id : frontJson) frontFields.push_back(Uuid::fromString(id.asString()));
+  cards::CardType result{type.columnInt64(0), type.columnText(1), std::move(definitions), sortId, std::move(frontFields)};
   transaction.commit();
   return result;
 }
