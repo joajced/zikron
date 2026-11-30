@@ -31,6 +31,14 @@ Json::Value toJson(const std::vector<cards::FieldDefinition>& definitions) {
   return result;
 }
 
+Json::Value toJson(const decks::Deck& deck) {
+  Json::Value result;
+  result["id"] = Json::Int64{deck.getId()};
+  result["name"] = deck.getName();
+  result["icon"] = deck.getIcon();
+  return result;
+}
+
 Json::Value toJson(const cards::CardType& type) {
   Json::Value result;
   result["id"] = Json::Int64{type.getId()};
@@ -108,6 +116,12 @@ std::int64_t readId(const Json::Value& body, const char* key) {
 std::string readName(const Json::Value& body) {
   if (!body["name"].isString()) throw std::invalid_argument{"Expected a string name"};
   return body["name"].asString();
+}
+
+std::optional<std::string> readOptionalString(const Json::Value& body, const char* key) {
+  if (!body.isMember(key)) return std::nullopt;
+  if (!body[key].isString()) throw std::invalid_argument{std::string{"Expected a string "} + key};
+  return body[key].asString();
 }
 
 std::map<Uuid, std::string> readFields(const Json::Value& fields) {
@@ -348,37 +362,16 @@ void ApiController::getAllDecks(const drogon::HttpRequestPtr&, Callback&& callba
   enqueue(std::move(callback), drogon::k200OK, [this] {
     Json::Value result{Json::arrayValue};
     for (const auto& deck : deckService_.getAllDecks()) {
-      Json::Value item;
-      item["id"] = Json::Int64{deck.getId()};
-      item["name"] = deck.getName();
-      result.append(std::move(item));
+      result.append(toJson(deck));
     }
     return result;
   });
 }
 
 void ApiController::createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) const {
-  const auto json{request->getJsonObject()};
-
-  if (!json || !json->isObject() || !(*json)["name"].isString()) {
-    error(callback, drogon::k400BadRequest, "Expected a JSON object with a string name");
-    return;
-  }
-
-  auto name{(*json)["name"].asString()};
-  worker_.queueInLoop([this, name = std::move(name), callback = std::move(callback)] {
-    try {
-      const auto deck = deckService_.createDeck(name);
-      Json::Value body;
-      body["id"] = Json::Int64{deck.getId()};
-      body["name"] = deck.getName();
-      respond(callback, drogon::k201Created, body);
-    } catch (const std::invalid_argument& exception) {
-      error(callback, drogon::k400BadRequest, exception.what());
-    } catch (const std::exception& exception) {
-      LOG_ERROR << exception.what();
-      error(callback, drogon::k500InternalServerError, "Could not create deck");
-    }
+  enqueue(std::move(callback), drogon::k201Created, [this, body = requestBody(request)] {
+    requireObject(body);
+    return toJson(deckService_.createDeck(readName(body), readOptionalString(body, "icon").value_or("")));
   });
 }
 
@@ -396,34 +389,16 @@ void ApiController::getDeckReviewCounts(const drogon::HttpRequestPtr&, Callback&
   });
 }
 
-void ApiController::getDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
-  worker_.queueInLoop([this, id, callback = std::move(callback)] {
-    try {
-      // 1. Fetch deck
-      const auto foundDeck = deckService_.getDeckById(id);
-
-      // 2. Fetch fields from deck
-      Json::Value responseBody;
-      responseBody["id"] = foundDeck.getId();
-      responseBody["name"] = foundDeck.getName();
-      respond(callback, drogon::k200OK, responseBody);
-    } catch (const std::out_of_range& exception) {
-      error(callback, drogon::k404NotFound, exception.what());
-    } catch (const std::exception& exception) {
-      LOG_ERROR << exception.what();
-      error(callback, drogon::k500InternalServerError, exception.what());
-    }
+void ApiController::getDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    return toJson(deckService_.getDeckById(id));
   });
 }
 
-void ApiController::renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
+void ApiController::editDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
   enqueue(std::move(callback), drogon::k200OK, [this, id, body = requestBody(request)] {
     requireObject(body);
-    const auto deck = deckService_.renameDeck(id, readName(body));
-    Json::Value result;
-    result["id"] = Json::Int64{deck.getId()};
-    result["name"] = deck.getName();
-    return result;
+    return toJson(deckService_.editDeck(id, readOptionalString(body, "name"), readOptionalString(body, "icon")));
   });
 }
 

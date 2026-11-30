@@ -5,13 +5,12 @@
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, type Card, type CardType, type Deck } from '../lib/api';
+  import { request, type Card, type CardType, type Deck } from '../lib/api';
   import { sanitize, createCard } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
   type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified'> & { answer: string };
   type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
   let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
-  let icons = $state<Record<string,string>>({});
   const phases = [
     { id: '0', name: 'New', icon: 'fiber_new' }, { id: '1', name: 'Learning', icon: 'school' },
     { id: '2', name: 'Review', icon: 'calendar_clock' }
@@ -72,7 +71,6 @@
   async function choices() {
     [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks'),
       request<CardType[]>('/api/card-types'), request<string[]>('/api/tags')]);
-    icons = readStored(localStorage, 'zikron.deck-icons', {});
   }
   async function select(id: string, openMobile = true, internal = false) {
     if (!internal && (loading || !canLeave())) return;
@@ -278,7 +276,6 @@
     const deleted = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       decks = decks.filter(deck => deck.id !== id);
-      delete icons[id];
       checked.clear();
       ++listVersion; listController?.abort();
       ++detailVersion; detailController?.abort();
@@ -341,8 +338,8 @@
             <ListItem headline={item.name || '(empty tag)'} aria-current={filter.kind === group.kind && filter.value === item.id ? 'true' : undefined}
               onclick={() => setFilter(group.kind as Filter['kind'],item.id)}>
               {#snippet leading()}
-                {#if group.kind === 'deckId' && icons[item.id]}
-                  <Emoji value={icons[item.id]}/>
+                {#if group.kind === 'deckId' && 'icon' in item && item.icon}
+                  <Emoji value={item.icon}/>
                 {:else}
                   <span class="filter-item-icon"><Icon name={group.kind === 'reviewPhase' ? phases.find(phase => phase.id === item.id)!.icon : group.icon} size={20}/></span>
                 {/if}

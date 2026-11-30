@@ -2,7 +2,8 @@ CREATE TABLE decks (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   date_created INTEGER NOT NULL,
-  date_modified INTEGER NOT NULL
+  date_modified INTEGER NOT NULL,
+  icon TEXT NOT NULL DEFAULT '' CHECK (length(icon) <= 10 AND instr(icon, char(0)) = 0)
 );
 
 CREATE TABLE card_types (
@@ -55,4 +56,4 @@ CREATE INDEX cards_deck_due_date ON cards(deck_id, due_date, id);
 CREATE INDEX cards_deck_new ON cards(deck_id, date_created, id) WHERE due_date IS NULL;
 CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
 
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

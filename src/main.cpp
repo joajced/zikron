@@ -62,7 +62,7 @@ int main(int argc, char* argv[]) {
     drogon::app().setUploadPath(std::filesystem::absolute(uploadPath).string());
     drogon::app().addListener("127.0.0.1", static_cast<std::uint16_t>(port));
     drogon::app().setThreadNum(1);
-    drogon::app().setFileTypes({"html", "js", "css", "woff2"});
+    drogon::app().setFileTypes({"html", "js", "css", "woff2", "svg"});
     drogon::app().setImplicitPageEnable(false);
     std::println("Zikron: http://127.0.0.1:{}", port);
     drogon::app().run();

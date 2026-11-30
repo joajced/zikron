@@ -1,4 +1,4 @@
-export type Deck = { id: string; name: string };
+export type Deck = { id: string; name: string; icon: string };
 export type ReviewCounts = { newCards: number; learning: number; due: number };
 export type Card = {
   id: string; deckId: string; cardTypeId: string;

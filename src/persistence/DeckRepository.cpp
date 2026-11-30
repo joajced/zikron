@@ -11,8 +11,8 @@ bool DeckRepository::saveDeck(zikron::decks::Deck& deck) {
   lastError_.clear();
   const bool inserting = deck.getId() == 0;
   const auto sql = inserting
-    ? "INSERT INTO decks (name, date_created, date_modified) VALUES (?1, ?2, ?3)"
-    : "UPDATE decks SET name=?1, date_modified=?3 WHERE id=?4";
+    ? "INSERT INTO decks (name, date_created, date_modified, icon) VALUES (?1, ?2, ?3, ?4)"
+    : "UPDATE decks SET name=?1, date_modified=?3, icon=?4 WHERE id=?5";
   try {
     auto transaction = database_.beginTransaction();
     auto statement = database_.prepare(sql);
@@ -20,9 +20,10 @@ bool DeckRepository::saveDeck(zikron::decks::Deck& deck) {
     if (inserting) {
       statement.bindInt64(2, deck.getDateCreated().time_since_epoch().count());
     } else {
-      statement.bindInt64(4, deck.getId());
+      statement.bindInt64(5, deck.getId());
     }
     statement.bindInt64(3, deck.getDateModified().time_since_epoch().count());
+    statement.bindText(4, deck.getIcon());
     statement.execute();
 
     if (!inserting && database_.changedRows() == 0) {
@@ -30,7 +31,7 @@ bool DeckRepository::saveDeck(zikron::decks::Deck& deck) {
       return false;
     }
     decks::Deck saved{inserting ? database_.lastInsertId() : deck.getId(),
-                      deck.getName(), deck.getDateCreated(), deck.getDateModified()};
+                      deck.getName(), deck.getDateCreated(), deck.getDateModified(), deck.getIcon()};
     transaction.commit();
     deck = std::move(saved);
   } catch (const SqliteError& error) {
@@ -42,7 +43,7 @@ bool DeckRepository::saveDeck(zikron::decks::Deck& deck) {
 
 std::optional<zikron::decks::Deck> DeckRepository::findDeckById(std::int64_t id) {
   constexpr auto sql = R"sql(
-    SELECT id, name, date_created, date_modified FROM decks WHERE id = ?1
+    SELECT id, name, date_created, date_modified, icon FROM decks WHERE id = ?1
   )sql";
   auto statement = database_.prepare(sql);
   statement.bindInt64(1, id);
@@ -53,17 +54,17 @@ std::optional<zikron::decks::Deck> DeckRepository::findDeckById(std::int64_t id)
   return decks::Deck{
     statement.columnInt64(0), statement.columnText(1),
     decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}},
-    decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}};
+    decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}, statement.columnText(4)};
 }
 
 std::vector<decks::Deck> DeckRepository::findAllDecks() {
   auto statement = database_.prepare(
-    "SELECT id, name, date_created, date_modified FROM decks ORDER BY id");
+    "SELECT id, name, date_created, date_modified, icon FROM decks ORDER BY id");
   std::vector<decks::Deck> result;
   while (statement.step()) {
     result.emplace_back(statement.columnInt64(0), statement.columnText(1),
       decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(2)}},
-      decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}});
+      decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}, statement.columnText(4));
   }
   return result;
 }

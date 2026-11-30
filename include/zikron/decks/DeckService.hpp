@@ -11,11 +11,12 @@ public:
   /**
    * @brief Create a named deck and return it with its database-assigned ID.
    */
-  Deck createDeck(std::string name);
+  Deck createDeck(std::string name, std::string icon = {});
 
   std::vector<Deck> getAllDecks();
   Deck getDeckById(std::int64_t deckId);
-  Deck renameDeck(std::int64_t deckId, std::string name);
+  Deck editDeck(std::int64_t deckId, std::optional<std::string> name,
+                std::optional<std::string> icon = std::nullopt);
   void deleteDeck(std::int64_t deckId);
 
 private:

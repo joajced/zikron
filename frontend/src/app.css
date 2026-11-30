@@ -132,8 +132,6 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
 .form-stack > .m3-container, .form-stack .m3-container:has(> input), .form-stack .m3-container:has(> textarea) { min-width: 0; width: 100%; }
 .form-stack p { line-height: 1.5; }
 .emoji-input { display: flex; align-items: center; gap: 12px; }
-.emoji-picker { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; justify-items: center; }
-.emoji-picker .emoji-graphic { width: 24px; height: 24px; }
 .form-error { color: var(--m3c-error); font-size: 14px; line-height: 1.5; }
 .form-error { margin-top: 12px; }
 .notification-host .holder { z-index: 50; max-width: calc(100vw - 32px); }
@@ -183,6 +181,5 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .page-header { min-height: 64px; gap: 8px; padding-block: 8px; }
   .page-actions { flex-wrap: wrap; gap: 8px; }
   .overview-actions { justify-content: flex-end; }
-  .emoji-picker { grid-template-columns: repeat(4, 1fr); }
 }
 @media (max-height: 600px) { .sidebar .rail { padding-block: 4px 48px; overflow-y: auto; } }

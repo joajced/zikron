@@ -210,7 +210,7 @@ TEST_F(CardRepositoryTest, CollectionQueriesFilterAndOrderCompleteCards) {
   otherType.setSortFieldId(fieldId);
   ASSERT_TRUE(types.saveCardType(otherType));
   ASSERT_EQ(sqlite3_exec(inspection_,
-    "INSERT INTO decks VALUES (2, 'Other', 0, 0)", nullptr, nullptr, nullptr), SQLITE_OK);
+    "INSERT INTO decks (id, name, date_created, date_modified) VALUES (2, 'Other', 0, 0)", nullptr, nullptr, nullptr), SQLITE_OK);
   zikron::cards::Card first{1, 1};
   zikron::cards::Card second{1, otherType.getId()};
   zikron::cards::Card third{2, 1};
@@ -505,7 +505,7 @@ TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
             "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,memory_state,due_date,last_review_date");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
             "id,card_id,review_date,grade");
-  EXPECT_EQ(query("PRAGMA user_version"), "4");
+  EXPECT_EQ(query("PRAGMA user_version"), "5");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),

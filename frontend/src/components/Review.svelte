@@ -3,6 +3,7 @@
   import { Button, Dialog, Divider, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
   import { sanitize } from '../lib/cardContent';
+  import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import { request, readStored, writeStored, type Deck, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
@@ -17,7 +18,6 @@
   let decks = $state<Deck[]>([]);
   let counts = $state<Record<string, ReviewCounts> | null>(null);
   let countsVersion = 0;
-  let icons = $state<Record<string, string>>({});
   let types = $state<Record<string, CardType>>({});
   let loading = $state(true);
   let loadFailed = $state(false);
@@ -43,7 +43,6 @@
   let saving = $state(false);
   let dialogOpen = $state(false);
   const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
-  const emojis = ['🇩🇪', '🇹🇷', '🇮🇱', '🇬🇧', '🇫🇷', '🇪🇸', '🇯🇵', '🇰🇷', '📚', '🧠', '🧬', '💻', '🎵', '🌍', '✏️', '📐'];
   const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learn', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
   const ratings = [
     { key: '1', grade: 1, label: 'Again' },
@@ -239,7 +238,7 @@
   async function openDialog(kind: 'deck' | 'edit' | 'delete' | 'end', deck: Deck | null = null) {
     openMenu = null; studyMenuOpen = false; selectedDeck = deck;
     name = kind === 'edit' ? deck?.name ?? '' : '';
-    emoji = deck ? icons[deck.id] ?? '' : '';
+    emoji = deck?.icon ?? '';
     formError = ''; modal = kind;
     dialogOpen = true;
     await tick();
@@ -260,24 +259,27 @@
     try {
       if (modal === 'deck') {
         if (!name.trim()) throw new Error('Enter a deck name.');
-        const deck = await request<Deck>('/api/decks', { name: name.trim() });
-        decks = [...decks, deck]; icons[deck.id] = emoji.trim();
+        if (!isValidDeckIcon(emoji)) throw new Error('Enter a single emoji.');
+        const deck = await request<Deck>('/api/decks', { name: name.trim(), icon: emoji });
+        decks = [...decks, deck];
         snackbar('Deck created.', undefined, true);
       } else if (modal === 'edit' && selectedDeck) {
         const updatedName = name.trim();
         if (!updatedName) throw new Error('Enter a deck name.');
-        if (updatedName !== selectedDeck.name) {
-          const deck = await request<Deck>('/api/decks/' + selectedDeck.id, { name: updatedName }, 'PATCH');
+        if (!isValidDeckIcon(emoji)) throw new Error('Enter a single emoji.');
+        const changes: Partial<Pick<Deck, 'name' | 'icon'>> = {};
+        if (updatedName !== selectedDeck.name) changes.name = updatedName;
+        if (emoji !== selectedDeck.icon) changes.icon = emoji;
+        if (Object.keys(changes).length) {
+          const deck = await request<Deck>('/api/decks/' + selectedDeck.id, changes, 'PATCH');
           decks = decks.map(item => item.id === deck.id ? deck : item);
           if (session?.deck.id === deck.id) session.deck = deck;
         }
-        icons[selectedDeck.id] = emoji.trim();
         snackbar('Deck updated.', undefined, true);
       } else if (modal === 'delete' && selectedDeck) {
         const id = selectedDeck.id;
         await request<void>('/api/decks/' + id, undefined, 'DELETE');
         decks = decks.filter(deck => deck.id !== id);
-        delete icons[id];
         if (session?.deck.id === id) {
           resetReviewRequests();
           session = null;
@@ -286,7 +288,6 @@
         window.dispatchEvent(new CustomEvent('zikron-deck-deleted', { detail: id }));
         snackbar('Deck deleted.', undefined, true);
       }
-      writeStored(localStorage, 'zikron.deck-icons', icons);
       void loadCounts();
       saving = false; dialogOpen = false;
     } catch (error) { formError = message(error); }
@@ -368,7 +369,6 @@
     };
     window.addEventListener('zikron-card-deleted', deleted);
     window.addEventListener('zikron-card-updated', updated);
-    icons = readStored(localStorage, 'zikron.deck-icons', {});
     savedSession = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
     void loadDecks();
     return () => {
@@ -415,7 +415,7 @@
             <div class="deck-grid deck-row" role="row">
               <div class="deck-name" role="cell">
                 <span class="deck-icon">
-                  {#if icons[deck.id]}<Emoji value={icons[deck.id]} />{:else}<Icon name="cards_stack" />{/if}
+                  {#if deck.icon}<Emoji value={deck.icon} />{:else}<Icon name="cards_stack" />{/if}
                 </span>
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
@@ -458,7 +458,7 @@
     <header class="study-header">
       <h2 class="deck-name study-deck-name">
         <span class="study-deck-icon">
-          {#if icons[session.deck.id]}<Emoji value={icons[session.deck.id]} />{:else}<Icon name="cards_stack" />{/if}
+          {#if session.deck.icon}<Emoji value={session.deck.icon} />{:else}<Icon name="cards_stack" />{/if}
         </span>
         <bdi class="deck-title">{session.deck.name}</bdi>
       </h2>
@@ -547,15 +547,10 @@
     {/if}
     {#if modal === 'deck' || modal === 'edit'}
       <div class="emoji-input">
-        <TextFieldOutlined label="Emoji icon (optional)" bind:value={emoji} maxlength={16} autocomplete="off" disabled={saving} />
+        <TextFieldOutlined label="Emoji icon (optional)" bind:value={emoji} autocomplete="off" disabled={saving} />
         <Button variant="text" onclick={() => { emoji = ''; }} disabled={saving}>Remove</Button>
       </div>
-      <div class="emoji-picker" aria-label="Choose an emoji">
-        {#each emojis as icon}
-          <Button variant={emoji === icon ? 'tonal' : 'text'} iconType="full" aria-pressed={emoji === icon}
-            aria-label={'Use ' + icon} onclick={() => { emoji = icon; }} disabled={saving}><Emoji value={icon} /></Button>
-        {/each}
-      </div>
+
     {/if}
     {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
   </form>

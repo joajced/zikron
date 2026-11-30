@@ -177,7 +177,7 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 4;
+  constexpr std::int64_t schemaVersion = 5;
   std::int64_t version;
   {
     auto statement = prepare("PRAGMA user_version");
@@ -216,12 +216,20 @@ void SqliteDatabase::initializeSchema() {
       UPDATE cards SET review_phase=2 WHERE last_review_date IS NOT NULL;
       PRAGMA user_version = 4;
     )sql");
+    version = 4;
+  }
+  if (version == 4) {
+    execute(R"sql(
+      ALTER TABLE decks ADD COLUMN icon TEXT NOT NULL DEFAULT ''
+        CHECK (length(icon) <= 10 AND instr(icon, char(0)) = 0);
+      PRAGMA user_version = 5;
+    )sql");
     transaction.commit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 4"};
+    throw std::runtime_error{"Incompatible database schema; expected version 5"};
   }
   execute(schemaSql);
   execute(R"sql(

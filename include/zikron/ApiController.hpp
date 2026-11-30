@@ -62,7 +62,7 @@ public:
   ADD_METHOD_TO(ApiController::getDeckReviewCounts, "/api/decks/review-counts", drogon::Get);
 
   ADD_METHOD_TO(ApiController::getDeck,             "/api/decks/{id}", drogon::Get);
-  ADD_METHOD_TO(ApiController::renameDeck,          "/api/decks/{id}", drogon::Patch);
+  ADD_METHOD_TO(ApiController::editDeck,          "/api/decks/{id}", drogon::Patch);
   ADD_METHOD_TO(ApiController::deleteDeck,          "/api/decks/{id}", drogon::Delete);
 
   ADD_METHOD_TO(ApiController::getAllCardsInDeck,   "/api/decks/{id}/cards", drogon::Get);
@@ -103,7 +103,7 @@ public:
   void getDeckReviewCounts(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
-  void renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
+  void editDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void deleteDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getAllCardsInDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getNextCardInDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;

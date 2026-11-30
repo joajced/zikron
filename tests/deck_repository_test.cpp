@@ -83,7 +83,7 @@ TEST_F(DeckRepositoryTest, AssignsIdsAndUpdatesWithoutDuplicates) {
 
 TEST_F(DeckRepositoryTest, ServiceCreatesDecksThatCardsCanReferenceWith64BitIds) {
   ASSERT_EQ(sqlite3_exec(inspection_,
-    "INSERT INTO decks VALUES (2147483648, 'Large ID', 0, 0)",
+    "INSERT INTO decks (id, name, date_created, date_modified) VALUES (2147483648, 'Large ID', 0, 0)",
     nullptr, nullptr, nullptr), SQLITE_OK);
   zikron::decks::DeckService service{*repository_};
   const auto deck = service.createDeck("Vocabulary");
@@ -132,22 +132,92 @@ TEST_F(DeckRepositoryTest, ListsDecksWithStableIdsNamesAndTimestamps) {
   EXPECT_EQ(service.getAllDecks().size(), decks.size());
 }
 
-TEST_F(DeckRepositoryTest, ServiceRenamesWithoutChangingIdentityOrCards) {
+TEST_F(DeckRepositoryTest, ServiceEditsWithoutChangingIdentityOrCards) {
   zikron::decks::DeckService service{*repository_};
   const auto deck = service.createDeck("Original");
   const auto created = deck.getDateCreated();
   zikron::persistence::CardRepository cards{*database_};
   zikron::cards::Card card{deck.getId(), 1};
   ASSERT_TRUE(cards.saveCard(card));
-  const auto renamed = service.renameDeck(deck.getId(), "French's vocabulary");
+  const auto renamed = service.editDeck(deck.getId(), "French's vocabulary");
   EXPECT_EQ(renamed.getId(), deck.getId());
   EXPECT_EQ(renamed.getDateCreated(), created);
   EXPECT_EQ(repository_->findDeckById(deck.getId())->getName(), "French's vocabulary");
   EXPECT_TRUE(cards.findCardById(card.getId()));
-  EXPECT_THROW(service.renameDeck(deck.getId(), " \t\n"), std::invalid_argument);
-  EXPECT_THROW(service.renameDeck(999, "Missing"), std::out_of_range);
-  EXPECT_THROW(service.renameDeck(0, "Invalid"), std::invalid_argument);
+  EXPECT_THROW(service.editDeck(deck.getId(), " \t\n"), std::invalid_argument);
+  EXPECT_THROW(service.editDeck(999, "Missing"), std::out_of_range);
+  EXPECT_THROW(service.editDeck(0, "Invalid"), std::invalid_argument);
   EXPECT_EQ(repository_->findDeckById(deck.getId())->getName(), "French's vocabulary");
+}
+
+TEST_F(DeckRepositoryTest, PersistsIconsAndSupportsPartialEdits) {
+  zikron::decks::DeckService service{*repository_};
+  auto deck = service.createDeck("Language", "🇩🇪");
+  const auto id = deck.getId();
+  const auto created = deck.getDateCreated();
+  EXPECT_EQ(deck.getIcon(), "🇩🇪");
+  auto edited = service.editDeck(id, "German");
+  EXPECT_EQ(edited.getIcon(), "🇩🇪");
+  edited = service.editDeck(id, std::nullopt, "👩🏽‍💻");
+  EXPECT_EQ(edited.getName(), "German");
+  EXPECT_EQ(edited.getIcon(), "👩🏽‍💻");
+  reopenDatabase();
+  {
+    zikron::decks::DeckService reopened{*repository_};
+    const auto saved = reopened.getDeckById(id);
+    EXPECT_EQ(saved.getIcon(), "👩🏽‍💻");
+    EXPECT_EQ(saved.getDateCreated(), created);
+    EXPECT_EQ(reopened.getAllDecks().back().getIcon(), "👩🏽‍💻");
+    EXPECT_THROW(reopened.editDeck(id, "Invalid change", "word"), std::invalid_argument);
+    EXPECT_EQ(reopened.getDeckById(id).getName(), "German");
+    EXPECT_EQ(reopened.getDeckById(id).getIcon(), "👩🏽‍💻");
+    EXPECT_THROW(reopened.editDeck(id, std::nullopt, std::nullopt), std::invalid_argument);
+    EXPECT_EQ(reopened.editDeck(id, std::nullopt, "").getIcon(), "");
+  }
+  reopenDatabase();
+  EXPECT_TRUE(repository_->findDeckById(id)->getIcon().empty());
+}
+
+TEST_F(DeckRepositoryTest, ValidatesOneSupportedEmojiWithAtMostTenCodePoints) {
+  zikron::decks::DeckService service{*repository_};
+  const std::string longest = "🧑🏻‍❤️‍💋‍🧑🏼";
+  const std::vector<std::string> accepted{"", "📚", "🇮🇱", "👍🏽", "👨‍👩‍👧‍👦", "❤️", "❤", "1️⃣", longest};
+  for (const auto& icon : accepted) {
+    const auto deck = service.createDeck("Emoji", icon);
+    EXPECT_EQ(repository_->findDeckById(deck.getId())->getIcon(), icon);
+  }
+  const std::vector<std::string> rejected{
+    "text", "1", "#", "😀😀", "🇩", "😀 text", " 😀", "😀 ",
+    longest + "😀", "\xC0\xAF", std::string{"😀\0", 5}, "\xED\xA0\x80", "🏽"
+  };
+  for (const auto& icon : rejected) {
+    EXPECT_THROW(service.createDeck("Invalid", icon), std::invalid_argument);
+  }
+  EXPECT_EQ(query("SELECT count(*) FROM decks"), std::to_string(accepted.size() + 1));
+  EXPECT_NE(sqlite3_exec(inspection_, "UPDATE decks SET icon='abcdefghijk' WHERE id=1", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_NE(sqlite3_exec(inspection_, "UPDATE decks SET icon=char(0) WHERE id=1", nullptr, nullptr, nullptr), SQLITE_OK);
+}
+
+TEST_F(DeckRepositoryTest, UpgradingVersionFourPreservesExistingDecksAndCards) {
+  zikron::decks::Deck deck{"Vocabulary"};
+  ASSERT_TRUE(repository_->saveDeck(deck));
+  zikron::cards::Card card{deck.getId(), 1};
+  {
+    zikron::persistence::CardRepository cards{*database_};
+    ASSERT_TRUE(cards.saveCard(card));
+  }
+  database_->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
+  database_->prepare("PRAGMA user_version=4").execute();
+  reopenDatabase();
+  EXPECT_EQ(query("PRAGMA user_version"), "5");
+  const auto loaded = repository_->findDeckById(deck.getId());
+  ASSERT_TRUE(loaded);
+  EXPECT_EQ(loaded->getName(), deck.getName());
+  EXPECT_EQ(loaded->getDateCreated(), deck.getDateCreated());
+  EXPECT_EQ(loaded->getDateModified(), deck.getDateModified());
+  EXPECT_TRUE(loaded->getIcon().empty());
+  zikron::persistence::CardRepository cards{*database_};
+  EXPECT_TRUE(cards.findCardById(card.getId()));
 }
 
 TEST_F(DeckRepositoryTest, DeletingDeckRemovesOnlyItsCardsAtomically) {

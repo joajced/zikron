@@ -1,0 +1,5 @@
+#pragma once
+
+namespace zikron::decks {
+inline constexpr char emojiManifest[] = R"zikron_emoji(@ZIKRON_EMOJI_MANIFEST@)zikron_emoji";
+}

@@ -119,7 +119,7 @@ Send JSON bodies with `Content-Type: application/json`.
 
 |POST
 |/api/decks
-|Create a deck with `name`
+|Create a deck with `name` and optional `icon`
 
 |GET
 |/api/decks/{id}
@@ -127,7 +127,7 @@ Send JSON bodies with `Content-Type: application/json`.
 
 |PATCH
 |/api/decks/{id}
-|Rename a deck with `name`
+|Edit a deck with `name`, `icon`, or both
 
 |DELETE
 |/api/decks/{id}
@@ -149,6 +149,11 @@ Send JSON bodies with `Content-Type: application/json`.
 |/api/tags
 |List distinct stored tags
 |===
+
+Deck responses contain `id`, `name`, and `icon`.
+The icon is an empty string for the default deck glyph or a single emoji of up to 10 Unicode code points supported by Noto Emoji 2.051 and Unicode 17.0.
+On creation, omitting `icon` selects the default glyph. On `PATCH /api/decks/{id}`, omitted properties retain their current values; send `icon: ""` to remove an icon.
+Invalid emoji sequences, non-string properties, and edits without a name or icon return HTTP 400.
 
 Deck and card-type IDs are positive database-assigned integers. Card and field IDs are UUID strings.
 Field contents are HTML values in an object keyed by field UUID.
