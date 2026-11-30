@@ -132,6 +132,33 @@ TEST_F(DeckRepositoryTest, ListsDecksWithStableIdsNamesAndTimestamps) {
   EXPECT_EQ(service.getAllDecks().size(), decks.size());
 }
 
+TEST_F(DeckRepositoryTest, HidesOnlyTheEmptyDefaultDeckWhenRequested) {
+  zikron::decks::DeckService decks{*repository_};
+  zikron::persistence::CardRepository cards{*database_};
+
+  ASSERT_EQ(decks.getAllDecks(false).size(), 1);
+  EXPECT_EQ(decks.getAllDecks(false).front().getId(), 1);
+  const auto other = decks.createDeck("Vocabulary");
+  ASSERT_EQ(decks.getAllDecks().size(), 2);
+  ASSERT_EQ(decks.getAllDecks(false).size(), 1);
+  EXPECT_EQ(decks.getAllDecks(false).front().getId(), other.getId());
+
+  zikron::cards::Card card{1, 1};
+  card.setDueDate(TimestampSecs{std::chrono::seconds{4102444800LL}});
+  ASSERT_TRUE(cards.saveCard(card));
+  EXPECT_EQ(decks.getAllDecks(false).size(), 2);
+  ASSERT_TRUE(cards.deleteCard(card.getId()));
+  ASSERT_EQ(decks.getAllDecks(false).size(), 1);
+  EXPECT_EQ(decks.getAllDecks(false).front().getId(), other.getId());
+
+  decks.editDeck(1, "Renamed");
+  EXPECT_EQ(decks.getAllDecks(false).size(), 2);
+  decks.editDeck(1, "Default");
+  decks.deleteDeck(other.getId());
+  ASSERT_EQ(decks.getAllDecks(false).size(), 1);
+  EXPECT_EQ(decks.getAllDecks(false).front().getId(), 1);
+}
+
 TEST_F(DeckRepositoryTest, ServiceEditsWithoutChangingIdentityOrCards) {
   zikron::decks::DeckService service{*repository_};
   const auto deck = service.createDeck("Original");

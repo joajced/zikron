@@ -57,9 +57,15 @@ std::optional<zikron::decks::Deck> DeckRepository::findDeckById(std::int64_t id)
     decks::TimestampSecs{std::chrono::seconds{statement.columnInt64(3)}}, statement.columnText(4)};
 }
 
-std::vector<decks::Deck> DeckRepository::findAllDecks() {
-  auto statement = database_.prepare(
-    "SELECT id, name, date_created, date_modified, icon FROM decks ORDER BY id");
+std::vector<decks::Deck> DeckRepository::findAllDecks(bool includeEmptyDefault) {
+  auto statement = database_.prepare(R"sql(
+    SELECT id, name, date_created, date_modified, icon FROM decks
+    WHERE ?1 OR id<>1 OR name<>'Default'
+      OR EXISTS (SELECT 1 FROM cards WHERE deck_id=decks.id)
+      OR NOT EXISTS (SELECT 1 FROM decks AS other WHERE other.id<>decks.id)
+    ORDER BY id
+  )sql");
+  statement.bindInt64(1, includeEmptyDefault);
   std::vector<decks::Deck> result;
   while (statement.step()) {
     result.emplace_back(statement.columnInt64(0), statement.columnText(1),

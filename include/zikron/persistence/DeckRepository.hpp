@@ -29,7 +29,7 @@ public:
    */
   std::optional<zikron::decks::Deck> findDeckById(std::int64_t id);
 
-  std::vector<decks::Deck> findAllDecks();
+  std::vector<decks::Deck> findAllDecks(bool includeEmptyDefault = true);
 
   bool deleteDeck(std::int64_t id);
 

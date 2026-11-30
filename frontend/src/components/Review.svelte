@@ -62,7 +62,7 @@
   async function loadDecks() {
     loading = true; loadFailed = false;
     try {
-      decks = await request<Deck[]>('/api/decks');
+      decks = await request<Deck[]>('/api/decks?includeEmptyDefault=false');
       const saved = savedSession;
       savedSession = null;
       if (saved && typeof saved.deckId === 'string') {
@@ -80,8 +80,14 @@
   async function loadCounts() {
     const version = ++countsVersion;
     try {
-      const result = await request<Record<string, ReviewCounts>>('/api/decks/review-counts');
-      if (version === countsVersion) counts = result;
+      const [result, visibleDecks] = await Promise.all([
+        request<Record<string, ReviewCounts>>('/api/decks/review-counts'),
+        view === 'decks' ? request<Deck[]>('/api/decks?includeEmptyDefault=false') : Promise.resolve(null)
+      ]);
+      if (version === countsVersion) {
+        counts = result;
+        if (visibleDecks) decks = visibleDecks;
+      }
     } catch (error) {
       if (version !== countsVersion) return;
       counts = null;

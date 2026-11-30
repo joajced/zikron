@@ -151,6 +151,7 @@ Send JSON bodies with `Content-Type: application/json`.
 |===
 
 Deck responses contain `id`, `name`, and `icon`.
+`GET /api/decks?includeEmptyDefault=false` omits the empty Default deck (ID 1) when another deck exists.
 The icon is an empty string for the default deck glyph or a single emoji of up to 10 Unicode code points supported by Noto Emoji 2.051 and Unicode 17.0.
 On creation, omitting `icon` selects the default glyph. On `PATCH /api/decks/{id}`, omitted properties retain their current values; send `icon: ""` to remove an icon.
 Invalid emoji sequences, non-string properties, and edits without a name or icon return HTTP 400.

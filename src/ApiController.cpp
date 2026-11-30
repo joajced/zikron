@@ -358,10 +358,17 @@ void ApiController::deleteFieldForType(const drogon::HttpRequestPtr&, Callback&&
   });
 }
 
-void ApiController::getAllDecks(const drogon::HttpRequestPtr&, Callback&& callback) const {
-  enqueue(std::move(callback), drogon::k200OK, [this] {
+void ApiController::getAllDecks(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, params = request->getParameters()] {
+    bool includeEmptyDefault = true;
+    if (const auto parameter = params.find("includeEmptyDefault"); parameter != params.end()) {
+      if (parameter->second != "true" && parameter->second != "false") {
+        throw std::invalid_argument{"Expected includeEmptyDefault=true or false"};
+      }
+      includeEmptyDefault = parameter->second == "true";
+    }
     Json::Value result{Json::arrayValue};
-    for (const auto& deck : deckService_.getAllDecks()) {
+    for (const auto& deck : deckService_.getAllDecks(includeEmptyDefault)) {
       result.append(toJson(deck));
     }
     return result;

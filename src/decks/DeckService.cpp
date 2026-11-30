@@ -31,8 +31,8 @@ Deck DeckService::editDeck(std::int64_t deckId, std::optional<std::string> name,
   return deck;
 }
 
-std::vector<Deck> DeckService::getAllDecks() {
-  return deckRepository_.findAllDecks();
+std::vector<Deck> DeckService::getAllDecks(bool includeEmptyDefault) {
+  return deckRepository_.findAllDecks(includeEmptyDefault);
 }
 
 Deck DeckService::getDeckById(std::int64_t deckId) {

@@ -69,8 +69,12 @@
     return true;
   }
   async function choices() {
-    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks'),
+    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks?includeEmptyDefault=false'),
       request<CardType[]>('/api/card-types'), request<string[]>('/api/tags')]);
+    if (filter.kind === 'deckId' && !decks.some(deck => deck.id === filter.value)) {
+      filter = { kind: 'all', value: '' };
+      checked.clear();
+    }
   }
   async function select(id: string, openMobile = true, internal = false) {
     if (!internal && (loading || !canLeave())) return;
