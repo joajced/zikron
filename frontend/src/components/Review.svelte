@@ -118,7 +118,7 @@
   }
 
   async function startSession(deck: Deck, saved?: SavedSession) {
-    if (submittingReview) return;
+    if (submittingReview || loadingCard) return;
     openMenu = null;
     resetReviewRequests();
     types = {};
@@ -128,8 +128,14 @@
       reviewed: Number.isSafeInteger(reviewed) && reviewed >= 0 ? reviewed : 0,
       revealed: false
     };
-    view = 'study';
+    if (saved) view = 'study';
     await loadNextCard(saved);
+    if (!saved && session && !session.card && !reviewFailure) {
+      session = null;
+      if (active) snackbar('No cards available for review', undefined, true);
+      return;
+    }
+    view = 'study';
   }
 
   async function loadNextCard(position?: CardPosition) {
