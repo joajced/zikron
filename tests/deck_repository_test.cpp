@@ -83,7 +83,7 @@ TEST_F(DeckRepositoryTest, AssignsIdsAndUpdatesWithoutDuplicates) {
 
 TEST_F(DeckRepositoryTest, ServiceCreatesDecksThatCardsCanReferenceWith64BitIds) {
   ASSERT_EQ(sqlite3_exec(inspection_,
-    "INSERT INTO decks (id, name, date_created, date_modified) VALUES (2147483648, 'Large ID', 0, 0)",
+    "INSERT INTO deck_options_groups (id, config) SELECT 2147483648, config FROM deck_options_groups WHERE id=1; INSERT INTO decks (id, name, date_created, date_modified, deck_options_group_id) VALUES (2147483648, 'Large ID', 0, 0, 2147483648)",
     nullptr, nullptr, nullptr), SQLITE_OK);
   zikron::decks::DeckService service{*repository_};
   const auto deck = service.createDeck("Vocabulary");
@@ -102,6 +102,7 @@ TEST_F(DeckRepositoryTest, FailedSavesPreserveIdentityAndReportErrors) {
     "CREATE TRIGGER reject_deck BEFORE INSERT ON decks BEGIN SELECT RAISE(ABORT, 'Rejected'); END",
     nullptr, nullptr, nullptr), SQLITE_OK);
   EXPECT_FALSE(repository_->saveDeck(deck));
+  EXPECT_EQ(query("SELECT count(*) FROM deck_options_groups"), "1");
   EXPECT_EQ(deck.getId(), 0);
   EXPECT_FALSE(repository_->getLastError().empty());
   ASSERT_EQ(sqlite3_exec(inspection_, "DROP TRIGGER reject_deck", nullptr, nullptr, nullptr), SQLITE_OK);
@@ -111,6 +112,32 @@ TEST_F(DeckRepositoryTest, FailedSavesPreserveIdentityAndReportErrors) {
   EXPECT_FALSE(repository_->saveDeck(deck));
   EXPECT_FALSE(repository_->getLastError().empty());
   EXPECT_EQ(query("SELECT count(*) FROM decks"), "1");
+}
+
+TEST_F(DeckRepositoryTest, OptionsBelongToEachDeckAndSurviveRenameAndReopening) {
+  zikron::decks::DeckService service{*repository_};
+  auto deck = service.createDeck("Hebrew");
+  auto other = service.createDeck("Turkish");
+  EXPECT_NE(deck.getDeckOptionsGroupId(), other.getDeckOptionsGroupId());
+  const auto original = service.getDeckOptions(deck.getId());
+  EXPECT_EQ(original.id, deck.getDeckOptionsGroupId());
+  EXPECT_EQ(original.name, "Hebrew");
+  EXPECT_EQ(original.newCardsPerDay, 20);
+  EXPECT_EQ(original.maximumReviewsPerDay, 200);
+  const auto edited = service.editDeckOptions(deck.getId(), 0, std::nullopt);
+  EXPECT_EQ(edited.newCardsPerDay, 0);
+  EXPECT_EQ(edited.maximumReviewsPerDay, 200);
+  EXPECT_THROW(service.editDeckOptions(deck.getId(), -1, 20), std::invalid_argument);
+  EXPECT_EQ(service.getDeckOptions(other.getId()).newCardsPerDay, 20);
+  service.editDeck(deck.getId(), "Modern Hebrew");
+  reopenDatabase();
+  zikron::decks::DeckService reopened{*repository_};
+  EXPECT_EQ(reopened.getDeckOptions(deck.getId()).name, "Modern Hebrew");
+  EXPECT_EQ(reopened.getDeckOptions(deck.getId()).newCardsPerDay, 0);
+  EXPECT_EQ(reopened.getDeckOptions(deck.getId()).id, original.id);
+  reopened.deleteDeck(deck.getId());
+  EXPECT_THROW(reopened.getDeckOptions(deck.getId()), std::out_of_range);
+  EXPECT_EQ(query("SELECT count(*) FROM deck_options_groups"), "2");
 }
 
 TEST_F(DeckRepositoryTest, ListsDecksWithStableIdsNamesAndTimestamps) {
@@ -233,11 +260,16 @@ TEST_F(DeckRepositoryTest, UpgradingVersionFourPreservesExistingDecksAndCards) {
     zikron::persistence::CardRepository cards{*database_};
     ASSERT_TRUE(cards.saveCard(card));
   }
+  database_->prepare("DROP INDEX decks_options_group").execute();
+  database_->prepare("ALTER TABLE decks DROP COLUMN deck_options_group_id").execute();
+  database_->prepare("DROP TABLE deck_options_groups").execute();
+  database_->prepare("DROP INDEX review_history_review_date").execute();
+  database_->prepare("ALTER TABLE review_history DROP COLUMN previous_phase").execute();
   database_->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
   database_->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
   database_->prepare("PRAGMA user_version=4").execute();
   reopenDatabase();
-  EXPECT_EQ(query("PRAGMA user_version"), "7");
+  EXPECT_EQ(query("PRAGMA user_version"), "8");
   const auto loaded = repository_->findDeckById(deck.getId());
   ASSERT_TRUE(loaded);
   EXPECT_EQ(loaded->getName(), deck.getName());

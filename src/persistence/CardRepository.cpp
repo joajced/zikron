@@ -121,7 +121,7 @@ cards::Card CardRepository::readCard(const SqliteStatement& statement) {
     card.setTags(serialization::tagsFromJson(serialization::parse(statement.columnText(6))));
     card.setSortField(statement.columnText(7));
     const auto phase = statement.columnInt64(8);
-    if (phase < 0 || phase > 3) throw std::invalid_argument{"Invalid stored review phase"};
+    if (phase < 0 || phase > 2) throw std::invalid_argument{"Invalid stored review phase"};
     card.setReviewPhase(static_cast<review::ReviewPhase>(phase));
     if (!statement.isNull(9)) {
       card.setMemoryState(serialization::memoryFromJson(serialization::parse(statement.columnText(9))));
@@ -145,19 +145,20 @@ std::optional<cards::Card> CardRepository::findCardById(const Uuid& id) {
   return readCard(statement);
 }
 
-std::optional<cards::Card> CardRepository::findNextDueCard(std::int64_t deckId, TimestampSecs now) {
+std::optional<cards::Card> CardRepository::findNextDueCard(std::int64_t deckId, TimestampSecs now, bool allowReviews) {
   const auto sql = std::string{selectCard}
-    + " WHERE deck_id=?1 AND due_date<=?2 ORDER BY due_date, id LIMIT 1";
+    + " WHERE deck_id=?1 AND due_date<=?2 AND (review_phase=1 OR (?3 AND review_phase=2)) ORDER BY due_date, id LIMIT 1";
   auto statement = database_.prepare(sql.c_str());
   statement.bindInt64(1, deckId);
   statement.bindInt64(2, now.time_since_epoch().count());
+  statement.bindInt64(3, allowReviews);
   if (!statement.step()) return std::nullopt;
   return readCard(statement);
 }
 
 std::optional<cards::Card> CardRepository::findNextNewCard(std::int64_t deckId) {
   const auto sql = std::string{selectCard}
-    + " WHERE deck_id=?1 AND due_date IS NULL ORDER BY date_created, id LIMIT 1";
+    + " WHERE deck_id=?1 AND due_date IS NULL AND review_phase=0 ORDER BY date_created, id LIMIT 1";
   auto statement = database_.prepare(sql.c_str());
   statement.bindInt64(1, deckId);
   if (!statement.step()) return std::nullopt;
@@ -191,16 +192,19 @@ CardRepository::SaveError CardRepository::getLastSaveError() const noexcept {
 }
 
 
-std::map<std::int64_t, review::ReviewCounts> CardRepository::countCardsForReview(TimestampSecs dueBefore) {
-  auto statement = database_.prepare(R"sql(
+std::map<std::int64_t, review::ReviewCounts> CardRepository::countCardsForReview(TimestampSecs dueBefore, std::optional<std::int64_t> deckId) {
+  auto sql = std::string{R"sql(
     SELECT decks.id,
       count(CASE WHEN cards.review_phase=0 THEN 1 END),
       count(CASE WHEN cards.review_phase=1 AND cards.due_date<?1 THEN 1 END),
       count(CASE WHEN cards.review_phase=2 AND cards.due_date<?1 THEN 1 END)
     FROM decks LEFT JOIN cards ON cards.deck_id=decks.id
-    GROUP BY decks.id
-  )sql");
+  )sql"};
+  if (deckId) sql += " WHERE decks.id=?2";
+  sql += " GROUP BY decks.id";
+  auto statement = database_.prepare(sql.c_str());
   statement.bindInt64(1, dueBefore.time_since_epoch().count());
+  if (deckId) statement.bindInt64(2, *deckId);
   std::map<std::int64_t, review::ReviewCounts> result;
   while (statement.step()) {
     result.emplace(statement.columnInt64(0), review::ReviewCounts{

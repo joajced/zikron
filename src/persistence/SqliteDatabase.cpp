@@ -2,6 +2,7 @@
 #include <sqlite3.h>
 #include <zikron/Uuid.hpp>
 #include "Schema.hpp"
+#include "DeckOptionsConfig.hpp"
 
 namespace zikron::persistence {
 namespace {
@@ -115,8 +116,9 @@ SqliteDatabase::SqliteDatabase(const std::filesystem::path& databasePath) {
   if (sqlite3_busy_timeout(connection_.get(), 5'000) != SQLITE_OK) {
     throwSqliteError(connection_.get());
   }
-  execute("PRAGMA foreign_keys = ON");
+  execute("PRAGMA foreign_keys = OFF");
   initializeSchema();
+  execute("PRAGMA foreign_keys = ON");
 }
 
 void SqliteDatabase::ConnectionDeleter::operator()(sqlite3* connection) const noexcept {
@@ -177,7 +179,12 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 7;
+  constexpr std::int64_t schemaVersion = 8;
+  const auto verifyAndCommit = [&] {
+    auto check = prepare("PRAGMA foreign_key_check");
+    if (check.step()) throw std::runtime_error{"Database schema contains invalid foreign keys"};
+    transaction.commit();
+  };
   std::int64_t version;
   {
     auto statement = prepare("PRAGMA user_version");
@@ -243,17 +250,53 @@ void SqliteDatabase::initializeSchema() {
       ALTER TABLE cards RENAME COLUMN merged_review_phase TO review_phase;
       PRAGMA user_version = 7;
     )sql");
-    transaction.commit();
+    version = 7;
+  }
+  if (version == 7) {
+    execute(R"sql(
+      CREATE TABLE deck_options_groups (
+        id INTEGER PRIMARY KEY,
+        config TEXT NOT NULL CHECK (CASE WHEN json_valid(config) THEN json_type(config) = 'object' ELSE 0 END)
+      );
+    )sql");
+    {
+      auto groups = prepare("INSERT INTO deck_options_groups (id, config) SELECT id, ?1 FROM decks");
+      groups.bindText(1, deckOptionsConfig());
+      groups.execute();
+    }
+    execute(R"sql(
+      CREATE TABLE decks_new (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        date_created INTEGER NOT NULL,
+        date_modified INTEGER NOT NULL,
+        icon TEXT NOT NULL DEFAULT '' CHECK (length(icon) <= 10 AND instr(icon, char(0)) = 0),
+        deck_options_group_id INTEGER NOT NULL REFERENCES deck_options_groups(id)
+      );
+      INSERT INTO decks_new SELECT id, name, date_created, date_modified, icon, id FROM decks;
+      DROP TABLE decks;
+      ALTER TABLE decks_new RENAME TO decks;
+      CREATE UNIQUE INDEX decks_options_group ON decks(deck_options_group_id);
+      ALTER TABLE review_history ADD COLUMN previous_phase INTEGER CHECK (previous_phase IN (0, 1, 2));
+      CREATE INDEX review_history_review_date ON review_history(review_date);
+      PRAGMA user_version = 8;
+    )sql");
+    verifyAndCommit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 7"};
+    throw std::runtime_error{"Incompatible database schema; expected version 8"};
   }
   execute(schemaSql);
+  {
+    auto group = prepare("INSERT INTO deck_options_groups (id, config) VALUES (1, ?1)");
+    group.bindText(1, deckOptionsConfig());
+    group.execute();
+  }
   execute(R"sql(
-    INSERT INTO decks (id, name, date_created, date_modified)
-    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER));
+    INSERT INTO decks (id, name, date_created, date_modified, deck_options_group_id)
+    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER), 1);
     INSERT INTO card_types (id, name) VALUES (1, 'Basic');
   )sql");
   std::optional<Uuid> frontId;
@@ -271,7 +314,7 @@ void SqliteDatabase::initializeSchema() {
   auto selectFront = prepare("UPDATE card_types SET sort_field_id=?1 WHERE id=1");
   selectFront.bindText(1, frontId->toString());
   selectFront.execute();
-  transaction.commit();
+  verifyAndCommit();
 }
 void SqliteDatabase::execute(const char* sql) {
   if (sqlite3_exec(connection_.get(), sql, nullptr, nullptr, nullptr) != SQLITE_OK) {

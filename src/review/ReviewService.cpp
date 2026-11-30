@@ -3,37 +3,79 @@
 #include <ctime>
 
 namespace zikron::review {
+namespace {
 
-ReviewService::ReviewService(cards::CardService& cardService,
-                             persistence::ReviewHistoryRepository& historyRepository,
-                             persistence::SqliteDatabase& database) noexcept
-  : cardService_{cardService}
-  , reviewHistoryRepository_{historyRepository}
-  , database_{database}
-{}
+struct ReviewDay {
+  TimestampSecs start;
+  TimestampSecs end;
+};
 
-std::map<std::int64_t, ReviewCounts> ReviewService::getDeckReviewCounts(TimestampSecs now) const {
+ReviewDay reviewDay(TimestampSecs now) {
   const auto timestamp = std::chrono::system_clock::to_time_t(now);
   std::tm localDate{};
   if (!localtime_r(&timestamp, &localDate)) {
     throw std::runtime_error{"Cannot determine the local review day"};
   }
-  ++localDate.tm_mday;
-  localDate.tm_hour = 0;
-  localDate.tm_min = 0;
-  localDate.tm_sec = 0;
+  localDate.tm_hour = localDate.tm_min = localDate.tm_sec = 0;
   localDate.tm_isdst = -1;
-  const auto midnight = std::mktime(&localDate);
-  if (midnight == -1) throw std::runtime_error{"Cannot determine the next local midnight"};
-  const auto dueBefore = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::from_time_t(midnight));
-  return cardService_.getReviewCounts(dueBefore);
+  auto nextDate = localDate;
+  ++nextDate.tm_mday;
+  const auto start = std::mktime(&localDate);
+  const auto end = std::mktime(&nextDate);
+  if (start == -1 || end == -1) throw std::runtime_error{"Cannot determine review day boundaries"};
+  using Clock = std::chrono::system_clock;
+  return {std::chrono::floor<std::chrono::seconds>(Clock::from_time_t(start)),
+          std::chrono::floor<std::chrono::seconds>(Clock::from_time_t(end))};
+}
+
+struct DailyBudget {
+  std::int64_t newCards;
+  std::int64_t reviews;
+};
+
+DailyBudget remainingBudget(const decks::DeckOptionsGroup& options, DailyReviewUsage used,
+                            std::int64_t dueToday) {
+  const auto reviews = std::max<std::int64_t>(0, options.maximumReviewsPerDay - used.reviews);
+  const auto newCards = std::max<std::int64_t>(0, options.newCardsPerDay - used.newCards);
+  return {std::min(newCards, std::max<std::int64_t>(0, reviews - dueToday)), reviews};
+}
+
+}
+
+
+ReviewService::ReviewService(cards::CardService& cardService, decks::DeckService& deckService,
+                             persistence::ReviewHistoryRepository& historyRepository,
+                             persistence::SqliteDatabase& database) noexcept
+  : cardService_{cardService}
+  , deckService_{deckService}
+  , reviewHistoryRepository_{historyRepository}
+  , database_{database}
+{}
+
+std::map<std::int64_t, ReviewCounts> ReviewService::getDeckReviewCounts(TimestampSecs now) const {
+  const auto day = reviewDay(now);
+  auto counts = cardService_.getReviewCounts(day.end);
+  const auto options = deckService_.getAllDeckOptions();
+  auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end);
+  for (auto& [id, count] : counts) {
+    const auto budget = remainingBudget(options.at(id), usage[id], count.due);
+    count.newCards = std::min(count.newCards, budget.newCards);
+    count.due = std::min(count.due, budget.reviews);
+  }
+  return counts;
 }
 
 std::optional<cards::Card> ReviewService::getNextCard(std::int64_t deckId, TimestampSecs now) const {
-  if (auto card = cardService_.getNextDueCard(deckId, now)) {
+  const auto options = deckService_.getDeckOptions(deckId);
+  const auto day = reviewDay(now);
+  const auto counts = cardService_.getReviewCounts(day.end, deckId);
+  auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
+  const auto budget = remainingBudget(options, usage[deckId], counts.at(deckId).due);
+  if (auto card = cardService_.getNextDueCard(deckId, now, budget.reviews > 0)) {
     return card;
   }
-  return cardService_.getNextNewCard(deckId);
+  if (budget.newCards > 0) return cardService_.getNextNewCard(deckId);
+  return std::nullopt;
 }
 
 std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
@@ -62,8 +104,20 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
     throw std::logic_error{"Card memory state and last review date must both be present or absent"};
   }
 
-  const ScheduledReview result{calculateOutcome(card, reviewDate, grade)};
   const auto previousPhase = card.getReviewPhase();
+  if (previousPhase != ReviewPhase::Learning) {
+    const auto deckId = card.getDeckId();
+    const auto options = deckService_.getDeckOptions(deckId);
+    const auto day = reviewDay(reviewDate);
+    auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
+    const auto counts = cardService_.getReviewCounts(day.end, deckId);
+    const auto budget = remainingBudget(options, usage[deckId], counts.at(deckId).due);
+    if ((previousPhase == ReviewPhase::New && budget.newCards == 0)
+        || (previousPhase == ReviewPhase::Review && budget.reviews == 0)) {
+      throw ReviewLimitError{"Daily review limit reached. Refresh to continue."};
+    }
+  }
+  const ScheduledReview result{calculateOutcome(card, reviewDate, grade)};
   auto phase = ReviewPhase::Review;
   if (grade == Grade::Again
       || (previousPhase != ReviewPhase::Review && grade != Grade::Easy
@@ -76,7 +130,7 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   card.setDueDate(result.dueDate);
 
   cardService_.saveCard(card, transaction);
-  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade}, transaction);
+  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade, previousPhase}, transaction);
   transaction.commit();
 
   return result;

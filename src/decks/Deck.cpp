@@ -34,18 +34,24 @@ Deck::Deck(std::string name, std::string icon)
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
   , icon_{validateIcon(std::move(icon))}
+  , deckOptionsGroupId_{0}
 {}
 
-Deck::Deck(std::int64_t id, std::string name, TimestampSecs dateCreated, TimestampSecs dateModified, std::string icon)
+Deck::Deck(std::int64_t id, std::string name, TimestampSecs dateCreated, TimestampSecs dateModified, std::string icon, std::int64_t deckOptionsGroupId)
   : id_{id}
   , name_{std::move(name)}
   , dateCreated_{dateCreated}
   , dateModified_{dateModified}
   , icon_{validateIcon(std::move(icon))}
+  , deckOptionsGroupId_{deckOptionsGroupId}
 {}
 
 std::int64_t Deck::getId() const noexcept {
   return id_;
+}
+
+std::int64_t Deck::getDeckOptionsGroupId() const noexcept {
+  return deckOptionsGroupId_;
 }
 
 const std::string& Deck::getName() const noexcept {

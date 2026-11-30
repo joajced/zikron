@@ -22,6 +22,8 @@ protected:
     service.reset();
     historyRepository.reset();
     cardService.reset();
+    deckService.reset();
+    deckRepository.reset();
     cardTypes.reset();
     repository.reset();
     database.reset();
@@ -30,18 +32,30 @@ protected:
     cardTypes = std::make_unique<persistence::CardTypeRepository>(*database);
     cardService = std::make_unique<cards::CardService>(*repository, *cardTypes);
     historyRepository = std::make_unique<persistence::ReviewHistoryRepository>(*database);
-    service = std::make_unique<ReviewService>(*cardService, *historyRepository, *database);
+    deckRepository = std::make_unique<persistence::DeckRepository>(*database);
+    deckService = std::make_unique<decks::DeckService>(*deckRepository);
+    service = std::make_unique<ReviewService>(*cardService, *deckService, *historyRepository, *database);
   }
 
   void TearDown() override {
     service.reset();
     historyRepository.reset();
     cardService.reset();
+    deckService.reset();
+    deckRepository.reset();
     cardTypes.reset();
     repository.reset();
     database.reset();
     std::error_code error;
     std::filesystem::remove(path, error);
+  }
+
+  void downgradeOptionsSchema() {
+    database->prepare("DROP INDEX decks_options_group").execute();
+    database->prepare("ALTER TABLE decks DROP COLUMN deck_options_group_id").execute();
+    database->prepare("DROP TABLE deck_options_groups").execute();
+    database->prepare("DROP INDEX review_history_review_date").execute();
+    database->prepare("ALTER TABLE review_history DROP COLUMN previous_phase").execute();
   }
 
   std::int64_t historyCount() {
@@ -55,6 +69,8 @@ protected:
   std::unique_ptr<persistence::CardRepository> repository;
   std::unique_ptr<persistence::CardTypeRepository> cardTypes;
   std::unique_ptr<cards::CardService> cardService;
+  std::unique_ptr<persistence::DeckRepository> deckRepository;
+  std::unique_ptr<decks::DeckService> deckService;
   std::unique_ptr<persistence::ReviewHistoryRepository> historyRepository;
   std::unique_ptr<ReviewService> service;
   cards::Card card{1, 1};
@@ -97,6 +113,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionThreeAssignsPhaseAndPreservesCardsAndH
   cards::Card unreviewed{1, 1};
   ASSERT_TRUE(repository->saveCard(unreviewed));
   const auto result = service->submitReview(card.getId(), now, Grade::Good);
+  downgradeOptionsSchema();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
   database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
@@ -123,6 +140,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionSixMergesPhasesWithoutChangingHistoryO
   ASSERT_TRUE(repository->saveCard(newCard));
   ASSERT_TRUE(repository->saveCard(learningCard));
   ASSERT_TRUE(repository->saveCard(reviewCard));
+  downgradeOptionsSchema();
   // Recreate the version-six constraint and restore an old phase-3 card.
   {
     auto transaction = database->beginTransaction();
@@ -160,6 +178,101 @@ TEST_F(ReviewServiceTest, UpgradingVersionSixMergesPhasesWithoutChangingHistoryO
   reopen();
   EXPECT_EQ(historyCount(), 1);
   EXPECT_EQ(repository->findCardById(card.getId())->getReviewPhase(), ReviewPhase::Learning);
+}
+
+TEST_F(ReviewServiceTest, SharedDailyBudgetReservesReviewsAndAllowsLearning) {
+  deckService->editDeckOptions(1, 2, 2);
+  auto due = cardService->createCard(1, 1, {}, {});
+  due.setReviewPhase(ReviewPhase::Review);
+  due.setDueDate(now + seconds{1});
+  ASSERT_TRUE(repository->saveCard(due));
+  auto extra = cardService->createCard(1, 1, {}, {});
+  auto counts = service->getDeckReviewCounts(now).at(1);
+  EXPECT_EQ(counts.newCards, 1);
+  EXPECT_EQ(counts.due, 1);
+  ASSERT_TRUE(service->getNextCard(1, now));
+  const auto first = *service->getNextCard(1, now);
+  ASSERT_EQ(first.getReviewPhase(), ReviewPhase::New);
+  service->submitReview(first.getId(), now, Grade::Good);
+  EXPECT_EQ(service->getDeckReviewCounts(now).at(1).newCards, 0);
+  EXPECT_FALSE(service->getNextCard(1, now));
+  const auto otherNew = first.getId() == card.getId() ? extra.getId() : card.getId();
+  EXPECT_THROW(service->submitReview(otherNew, now, Grade::Good), ReviewLimitError);
+  EXPECT_EQ(historyCount(), 1);
+  ASSERT_EQ(service->getNextCard(1, now + seconds{1})->getId(), due.getId());
+  const auto outcome = service->submitReview(due.getId(), now + seconds{1}, Grade::Again);
+  EXPECT_EQ(service->getDeckReviewCounts(now).at(1).due, 0);
+  EXPECT_THROW(service->submitReview(otherNew, now + seconds{2}, Grade::Good), ReviewLimitError);
+  ASSERT_EQ(service->getNextCard(1, outcome.dueDate)->getId(), due.getId());
+  service->submitReview(due.getId(), outcome.dueDate, Grade::Easy);
+  EXPECT_EQ(historyCount(), 3);
+  const auto dayLater = now + hours{48};
+  EXPECT_GE(service->getDeckReviewCounts(dayLater).at(1).newCards, 0);
+  deckService->editDeckOptions(1, 2, 200);
+  EXPECT_EQ(service->getDeckReviewCounts(dayLater).at(1).newCards, 1);
+}
+
+TEST_F(ReviewServiceTest, NewLimitResetsAtMidnightAndIsIndependentPerDeck) {
+  deckService->editDeckOptions(1, 1, 200);
+  auto extra = cardService->createCard(1, 1, {}, {});
+  auto otherDeck = deckService->createDeck("Other");
+  deckService->editDeckOptions(otherDeck.getId(), 1, 1);
+  auto other = cardService->createCard(otherDeck.getId(), 1, {}, {});
+  service->submitReview(card.getId(), now, Grade::Good);
+  EXPECT_THROW(service->submitReview(extra.getId(), now, Grade::Good), ReviewLimitError);
+  ASSERT_TRUE(service->getNextCard(otherDeck.getId(), now));
+  service->submitReview(other.getId(), now, Grade::Good);
+  EXPECT_EQ(service->getDeckReviewCounts(now).at(otherDeck.getId()).newCards, 0);
+  const auto timestamp = system_clock::to_time_t(now);
+  std::tm midnight{};
+  ASSERT_NE(localtime_r(&timestamp, &midnight), nullptr);
+  ++midnight.tm_mday;
+  midnight.tm_hour = midnight.tm_min = midnight.tm_sec = 0;
+  midnight.tm_isdst = -1;
+  auto nextDay = floor<seconds>(system_clock::from_time_t(std::mktime(&midnight)));
+  EXPECT_EQ(service->getDeckReviewCounts(nextDay - seconds{1}).at(1).newCards, 0);
+  EXPECT_EQ(service->getDeckReviewCounts(nextDay).at(1).newCards, 1);
+  reopen();
+  EXPECT_EQ(service->getDeckReviewCounts(now).at(1).newCards, 0);
+  EXPECT_EQ(service->getDeckReviewCounts(nextDay).at(1).newCards, 1);
+}
+
+TEST_F(ReviewServiceTest, ZeroLimitsStillAllowDueLearningAndFailedHistoryDoesNotConsumeBudget) {
+  deckService->editDeckOptions(1, 1, 1);
+  database->prepare("CREATE TRIGGER fail_budget_history BEFORE INSERT ON review_history BEGIN SELECT RAISE(ABORT, 'failed'); END").execute();
+  EXPECT_THROW(service->submitReview(card.getId(), now, Grade::Good), persistence::SqliteError);
+  EXPECT_EQ(service->getDeckReviewCounts(now).at(1).newCards, 1);
+  EXPECT_EQ(historyCount(), 0);
+  database->prepare("DROP TRIGGER fail_budget_history").execute();
+  const auto learned = service->submitReview(card.getId(), now, Grade::Again);
+  deckService->editDeckOptions(1, 0, 0);
+  auto extra = cardService->createCard(1, 1, {}, {});
+  EXPECT_THROW(service->submitReview(extra.getId(), now, Grade::Good), ReviewLimitError);
+  ASSERT_TRUE(service->getNextCard(1, learned.dueDate));
+  EXPECT_EQ(service->getNextCard(1, learned.dueDate)->getId(), card.getId());
+  service->submitReview(card.getId(), learned.dueDate, Grade::Easy);
+  EXPECT_EQ(historyCount(), 2);
+}
+
+TEST_F(ReviewServiceTest, UpgradeSevenPreservesHistoryAndCreatesIndependentOptions) {
+  const auto other = deckService->createDeck("Other");
+  const auto answer = service->submitReview(card.getId(), now, Grade::Good);
+  downgradeOptionsSchema();
+  database->prepare("PRAGMA user_version=7").execute();
+  reopen();
+  const auto firstOptions = deckService->getDeckOptions(1);
+  const auto otherOptions = deckService->getDeckOptions(other.getId());
+  EXPECT_NE(firstOptions.id, otherOptions.id);
+  EXPECT_EQ(firstOptions.newCardsPerDay, 20);
+  EXPECT_EQ(otherOptions.maximumReviewsPerDay, 200);
+  EXPECT_EQ(historyCount(), 1);
+  EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), answer.dueDate);
+  auto history = database->prepare("SELECT previous_phase FROM review_history");
+  ASSERT_TRUE(history.step());
+  EXPECT_TRUE(history.isNull(0));
+  EXPECT_TRUE(historyRepository->countDailyUsage(now - hours{1}, now + hours{1}).empty());
+  auto check = database->prepare("PRAGMA foreign_key_check");
+  EXPECT_FALSE(check.step());
 }
 
 TEST_F(ReviewServiceTest, DeckCountsIncludeLaterTodayAndExcludeTheNextDay) {
@@ -248,7 +361,7 @@ TEST_F(ReviewServiceTest, SelectsDueThenNewCardsInStableOrder) {
   const auto create = [&](const char* id, std::int64_t deckId, TimestampSecs created,
                           std::optional<TimestampSecs> due) {
     cards::Card result{Uuid::fromString(id), deckId, 1, created, created};
-    if (due) result.setDueDate(*due);
+    if (due) { result.setDueDate(*due); result.setReviewPhase(ReviewPhase::Review); }
     if (!repository->saveCard(result)) throw std::runtime_error{repository->getLastError()};
     return result.getId();
   };
@@ -495,6 +608,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
   const auto type = cardTypes->findCardTypeById(1);
   ASSERT_TRUE(type);
   const auto definitions = type->getFieldDefinitions();
+  downgradeOptionsSchema();
   database->prepare("DROP TABLE review_history").execute();
   database->prepare("DROP INDEX cards_deck_due_date").execute();
   database->prepare("DROP INDEX cards_deck_new").execute();
@@ -524,6 +638,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
   const auto first = service->submitReview(card.getId(), now, Grade::Good);
   database->prepare("DROP INDEX cards_deck_due_date").execute();
   database->prepare("DROP INDEX cards_deck_new").execute();
+  downgradeOptionsSchema();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
   database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
@@ -532,7 +647,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
   reopen();
   auto version = database->prepare("PRAGMA user_version");
   ASSERT_TRUE(version.step());
-  EXPECT_EQ(version.columnInt64(0), 7);
+  EXPECT_EQ(version.columnInt64(0), 8);
   EXPECT_EQ(historyCount(), 1);
   EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), first.dueDate);
   EXPECT_FALSE(service->getNextCard(1, now));
@@ -552,9 +667,9 @@ TEST_F(ReviewServiceTest, CardAndDeckDeletionCascadeToHistory) {
 
 TEST_F(ReviewServiceTest, HistoryRejectsInvalidGradesAndReferences) {
   auto transaction = database->beginTransaction();
-  EXPECT_THROW(historyRepository->addEntry(ReviewHistoryEntry{card.getId(), now, static_cast<Grade>(0)}, transaction),
+  EXPECT_THROW(historyRepository->addEntry(ReviewHistoryEntry{card.getId(), now, static_cast<Grade>(0), ReviewPhase::New}, transaction),
                persistence::SqliteError);
-  EXPECT_THROW(historyRepository->addEntry(ReviewHistoryEntry{Uuid::generateV4(), now, Grade::Good}, transaction),
+  EXPECT_THROW(historyRepository->addEntry(ReviewHistoryEntry{Uuid::generateV4(), now, Grade::Good, ReviewPhase::New}, transaction),
                persistence::SqliteError);
   EXPECT_EQ(historyCount(), 0);
 }

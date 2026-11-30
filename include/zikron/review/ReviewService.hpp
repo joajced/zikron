@@ -1,6 +1,7 @@
 #pragma once
 
 #include <zikron/cards/CardService.hpp>
+#include <zikron/decks/DeckService.hpp>
 #include <zikron/persistence/ReviewHistoryRepository.hpp>
 #include <zikron/review/Fsrs7.hpp>
 
@@ -23,12 +24,17 @@ public:
   using std::runtime_error::runtime_error;
 };
 
+class ReviewLimitError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
 /**
  * @brief Coordinates review session management and scheduling.
  */
 class ReviewService {
 public:
-  ReviewService(cards::CardService& cardService,
+  ReviewService(cards::CardService& cardService, decks::DeckService& deckService,
                 persistence::ReviewHistoryRepository& historyRepository,
                 persistence::SqliteDatabase& database) noexcept;
 
@@ -42,6 +48,7 @@ private:
   ScheduledReview calculateOutcome(const cards::Card& card, TimestampSecs reviewDate, Grade grade) const;
 
   cards::CardService& cardService_;
+  decks::DeckService& deckService_;
   persistence::ReviewHistoryRepository& reviewHistoryRepository_;
   persistence::SqliteDatabase& database_;
   Fsrs7 fsrs7_;

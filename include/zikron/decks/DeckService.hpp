@@ -18,6 +18,10 @@ public:
   Deck editDeck(std::int64_t deckId, std::optional<std::string> name,
                 std::optional<std::string> icon = std::nullopt);
   void deleteDeck(std::int64_t deckId);
+  DeckOptionsGroup getDeckOptions(std::int64_t deckId);
+  std::map<std::int64_t, DeckOptionsGroup> getAllDeckOptions();
+  DeckOptionsGroup editDeckOptions(std::int64_t deckId, std::optional<std::int32_t> newCardsPerDay,
+                                   std::optional<std::int32_t> maximumReviewsPerDay);
 
 private:
   zikron::persistence::DeckRepository& deckRepository_;

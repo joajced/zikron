@@ -14,12 +14,12 @@ public:
    */
   Card createCard(std::int64_t deckId, std::int64_t cardTypeId,
                   std::map<Uuid, std::string> fields, std::set<std::string> tags);
-  std::map<std::int64_t, review::ReviewCounts> getReviewCounts(TimestampSecs dueBefore);
+  std::map<std::int64_t, review::ReviewCounts> getReviewCounts(TimestampSecs dueBefore, std::optional<std::int64_t> deckId = std::nullopt);
   CardPage browseCards(const BrowseQuery& query);
   void deleteCard(const Uuid& id);
   std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
-  std::optional<Card> getNextDueCard(std::int64_t deckId, TimestampSecs now);
+  std::optional<Card> getNextDueCard(std::int64_t deckId, TimestampSecs now, bool allowReviews = true);
   std::optional<Card> getNextNewCard(std::int64_t deckId);
   void saveCard(Card& card);
   void saveCard(Card& card, const persistence::SqliteTransaction& transaction);

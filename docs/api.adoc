@@ -14,9 +14,19 @@ Application paths are defined in link:../src/main.cpp[main.cpp].
 
 `GET /api/decks/review-counts` returns an object keyed by deck ID strings.
 Each entry contains `newCards`, `learning`, and `due`, including zeros for empty decks.
-New counts all cards in phase New. Learn counts Learning cards scheduled before the next local midnight.
-Due counts Review cards scheduled before that same boundary, including overdue cards.
+New counts remaining new cards within both daily limits. Learn counts Learning cards scheduled before the next local midnight and is not constrained by daily limits.
+Due counts Review cards scheduled before that same boundary, including overdue cards, capped by the remaining shared maximum-review budget.
 The day boundary uses the server's local time zone. Cards become reviewable when their individual due times arrive.
+
+== Deck options
+
+Each deck has its own options group, referenced by `deckOptionsGroupId`.
+New groups default to 20 new cards and 200 maximum reviews per day.
+`GET /api/decks/{id}/options` returns the group ID, derived deck name, `config` (daily limits), and read-only `scheduling` defaults (desired retention and FSRS parameters).
+`PATCH /api/decks/{id}/options` accepts either or both of `newCardsPerDay` and `maximumReviewsPerDay` as nonnegative integers.
+New and Review answers each consume one slot in the maximum-review budget; New answers also consume the new-card budget. Learning answers consume neither.
+Reviews due today reserve capacity before introducing new cards. Usage is calculated from review history in the server's local day; deleted history no longer contributes.
+An exhausted budget returns HTTP 409 when an ineligible answer is submitted.
 
 == Review phase
 
@@ -136,6 +146,14 @@ Send JSON bodies with `Content-Type: application/json`.
 |DELETE
 |/api/decks/{id}
 |Delete a deck and all of its cards
+
+|GET
+|/api/decks/{id}/options
+|Get deck options and read-only scheduling defaults
+
+|PATCH
+|/api/decks/{id}/options
+|Update daily limits
 
 |GET
 |/api/decks/{id}/cards

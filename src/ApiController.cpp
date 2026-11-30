@@ -36,6 +36,20 @@ Json::Value toJson(const decks::Deck& deck) {
   result["id"] = Json::Int64{deck.getId()};
   result["name"] = deck.getName();
   result["icon"] = deck.getIcon();
+  result["deckOptionsGroupId"] = Json::Int64{deck.getDeckOptionsGroupId()};
+  return result;
+}
+
+Json::Value toJson(const decks::DeckOptionsGroup& options) {
+  Json::Value result;
+  result["id"] = Json::Int64{options.id};
+  result["name"] = options.name;
+  result["config"]["newCardsPerDay"] = options.newCardsPerDay;
+  result["config"]["maximumReviewsPerDay"] = options.maximumReviewsPerDay;
+  result["scheduling"]["desiredRetention"] = review::DEFAULT_DESIRED_RETENTION;
+  auto& parameters = result["scheduling"]["fsrsParameters"];
+  parameters = Json::Value{Json::arrayValue};
+  for (const auto value : review::DEFAULT_PARAMETERS) parameters.append(value);
   return result;
 }
 
@@ -432,6 +446,29 @@ void ApiController::deleteDeck(const drogon::HttpRequestPtr&, Callback&& callbac
   });
 }
 
+void ApiController::getDeckOptions(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    return toJson(deckService_.getDeckOptions(id));
+  });
+}
+
+void ApiController::editDeckOptions(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id, body = requestBody(request)] {
+    requireObject(body);
+    std::optional<std::int32_t> newCardsPerDay, maximumReviewsPerDay;
+    for (const auto& key : body.getMemberNames()) {
+      const auto& value = body[key];
+      if (!value.isIntegral() || !value.isInt() || value.asInt() < 0) {
+        throw std::invalid_argument{"Daily limits must be nonnegative integers"};
+      }
+      if (key == "newCardsPerDay") newCardsPerDay = value.asInt();
+      else if (key == "maximumReviewsPerDay") maximumReviewsPerDay = value.asInt();
+      else throw std::invalid_argument{"Unknown or read-only deck option"};
+    }
+    return toJson(deckService_.editDeckOptions(id, newCardsPerDay, maximumReviewsPerDay));
+  });
+}
+
 void ApiController::getAllCardsInDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
   enqueue(std::move(callback), drogon::k200OK, [this, id] {
     return toJson(cardService_.getCardsByDeckId(id));
@@ -503,6 +540,8 @@ void ApiController::enqueue(Callback callback, drogon::HttpStatusCode status,
       error(callback, drogon::k400BadRequest, exception.what());
     } catch (const std::out_of_range& exception) {
       error(callback, drogon::k404NotFound, exception.what());
+    } catch (const review::ReviewLimitError& exception) {
+      error(callback, drogon::k409Conflict, exception.what());
     } catch (const review::StaleReviewError& exception) {
       error(callback, drogon::k409Conflict, exception.what());
     } catch (const std::exception& exception) {

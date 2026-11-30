@@ -1,6 +1,7 @@
 #pragma once
 
 #include <zikron/review/Grade.hpp>
+#include <zikron/review/ReviewPhase.hpp>
 #include <zikron/Uuid.hpp>
 
 using Clock = std::chrono::system_clock;
@@ -10,23 +11,26 @@ namespace zikron::review {
 
 class ReviewHistoryEntry {
 public:
-  explicit ReviewHistoryEntry(Uuid cardId, TimestampSecs reviewDate, Grade grade);
+  explicit ReviewHistoryEntry(Uuid cardId, TimestampSecs reviewDate, Grade grade, ReviewPhase previousPhase);
 
   Uuid getId() const noexcept;
   Uuid getCardId() const noexcept;
   TimestampSecs getReviewDate() const noexcept;
   Grade getGrade() const noexcept;
+  ReviewPhase getPreviousPhase() const noexcept;
 
   void setId(Uuid id);
   void setCardId(Uuid cardId);
   void setReviewDate(TimestampSecs reviewDate);
   void setGrade(Grade grade);
+  void setPreviousPhase(ReviewPhase previousPhase);
 
 private:
   Uuid id_;
   Uuid cardId_;
   TimestampSecs reviewDate_;
   Grade grade_;
+  ReviewPhase previousPhase_;
 };
 
 }

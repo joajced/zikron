@@ -1,4 +1,9 @@
-export type Deck = { id: string; name: string; icon: string };
+export type Deck = { id: string; name: string; icon: string; deckOptionsGroupId: string };
+export type DeckOptionsGroup = {
+  id: string; name: string;
+  config: { newCardsPerDay: number; maximumReviewsPerDay: number };
+  scheduling: { desiredRetention: number; fsrsParameters: number[] };
+};
 export type ReviewCounts = { newCards: number; learning: number; due: number };
 export type Card = {
   id: string; deckId: string; cardTypeId: string;
@@ -40,7 +45,7 @@ export async function request<T>(path: string, body?: unknown, method: 'GET' | '
   if (response.status === 204) return undefined as T;
   // Preserve SQLite's 64-bit identifiers without rounding in JavaScript.
   return JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) => {
-    if (['id', 'deckId', 'cardTypeId'].includes(key) && typeof value === 'number') {
+    if (['id', 'deckId', 'cardTypeId', 'deckOptionsGroupId'].includes(key) && typeof value === 'number') {
       if (!context?.source && !Number.isSafeInteger(value)) throw new Error('Unsupported numeric identifier.');
       return context?.source ?? String(value);
     }

@@ -6,7 +6,7 @@
   import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, writeStored, type Deck, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
+  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
   type Session = { deck: Deck; card: Card | null; reviewed: number; revealed: boolean };
@@ -35,14 +35,19 @@
   let studyMenuOpen = $state(false);
   let ready = $state(false);
   let savedSession: SavedSession | null = null;
-  let modal = $state<'deck' | 'edit' | 'delete' | 'end' | null>(null);
+  let modal = $state<'deck' | 'edit' | 'options' | 'delete' | 'end' | null>(null);
   let selectedDeck = $state<Deck | null>(null);
   let name = $state('');
   let emoji = $state('');
   let formError = $state('');
   let saving = $state(false);
+  let options = $state<DeckOptionsGroup | null>(null);
+  let newCardsPerDay = $state<number | undefined>(undefined);
+  let maximumReviewsPerDay = $state<number | undefined>(undefined);
+  let loadingOptions = $state(false);
+  let optionsVersion = 0;
   let dialogOpen = $state(false);
-  const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
+  const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'options' ? 'Deck options' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
   const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learn', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
   const ratings = [
     { key: '1', grade: 1, label: 'Again' },
@@ -247,20 +252,39 @@
     }
   }
 
-  async function openDialog(kind: 'deck' | 'edit' | 'delete' | 'end', deck: Deck | null = null) {
+  async function openDialog(kind: 'deck' | 'edit' | 'options' | 'delete' | 'end', deck: Deck | null = null) {
     openMenu = null; studyMenuOpen = false; selectedDeck = deck;
     name = kind === 'edit' ? deck?.name ?? '' : '';
     emoji = deck?.icon ?? '';
     formError = ''; modal = kind;
+    options = null;
+    loadingOptions = kind === 'options';
+    const version = ++optionsVersion;
     dialogOpen = true;
     await tick();
+    if (kind === 'options' && deck) {
+      try {
+        const result = await request<DeckOptionsGroup>('/api/decks/' + deck.id + '/options');
+        if (version !== optionsVersion) return;
+        options = result;
+        newCardsPerDay = result.config.newCardsPerDay;
+        maximumReviewsPerDay = result.config.maximumReviewsPerDay;
+      } catch (error) {
+        if (version === optionsVersion) formError = message(error);
+      } finally {
+        if (version === optionsVersion) loadingOptions = false;
+      }
+      await tick();
+      if (version === optionsVersion) document.querySelector<HTMLInputElement>('#review-dialog input:not(:disabled)')?.focus();
+      return;
+    }
     if (kind === 'delete' || kind === 'end') document.getElementById('cancel-review-dialog')?.focus();
     else document.querySelector<HTMLInputElement>('#review-dialog input')?.focus();
   }
   function closeDialog() { if (!saving) dialogOpen = false; }
 
   async function submit() {
-    if (saving) return;
+    if (saving || (modal === 'options' && (loadingOptions || !options))) return;
     if (modal === 'end') {
       if (submittingReview) return;
       resetReviewRequests();
@@ -288,6 +312,16 @@
           if (session?.deck.id === deck.id) session.deck = deck;
         }
         snackbar('Deck updated.', undefined, true);
+      } else if (modal === 'options' && selectedDeck && options) {
+        if (newCardsPerDay === undefined || maximumReviewsPerDay === undefined
+            || ![newCardsPerDay, maximumReviewsPerDay].every(value =>
+              Number.isInteger(value) && value >= 0 && value <= 2147483647)) {
+          throw new Error('Enter nonnegative whole numbers for the daily limits.');
+        }
+        await request<DeckOptionsGroup>('/api/decks/' + selectedDeck.id + '/options', {
+          newCardsPerDay, maximumReviewsPerDay
+        }, 'PATCH');
+        snackbar('Deck options saved.', undefined, true);
       } else if (modal === 'delete' && selectedDeck) {
         const id = selectedDeck.id;
         await request<void>('/api/decks/' + id, undefined, 'DELETE');
@@ -451,7 +485,7 @@
                   <div id={'deck-menu-' + deck.id} class="context-menu" class:opens-up={menuAbove} role="group" aria-label={deck.name + ' options'} tabindex="-1">
                     <Menu>
                       <MenuItem icon={materialIcon('edit')} onclick={() => openDialog('edit', deck)}>Edit deck</MenuItem>
-                      <MenuItem icon={materialIcon('settings')} disabled onclick={() => {}}>Deck options</MenuItem>
+                      <MenuItem icon={materialIcon('settings')} onclick={() => openDialog('options', deck)}>Deck options</MenuItem>
                       <MenuItem icon={materialIcon('download')} disabled onclick={() => {}}>Export</MenuItem>
                       <Divider />
                       <div class="danger-menu-item"><MenuItem icon={materialIcon('delete')} onclick={() => openDialog('delete', deck)}>Delete</MenuItem></div>
@@ -547,12 +581,42 @@
 {/if}
 
 <Dialog id="review-dialog" headline={dialogTitle} aria-label={dialogTitle} bind:open={dialogOpen} closedby="closerequest"
-  onclose={() => { modal = null; }} oncancel={(event) => { if (saving) event.preventDefault(); }}>
+  onclose={() => { modal = null; ++optionsVersion; }} oncancel={(event) => { if (saving) event.preventDefault(); }}>
   <form id="review-form" class="form-stack" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
     {#if modal === 'deck' || modal === 'edit'}
       <TextFieldOutlined label="Deck name" bind:value={name} required autocomplete="off" disabled={saving} />
     {/if}
-    {#if modal === 'end'}
+    {#if modal === 'options'}
+      <p class="deck-options-name"><bdi>{selectedDeck?.name}</bdi></p>
+      {#if loadingOptions}
+        <p class="muted" role="status">Loading deck options…</p>
+      {:else if options}
+        <section class="deck-options-section" aria-labelledby="daily-limits-heading">
+          <h2 id="daily-limits-heading">Daily limits</h2>
+          <div class="deck-option-row">
+            <label for="new-cards-per-day">New cards per day</label>
+            <input id="new-cards-per-day" type="number" min="0" max="2147483647" step="1"
+              bind:value={newCardsPerDay} required disabled={saving} />
+          </div>
+          <div class="deck-option-row">
+            <label for="maximum-reviews-per-day">Maximum reviews per day</label>
+            <input id="maximum-reviews-per-day" type="number" min="0" max="2147483647" step="1"
+              bind:value={maximumReviewsPerDay} required disabled={saving} />
+          </div>
+        </section>
+        <section class="deck-options-section" aria-labelledby="scheduling-heading">
+          <h2 id="scheduling-heading">Scheduling</h2>
+          <div class="deck-option-row">
+            <label for="desired-retention">Desired retention</label>
+            <input id="desired-retention" value={(options.scheduling.desiredRetention * 100).toLocaleString() + '%'} disabled />
+          </div>
+          <div class="deck-option-row">
+            <label for="fsrs-parameters">FSRS parameters</label>
+            <textarea id="fsrs-parameters" value={options.scheduling.fsrsParameters.join(', ')} rows={6} disabled></textarea>
+          </div>
+        </section>
+      {/if}
+    {:else if modal === 'end'}
       <p>End the current review session? Your submitted reviews are already saved.</p>
     {:else if modal === 'delete'}
       <p>Deleting <strong><bdi>{selectedDeck?.name}</bdi></strong> will permanently remove the deck and all of its cards.</p>
@@ -575,7 +639,7 @@
         {saving ? 'Deleting…' : 'Delete deck'}
       </Button>
     {:else}
-      <Button type="submit" form="review-form" disabled={saving}>
+      <Button type="submit" form="review-form" disabled={saving || (modal === 'options' && (loadingOptions || !options))}>
         {saving ? 'Saving…' : modal === 'deck' ? 'Create deck' : 'Save changes'}
       </Button>
     {/if}
