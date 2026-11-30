@@ -19,7 +19,10 @@ public:
   void deleteCard(const Uuid& id);
   std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
-  std::optional<Card> getNextDueCard(std::int64_t deckId, TimestampSecs now, bool allowReviews = true);
+  std::optional<Card> getNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
+                                         TimestampSecs dueThrough, bool allowReviews);
+  std::optional<Card> getNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
+                                          TimestampSecs dayEnd, bool allowReviews);
   std::optional<Card> getNextNewCard(std::int64_t deckId);
   void saveCard(Card& card);
   void saveCard(Card& card, const persistence::SqliteTransaction& transaction);

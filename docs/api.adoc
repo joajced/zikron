@@ -16,7 +16,7 @@ Application paths are defined in link:../src/main.cpp[main.cpp].
 Each entry contains `newCards`, `learning`, and `due`, including zeros for empty decks.
 New counts remaining new cards within both daily limits. Learn counts Learning cards scheduled before the next local midnight and is not constrained by daily limits.
 Due counts Review cards scheduled before that same boundary, including overdue cards, capped by the remaining shared maximum-review budget.
-The day boundary uses the server's local time zone. Cards become reviewable when their individual due times arrive.
+The day boundary uses the server's local time zone. Cards scheduled on previous days are available from the beginning of their due date. Same-day repetitions retain their exact scheduled time, with a 20-minute learn-ahead window when no other cards are available.
 
 == Deck options
 
@@ -202,8 +202,11 @@ Field deletion is rejected when saved cards contain a value for that field, incl
 Card-type deletion is rejected while cards reference the type.
 Deleting a deck removes the deck and all its cards in one transaction.
 
-The next-card endpoint returns a complete card from the specified deck, prioritizing the earliest due date at or before the server time, then the oldest new card (null due date).
-Equal dates are ordered by UUID. A caught-up deck returns JSON `null`; a missing deck returns 404.
+The next-card endpoint returns a complete card from the specified deck, subject to daily limits.
+It prioritizes same-day repetitions whose exact due time has arrived, then cards scheduled on previous days that are due before the next local midnight (including overdue cards), then the oldest new card (null due date).
+When these groups are exhausted, the earliest same-day repetition due within the next 20 minutes may be shown early, without fetching cards scheduled for tomorrow.
+Due timestamps are preserved and determine order within each scheduled group.
+Equal dates are ordered by UUID. A deck with no currently eligible cards returns JSON `null`; a missing deck returns 404.
 The intervals endpoint returns an array of four scheduling outcomes, ordered by grade. It does not modify the card or review history.
 
 Review submission accepts `{"cardId":"<UUID>","grade":3}`, where 1 is Again, 2 is Hard, 3 is Good, and 4 is Easy.

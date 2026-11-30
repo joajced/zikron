@@ -60,9 +60,16 @@ Card CardService::getCardById(const Uuid& cardId) {
   return std::move(*card);
 }
 
-std::optional<Card> CardService::getNextDueCard(std::int64_t deckId, TimestampSecs now, bool allowReviews) {
+std::optional<Card> CardService::getNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
+                                                       TimestampSecs dueThrough, bool allowReviews) {
   if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
-  return repository_.findNextDueCard(deckId, now, allowReviews);
+  return repository_.findNextIntradayCard(deckId, dayStart, dueThrough, allowReviews);
+}
+
+std::optional<Card> CardService::getNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
+                                                        TimestampSecs dayEnd, bool allowReviews) {
+  if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+  return repository_.findNextScheduledCard(deckId, dayStart, dayEnd, allowReviews);
 }
 
 std::optional<Card> CardService::getNextNewCard(std::int64_t deckId) {

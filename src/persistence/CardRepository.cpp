@@ -145,13 +145,34 @@ std::optional<cards::Card> CardRepository::findCardById(const Uuid& id) {
   return readCard(statement);
 }
 
-std::optional<cards::Card> CardRepository::findNextDueCard(std::int64_t deckId, TimestampSecs now, bool allowReviews) {
-  const auto sql = std::string{selectCard}
-    + " WHERE deck_id=?1 AND due_date<=?2 AND (review_phase=1 OR (?3 AND review_phase=2)) ORDER BY due_date, id LIMIT 1";
+std::optional<cards::Card> CardRepository::findNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
+                                                               TimestampSecs dueThrough, bool allowReviews) {
+  const auto sql = std::string{selectCard} + R"sql(
+    WHERE deck_id=?1 AND due_date<=?2 AND last_review_date>=?3
+      AND (review_phase=1 OR (?4 AND review_phase=2))
+    ORDER BY due_date, id LIMIT 1
+  )sql";
   auto statement = database_.prepare(sql.c_str());
   statement.bindInt64(1, deckId);
-  statement.bindInt64(2, now.time_since_epoch().count());
-  statement.bindInt64(3, allowReviews);
+  statement.bindInt64(2, dueThrough.time_since_epoch().count());
+  statement.bindInt64(3, dayStart.time_since_epoch().count());
+  statement.bindInt64(4, allowReviews);
+  if (!statement.step()) return std::nullopt;
+  return readCard(statement);
+}
+
+std::optional<cards::Card> CardRepository::findNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
+                                                                TimestampSecs dayEnd, bool allowReviews) {
+  const auto sql = std::string{selectCard} + R"sql(
+    WHERE deck_id=?1 AND due_date<?2 AND (last_review_date IS NULL OR last_review_date<?3)
+      AND (review_phase=1 OR (?4 AND review_phase=2))
+    ORDER BY due_date, id LIMIT 1
+  )sql";
+  auto statement = database_.prepare(sql.c_str());
+  statement.bindInt64(1, deckId);
+  statement.bindInt64(2, dayEnd.time_since_epoch().count());
+  statement.bindInt64(3, dayStart.time_since_epoch().count());
+  statement.bindInt64(4, allowReviews);
   if (!statement.step()) return std::nullopt;
   return readCard(statement);
 }

@@ -136,8 +136,9 @@
     if (saved) view = 'study';
     await loadNextCard(saved);
     if (!saved && session && !session.card && !reviewFailure) {
+      const pending = (counts?.[deck.id]?.learning ?? 0) + (counts?.[deck.id]?.due ?? 0);
       session = null;
-      if (active) snackbar('No cards available for review', undefined, true);
+      if (active) snackbar(pending ? 'Remaining cards will become available later today' : 'No cards available for review', undefined, true);
       return;
     }
     view = 'study';
@@ -525,7 +526,7 @@
       <div class="study-empty">
         <Icon name={pending ? 'calendar_clock' : 'check'} size={44} />
         <h2>{pending ? 'Nothing is due right now.' : "You're caught up."}</h2>
-        <p>{pending ? 'Cards scheduled for later today will become available at their due time.' : 'No cards are available to review right now.'}</p>
+        <p>{pending ? 'Short-interval repetitions are scheduled for later today. Check again in a little while.' : 'No cards are available to review right now.'}</p>
         <Button onclick={() => loadNextCard()}>Check again</Button>
       </div>
     {:else}

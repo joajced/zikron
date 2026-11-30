@@ -58,6 +58,26 @@ protected:
     database->prepare("ALTER TABLE review_history DROP COLUMN previous_phase").execute();
   }
 
+  TimestampSecs nextMidnight(TimestampSecs time) const {
+    const auto timestamp = system_clock::to_time_t(time);
+    std::tm local{};
+    if (!localtime_r(&timestamp, &local)) throw std::runtime_error{"Invalid test day"};
+    ++local.tm_mday;
+    local.tm_hour = local.tm_min = local.tm_sec = 0;
+    local.tm_isdst = -1;
+    return floor<seconds>(system_clock::from_time_t(std::mktime(&local)));
+  }
+
+  Uuid scheduledCard(ReviewPhase phase, TimestampSecs dueDate, TimestampSecs lastReviewDate) {
+    cards::Card scheduled{1, 1};
+    scheduled.setReviewPhase(phase);
+    scheduled.setMemoryState(MemoryState{1.0, 0.1, 5.0});
+    scheduled.setLastReviewDate(lastReviewDate);
+    scheduled.setDueDate(dueDate);
+    if (!repository->saveCard(scheduled)) throw std::runtime_error{repository->getLastError()};
+    return scheduled.getId();
+  }
+
   std::int64_t historyCount() {
     auto statement = database->prepare("SELECT count(*) FROM review_history");
     if (!statement.step()) throw std::runtime_error{"History count query returned no row"};
@@ -191,18 +211,17 @@ TEST_F(ReviewServiceTest, SharedDailyBudgetReservesReviewsAndAllowsLearning) {
   EXPECT_EQ(counts.newCards, 1);
   EXPECT_EQ(counts.due, 1);
   ASSERT_TRUE(service->getNextCard(1, now));
+  ASSERT_EQ(service->getNextCard(1, now)->getId(), due.getId());
+  const auto outcome = service->submitReview(due.getId(), now, Grade::Again);
+  EXPECT_EQ(service->getDeckReviewCounts(now).at(1).due, 0);
+  ASSERT_TRUE(service->getNextCard(1, now));
   const auto first = *service->getNextCard(1, now);
   ASSERT_EQ(first.getReviewPhase(), ReviewPhase::New);
   service->submitReview(first.getId(), now, Grade::Good);
   EXPECT_EQ(service->getDeckReviewCounts(now).at(1).newCards, 0);
-  EXPECT_FALSE(service->getNextCard(1, now));
   const auto otherNew = first.getId() == card.getId() ? extra.getId() : card.getId();
-  EXPECT_THROW(service->submitReview(otherNew, now, Grade::Good), ReviewLimitError);
-  EXPECT_EQ(historyCount(), 1);
-  ASSERT_EQ(service->getNextCard(1, now + seconds{1})->getId(), due.getId());
-  const auto outcome = service->submitReview(due.getId(), now + seconds{1}, Grade::Again);
-  EXPECT_EQ(service->getDeckReviewCounts(now).at(1).due, 0);
-  EXPECT_THROW(service->submitReview(otherNew, now + seconds{2}, Grade::Good), ReviewLimitError);
+  EXPECT_THROW(service->submitReview(otherNew, now + seconds{1}, Grade::Good), ReviewLimitError);
+  EXPECT_EQ(historyCount(), 2);
   ASSERT_EQ(service->getNextCard(1, outcome.dueDate)->getId(), due.getId());
   service->submitReview(due.getId(), outcome.dueDate, Grade::Easy);
   EXPECT_EQ(historyCount(), 3);
@@ -346,7 +365,9 @@ TEST_F(ReviewServiceTest, AgainThenShortHardKeepsTheCardInLearningCounts) {
   const auto afterHard = service->getDeckReviewCounts(hard.reviewDate).at(1);
   EXPECT_EQ(afterHard.learning, 1);
   EXPECT_EQ(afterHard.due, 0);
-  EXPECT_FALSE(service->getNextCard(1, hard.reviewDate));
+  const auto early = service->getNextCard(1, hard.reviewDate);
+  EXPECT_EQ(early.has_value(), hard.interval <= minutes{20} && hard.dueDate < nextMidnight(hard.reviewDate));
+  if (early) EXPECT_EQ(early->getId(), card.getId());
   ASSERT_TRUE(service->getNextCard(1, hard.dueDate));
   EXPECT_EQ(service->getNextCard(1, hard.dueDate)->getId(), card.getId());
   EXPECT_EQ(historyCount(), 2);
@@ -371,12 +392,13 @@ TEST_F(ReviewServiceTest, SelectsDueThenNewCardsInStableOrder) {
   const auto olderDue = create("00000000-0000-4000-8000-000000000004", 1, now, now - hours{2});
   const auto tiedDue = create("00000000-0000-4000-8000-000000000005", 1, now, now - hours{2});
   const auto dueNow = create("00000000-0000-4000-8000-000000000006", 1, now, now);
-  const auto future = create("00000000-0000-4000-8000-000000000007", 1, now, now + seconds{1});
+  const auto laterToday = create("00000000-0000-4000-8000-000000000007", 1, now, now + seconds{1});
+  const auto tomorrow = create("00000000-0000-4000-8000-000000000009", 1, now, nextMidnight(now));
   const auto otherDue = create("00000000-0000-4000-8000-000000000008", otherDeck.getId(), now, now - hours{3});
 
   ASSERT_TRUE(service->getNextCard(otherDeck.getId(), now));
   EXPECT_EQ(service->getNextCard(otherDeck.getId(), now)->getId(), otherDue);
-  for (const auto& expected : {olderDue, tiedDue, dueNow, olderNew, tiedNew, newerNew}) {
+  for (const auto& expected : {olderDue, tiedDue, dueNow, laterToday, olderNew, tiedNew, newerNew}) {
     const auto next = service->getNextCard(1, now);
     ASSERT_TRUE(next);
     EXPECT_EQ(next->getId(), expected);
@@ -385,10 +407,88 @@ TEST_F(ReviewServiceTest, SelectsDueThenNewCardsInStableOrder) {
     EXPECT_GT(outcome.dueDate, now + seconds{1});
   }
   EXPECT_FALSE(service->getNextCard(1, now));
-  ASSERT_TRUE(service->getNextCard(1, now + seconds{1}));
-  EXPECT_EQ(service->getNextCard(1, now + seconds{1})->getId(), future);
-  EXPECT_EQ(historyCount(), 6);
+  EXPECT_FALSE(service->getNextCard(1, nextMidnight(now) - seconds{1}));
+  ASSERT_TRUE(service->getNextCard(1, nextMidnight(now)));
+  EXPECT_EQ(service->getNextCard(1, nextMidnight(now))->getId(), tomorrow);
+  EXPECT_EQ(historyCount(), 7);
   EXPECT_THROW(service->getNextCard(0, now), std::invalid_argument);
+}
+
+TEST_F(ReviewServiceTest, CalendarDayEligibilityIncludesPreviouslyScheduledLearningAndReview) {
+  ASSERT_TRUE(repository->deleteCard(card.getId()));
+  const auto dayEnd = nextMidnight(now);
+  const auto review = scheduledCard(ReviewPhase::Review, dayEnd - seconds{1}, now - hours{48});
+  const auto learning = scheduledCard(ReviewPhase::Learning, dayEnd - seconds{2}, now - hours{48});
+  const auto counts = service->getDeckReviewCounts(now).at(1);
+  EXPECT_EQ(counts.due, 1);
+  EXPECT_EQ(counts.learning, 1);
+  ASSERT_TRUE(service->getNextCard(1, now));
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), learning);
+  ASSERT_TRUE(repository->deleteCard(learning));
+  ASSERT_TRUE(service->getNextCard(1, now));
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), review);
+  EXPECT_EQ(repository->findCardById(review)->getDueDate(), dayEnd - seconds{1});
+}
+
+TEST_F(ReviewServiceTest, IntradayRepetitionsWaitWhileOtherCardsRemainAndTakePriorityWhenDue) {
+  const auto repetition = scheduledCard(ReviewPhase::Learning, now + minutes{15}, now);
+  const auto review = scheduledCard(ReviewPhase::Review, now - hours{1}, now - hours{48});
+  ASSERT_TRUE(service->getNextCard(1, now));
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), review);
+  EXPECT_EQ(service->getNextCard(1, now + minutes{15} - seconds{1})->getId(), review);
+  EXPECT_EQ(service->getNextCard(1, now + minutes{15})->getId(), repetition);
+  ASSERT_TRUE(repository->deleteCard(review));
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), card.getId());
+  EXPECT_EQ(service->getNextCard(1, now + minutes{15})->getId(), repetition);
+}
+
+TEST_F(ReviewServiceTest, LearnAheadUsesEarliestRepeatOnlyWhenEverythingElseIsExhausted) {
+  const auto earlier = scheduledCard(ReviewPhase::Learning, now + minutes{15}, now);
+  const auto boundary = scheduledCard(ReviewPhase::Review, now + minutes{20}, now);
+  const auto beyond = scheduledCard(ReviewPhase::Learning, now + minutes{20} + seconds{1}, now);
+  ASSERT_TRUE(service->getNextCard(1, now));
+  // The pending Review repetition reserves one slot, but the New card remains eligible.
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), card.getId());
+  ASSERT_TRUE(repository->deleteCard(card.getId()));
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), earlier);
+  ASSERT_TRUE(repository->deleteCard(earlier));
+  ASSERT_TRUE(service->getNextCard(1, now));
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), boundary);
+  ASSERT_TRUE(repository->deleteCard(boundary));
+  EXPECT_FALSE(service->getNextCard(1, now));
+  ASSERT_TRUE(service->getNextCard(1, now + seconds{1}));
+  EXPECT_EQ(service->getNextCard(1, now + seconds{1})->getId(), beyond);
+  EXPECT_EQ(repository->findCardById(beyond)->getDueDate(), now + minutes{20} + seconds{1});
+  EXPECT_EQ(historyCount(), 0);
+}
+
+TEST_F(ReviewServiceTest, LearnAheadNeverPullsTomorrowIntoToday) {
+  ASSERT_TRUE(repository->deleteCard(card.getId()));
+  const auto midnight = nextMidnight(now);
+  const auto beforeMidnight = midnight - minutes{5};
+  const auto tomorrow = scheduledCard(ReviewPhase::Learning, midnight + minutes{2}, beforeMidnight);
+  EXPECT_FALSE(service->getNextCard(1, beforeMidnight));
+  EXPECT_FALSE(service->getNextCard(1, midnight - seconds{1}));
+  ASSERT_TRUE(service->getNextCard(1, midnight));
+  EXPECT_EQ(service->getNextCard(1, midnight)->getId(), tomorrow);
+  EXPECT_EQ(repository->findCardById(tomorrow)->getDueDate(), midnight + minutes{2});
+}
+
+TEST_F(ReviewServiceTest, LearnAheadAndCalendarDaySelectionRespectReviewBudget) {
+  deckService->editDeckOptions(1, 0, 1);
+  const auto reviewed = scheduledCard(ReviewPhase::Review, now, now - hours{48});
+  const auto pendingReview = scheduledCard(ReviewPhase::Review, now + minutes{10}, now);
+  const auto pendingLearning = scheduledCard(ReviewPhase::Learning, now + minutes{15}, now);
+  ASSERT_TRUE(service->getNextCard(1, now));
+  ASSERT_EQ(service->getNextCard(1, now)->getId(), reviewed);
+  service->submitReview(reviewed, now, Grade::Easy);
+  EXPECT_EQ(service->getDeckReviewCounts(now).at(1).due, 0);
+  ASSERT_TRUE(service->getNextCard(1, now));
+  EXPECT_EQ(service->getNextCard(1, now)->getId(), pendingLearning);
+  EXPECT_THROW(service->submitReview(pendingReview, now + minutes{10}, Grade::Good), ReviewLimitError);
+  ASSERT_TRUE(repository->deleteCard(pendingLearning));
+  EXPECT_FALSE(service->getNextCard(1, now));
+  EXPECT_FALSE(service->getNextCard(1, now + minutes{10}));
 }
 
 TEST_F(ReviewServiceTest, NextCardQueriesUseTheReviewIndexes) {
@@ -401,6 +501,10 @@ TEST_F(ReviewServiceTest, NextCardQueriesUseTheReviewIndexes) {
     EXPECT_EQ(plan.find("SCAN cards"), std::string::npos) << plan;
   };
   check("EXPLAIN QUERY PLAN SELECT * FROM cards WHERE deck_id=1 AND due_date<=1800000000"
+        " AND last_review_date>=1799990000 AND (review_phase=1 OR (1 AND review_phase=2))"
+        " ORDER BY due_date, id LIMIT 1", "cards_deck_due_date");
+  check("EXPLAIN QUERY PLAN SELECT * FROM cards WHERE deck_id=1 AND due_date<1800080000"
+        " AND (last_review_date IS NULL OR last_review_date<1799990000) AND (review_phase=1 OR (1 AND review_phase=2))"
         " ORDER BY due_date, id LIMIT 1", "cards_deck_due_date");
   check("EXPLAIN QUERY PLAN SELECT * FROM cards WHERE deck_id=1 AND due_date IS NULL"
         " ORDER BY date_created, id LIMIT 1", "cards_deck_new");

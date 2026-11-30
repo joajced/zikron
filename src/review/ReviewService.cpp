@@ -5,6 +5,8 @@
 namespace zikron::review {
 namespace {
 
+constexpr std::chrono::minutes learnAheadLimit{20};
+
 struct ReviewDay {
   TimestampSecs start;
   TimestampSecs end;
@@ -71,11 +73,20 @@ std::optional<cards::Card> ReviewService::getNextCard(std::int64_t deckId, Times
   const auto counts = cardService_.getReviewCounts(day.end, deckId);
   auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
   const auto budget = remainingBudget(options, usage[deckId], counts.at(deckId).due);
-  if (auto card = cardService_.getNextDueCard(deckId, now, budget.reviews > 0)) {
+  const bool allowReviews = budget.reviews > 0;
+
+  if (auto card = cardService_.getNextIntradayCard(deckId, day.start, now, allowReviews)) {
     return card;
   }
-  if (budget.newCards > 0) return cardService_.getNextNewCard(deckId);
-  return std::nullopt;
+  if (auto card = cardService_.getNextScheduledCard(deckId, day.start, day.end, allowReviews)) {
+    return card;
+  }
+  if (budget.newCards > 0) {
+    if (auto card = cardService_.getNextNewCard(deckId)) return card;
+  }
+
+  const auto learnAheadThrough = std::min(now + learnAheadLimit, day.end - std::chrono::seconds{1});
+  return cardService_.getNextIntradayCard(deckId, day.start, learnAheadThrough, allowReviews);
 }
 
 std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
