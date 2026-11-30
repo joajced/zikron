@@ -68,8 +68,7 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   if (grade == Grade::Again
       || (previousPhase != ReviewPhase::Review && grade != Grade::Easy
           && result.interval < std::chrono::hours{24})) {
-    phase = (previousPhase == ReviewPhase::New || previousPhase == ReviewPhase::Learning)
-      ? ReviewPhase::Learning : ReviewPhase::Relearning;
+    phase = ReviewPhase::Learning;
   }
   card.setReviewPhase(phase);
   card.setMemoryState(result.memoryState);

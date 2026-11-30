@@ -64,7 +64,7 @@ review::ReviewPhase Card::getReviewPhase() const noexcept {
 }
 
 void Card::setReviewPhase(const review::ReviewPhase phase) {
-  if (phase < review::ReviewPhase::New || phase > review::ReviewPhase::Relearning) {
+  if (phase < review::ReviewPhase::New || phase > review::ReviewPhase::Review) {
     throw std::invalid_argument{"Invalid review phase"};
   }
   reviewPhase_ = phase;

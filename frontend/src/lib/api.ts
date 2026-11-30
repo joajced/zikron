@@ -4,7 +4,7 @@ export type Card = {
   id: string; deckId: string; cardTypeId: string;
   fields: Record<string, string>; tags: string[];
   dateCreated: number; dateModified: number; sortField: string;
-  reviewPhase: 0 | 1 | 2 | 3;
+  reviewPhase: 0 | 1 | 2;
   dueDate: number | null; lastReviewDate: number | null;
   memoryState: { s_long: number; s_short: number; d: number } | null;
 };

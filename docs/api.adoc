@@ -14,18 +14,18 @@ Application paths are defined in link:../src/main.cpp[main.cpp].
 
 `GET /api/decks/review-counts` returns an object keyed by deck ID strings.
 Each entry contains `newCards`, `learning`, and `due`, including zeros for empty decks.
-New counts all cards in phase New. Learn counts Learning and Relearning cards scheduled before the next local midnight.
+New counts all cards in phase New. Learn counts Learning cards scheduled before the next local midnight.
 Due counts Review cards scheduled before that same boundary, including overdue cards.
 The day boundary uses the server's local time zone. Cards become reviewable when their individual due times arrive.
 
 == Review phase
 
 Complete card responses include the read-only integer property `reviewPhase`.
-Its values are `0` (New), `1` (Learning), `2` (Review), and `3` (Relearning).
-New cards start at New. Again moves New/Learning cards to Learning and Review/Relearning cards to Relearning.
-Learning and Relearning continue for intervals shorter than 24 hours; a successful answer with a longer interval or Easy moves them to Review.
+Its values are `0` (New), `1` (Learning), and `2` (Review).
+New cards start at New. Again moves cards to Learning.
+Learning continues for intervals shorter than 24 hours; a successful answer with a longer interval or Easy moves them to Review.
 Successful answers on Review cards keep them in Review. FSRS determines every interval.
-The Browse filter `reviewPhase=1` includes both Learning and Relearning; `reviewPhase=3` selects only Relearning.
+The Browse filter `reviewPhase` selects exactly one phase (0, 1, or 2).
 
 == Endpoints
 
@@ -165,7 +165,7 @@ Field contents are HTML values in an object keyed by field UUID.
 Tags are an array of strings.
 
 Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
-Use one optional filter: `deckId`, `cardTypeId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 3).
+Use one optional filter: `deckId`, `cardTypeId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 2).
 The `sort` parameter accepts `sortField`, `dueDate`, or `dateModified`; `direction` accepts `asc` or `desc`.
 Rows contain `id`, `sortField`, `answer`, `dueDate`, and `dateModified`.
 Timestamps are Unix seconds; a missing due date is null.

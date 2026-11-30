@@ -195,7 +195,7 @@ std::map<std::int64_t, review::ReviewCounts> CardRepository::countCardsForReview
   auto statement = database_.prepare(R"sql(
     SELECT decks.id,
       count(CASE WHEN cards.review_phase=0 THEN 1 END),
-      count(CASE WHEN cards.review_phase IN (1, 3) AND cards.due_date<?1 THEN 1 END),
+      count(CASE WHEN cards.review_phase=1 AND cards.due_date<?1 THEN 1 END),
       count(CASE WHEN cards.review_phase=2 AND cards.due_date<?1 THEN 1 END)
     FROM decks LEFT JOIN cards ON cards.deck_id=decks.id
     GROUP BY decks.id
@@ -214,7 +214,7 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
       || (query.deckId && *query.deckId <= 0) || (query.cardTypeId && *query.cardTypeId <= 0)
       || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value() + query.untagged + query.reviewPhase.has_value()) > 1
       || (query.reviewPhase && (*query.reviewPhase < review::ReviewPhase::New
-                            || *query.reviewPhase > review::ReviewPhase::Relearning))) {
+                            || *query.reviewPhase > review::ReviewPhase::Review))) {
     throw std::invalid_argument{"Invalid Browse filter or page"};
   }
   const std::map<std::string, std::string> columns{
@@ -227,8 +227,7 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   if (query.tag) where = " WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value=?1)";
   if (query.untagged) where = " WHERE json_array_length(cards.tags)=0";
   if (query.reviewPhase) {
-    where = *query.reviewPhase == review::ReviewPhase::Learning
-      ? " WHERE review_phase IN (?1, 3)" : " WHERE review_phase=?1";
+    where = " WHERE review_phase=?1";
   }
   const auto bindFilter = [&](SqliteStatement& statement) {
     if (query.deckId) statement.bindInt64(1, *query.deckId);

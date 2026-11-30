@@ -180,7 +180,7 @@ void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&
       else if (key == "cardTypeId") query.cardTypeId = integer(value);
       else if (key == "reviewPhase") {
         const auto phase = integer(value);
-        if (phase < 0 || phase > 3) throw std::invalid_argument{"Invalid review phase"};
+        if (phase < 0 || phase > 2) throw std::invalid_argument{"Invalid review phase"};
         query.reviewPhase = static_cast<review::ReviewPhase>(phase);
       }
       else if (key == "tag") query.tag = value;

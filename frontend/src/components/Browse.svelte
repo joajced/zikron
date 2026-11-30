@@ -177,9 +177,7 @@
       case 'cardTypeId': return card.cardTypeId === filter.value;
       case 'tag': return card.tags.includes(filter.value);
       case 'untagged': return card.tags.length === 0;
-      case 'reviewPhase': return filter.value === '1'
-        ? card.reviewPhase === 1 || card.reviewPhase === 3
-        : String(card.reviewPhase) === filter.value;
+      case 'reviewPhase': return String(card.reviewPhase) === filter.value;
     }
   }
   async function sortBy(column: string) {

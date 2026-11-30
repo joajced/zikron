@@ -177,7 +177,7 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 6;
+  constexpr std::int64_t schemaVersion = 7;
   std::int64_t version;
   {
     auto statement = prepare("PRAGMA user_version");
@@ -232,12 +232,23 @@ void SqliteDatabase::initializeSchema() {
         CHECK (json_valid(front_field_ids) AND json_type(front_field_ids) = 'array');
       PRAGMA user_version = 6;
     )sql");
+    version = 6;
+  }
+  if (version == 6) {
+    execute(R"sql(
+      ALTER TABLE cards ADD COLUMN merged_review_phase INTEGER NOT NULL DEFAULT 0
+        CHECK (merged_review_phase IN (0, 1, 2));
+      UPDATE cards SET merged_review_phase=CASE WHEN review_phase=3 THEN 1 ELSE review_phase END;
+      ALTER TABLE cards DROP COLUMN review_phase;
+      ALTER TABLE cards RENAME COLUMN merged_review_phase TO review_phase;
+      PRAGMA user_version = 7;
+    )sql");
     transaction.commit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 6"};
+    throw std::runtime_error{"Incompatible database schema; expected version 7"};
   }
   execute(schemaSql);
   execute(R"sql(
