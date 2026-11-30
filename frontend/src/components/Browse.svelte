@@ -379,7 +379,7 @@
               onkeydown={e => rowKey(e,index)}>
               <td class="selection-cell"><label><Checkbox><input type="checkbox" aria-label={'Select ' + (row.sortField || 'untitled card')} checked={checked.has(row.id)} onchange={e => checkRow(row.id,e.currentTarget.checked)}/></Checkbox></label></td>
               <td><bdi>{row.sortField || '—'}</bdi></td><td><bdi>{row.answer || '—'}</bdi></td>
-              <td title={row.dueDate === null ? undefined : new Date(row.dueDate * 1000).toLocaleString()}>{date(row.dueDate)}</td><td title={new Date(row.dateModified * 1000).toLocaleString()}>{date(row.dateModified)}</td>
+              <td>{row.dueDate === null ? 'New' : new Date(row.dueDate * 1000).toLocaleDateString()}</td><td title={new Date(row.dateModified * 1000).toLocaleString()}>{date(row.dateModified)}</td>
             </tr>
           {/each}</tbody>
         </table>
