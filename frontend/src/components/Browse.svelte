@@ -9,9 +9,13 @@
   import { sanitize, createCard } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
   type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified'> & { answer: string };
-  type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged'; value: string };
+  type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
   let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
   let icons = $state<Record<string,string>>({});
+  const phases = [
+    { id: '0', name: 'New', icon: 'fiber_new' }, { id: '1', name: 'Learning', icon: 'school' },
+    { id: '2', name: 'Review', icon: 'calendar_clock' }
+  ];
   let filter = $state<Filter>({ kind: 'all', value: '' });
   const batchSize = 50;
   let rows = $state<Row[]>([]), total = $state(0), nextPage = $state(0);
@@ -171,6 +175,9 @@
       case 'cardTypeId': return card.cardTypeId === filter.value;
       case 'tag': return card.tags.includes(filter.value);
       case 'untagged': return card.tags.length === 0;
+      case 'reviewPhase': return filter.value === '1'
+        ? card.reviewPhase === 1 || card.reviewPhase === 3
+        : String(card.reviewPhase) === filter.value;
     }
   }
   async function sortBy(column: string) {
@@ -320,7 +327,7 @@
         {#snippet leading()}<Icon name="cards_stack" />{/snippet}
       </ListItem>
     </ul>
-    {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Card Types',kind:'cardTypeId',icon:'article'}, {title:'Tags',kind:'tag',icon:'label'}] as group}
+    {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Card Types',kind:'cardTypeId',icon:'article'}, {title:'Card State',kind:'reviewPhase',icon:'school'}, {title:'Tags',kind:'tag',icon:'label'}] as group}
       <details open>
         <summary class="m3-layer"><Icon name={group.icon} />{group.title}<span class="filter-expand"><Icon name="expand_more" /></span></summary>
         <ul class="filter-list nested">
@@ -330,14 +337,14 @@
               {#snippet leading()}<span class="filter-item-icon"><Icon name="label_off" size={20}/></span>{/snippet}
             </ListItem>
           {/if}
-          {#each (group.kind === 'deckId' ? decks : group.kind === 'cardTypeId' ? types : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
+          {#each (group.kind === 'deckId' ? decks : group.kind === 'cardTypeId' ? types : group.kind === 'reviewPhase' ? phases : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
             <ListItem headline={item.name || '(empty tag)'} aria-current={filter.kind === group.kind && filter.value === item.id ? 'true' : undefined}
               onclick={() => setFilter(group.kind as Filter['kind'],item.id)}>
               {#snippet leading()}
                 {#if group.kind === 'deckId' && icons[item.id]}
                   <Emoji value={icons[item.id]}/>
                 {:else}
-                  <span class="filter-item-icon"><Icon name={group.icon} size={20}/></span>
+                  <span class="filter-item-icon"><Icon name={group.kind === 'reviewPhase' ? phases.find(phase => phase.id === item.id)!.icon : group.icon} size={20}/></span>
                 {/if}
               {/snippet}
             </ListItem>

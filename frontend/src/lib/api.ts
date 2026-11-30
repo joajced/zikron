@@ -1,8 +1,10 @@
 export type Deck = { id: string; name: string };
+export type ReviewCounts = { newCards: number; learning: number; due: number };
 export type Card = {
   id: string; deckId: string; cardTypeId: string;
   fields: Record<string, string>; tags: string[];
   dateCreated: number; dateModified: number; sortField: string;
+  reviewPhase: 0 | 1 | 2 | 3;
   dueDate: number | null; lastReviewDate: number | null;
   memoryState: { s_long: number; s_short: number; d: number } | null;
 };

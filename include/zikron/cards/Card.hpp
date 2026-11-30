@@ -2,6 +2,7 @@
 
 #include <zikron/Uuid.hpp>
 #include <zikron/review/Fsrs7.hpp>
+#include <zikron/review/ReviewPhase.hpp>
 
 import std;
 
@@ -23,6 +24,7 @@ public:
   const std::map<Uuid, std::string>& getFields() const noexcept;
   const std::set<std::string>& getTags() const noexcept;
   const std::string& getSortField() const noexcept;
+  review::ReviewPhase getReviewPhase() const noexcept;
   std::optional<review::MemoryState> getMemoryState() const noexcept;
   std::optional<TimestampSecs> getDueDate() const noexcept;
   std::optional<TimestampSecs> getLastReviewDate() const noexcept;
@@ -33,6 +35,7 @@ public:
   void setFields(std::map<Uuid, std::string> fields);
   void setTags(std::set<std::string> tags);
   void setSortField(std::string value);
+  void setReviewPhase(review::ReviewPhase phase);
   void setMemoryState(std::optional<review::MemoryState> memoryState);
   void setDueDate(TimestampSecs dueDate);
   void setLastReviewDate(TimestampSecs lastReviewDate);
@@ -51,6 +54,7 @@ private:
   std::string sortField_;
 
   /* Scheduling information */
+  review::ReviewPhase reviewPhase_;
   std::optional<review::MemoryState> memoryState_;
   std::optional<TimestampSecs> dueDate_;
   std::optional<TimestampSecs> lastReviewDate_;

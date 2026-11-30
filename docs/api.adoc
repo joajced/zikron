@@ -10,6 +10,23 @@ The database is stored at `data/zikron.sqlite3` relative to the working director
 On first use, Zikron creates the schema, Default deck, and Basic card type.
 Application paths are defined in link:../src/main.cpp[main.cpp].
 
+== Deck review counts
+
+`GET /api/decks/review-counts` returns an object keyed by deck ID strings.
+Each entry contains `newCards`, `learning`, and `due`, including zeros for empty decks.
+New counts all cards in phase New. Learn counts Learning and Relearning cards scheduled before the next local midnight.
+Due counts Review cards scheduled before that same boundary, including overdue cards.
+The day boundary uses the server's local time zone. Cards become reviewable when their individual due times arrive.
+
+== Review phase
+
+Complete card responses include the read-only integer property `reviewPhase`.
+Its values are `0` (New), `1` (Learning), `2` (Review), and `3` (Relearning).
+New cards start at New. Again moves New/Learning cards to Learning and Review/Relearning cards to Relearning.
+Learning and Relearning continue for intervals shorter than 24 hours; a successful answer with a longer interval or Easy moves them to Review.
+Successful answers on Review cards keep them in Review. FSRS determines every interval.
+The Browse filter `reviewPhase=1` includes both Learning and Relearning; `reviewPhase=3` selects only Relearning.
+
 == Endpoints
 
 Send JSON bodies with `Content-Type: application/json`.
@@ -96,6 +113,10 @@ Send JSON bodies with `Content-Type: application/json`.
 |/api/decks
 |List decks
 
+|GET
+|/api/decks/review-counts
+|Get New, Learn, and Due counts for every deck using the server time
+
 |POST
 |/api/decks
 |Create a deck with `name`
@@ -134,7 +155,7 @@ Field contents are HTML values in an object keyed by field UUID.
 Tags are an array of strings.
 
 Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
-Use one optional filter: `deckId`, `cardTypeId`, `tag`, or `untagged=true` for cards with no tags.
+Use one optional filter: `deckId`, `cardTypeId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 3).
 The `sort` parameter accepts `sortField`, `dueDate`, or `dateModified`; `direction` accepts `asc` or `desc`.
 Rows contain `id`, `sortField`, `answer`, `dueDate`, and `dateModified`.
 Timestamps are Unix seconds; a missing due date is null.

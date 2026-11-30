@@ -4,6 +4,7 @@ import iconArticle from '@ktibow/iconset-material-symbols/article-outline';
 import iconArrowBack from '@ktibow/iconset-material-symbols/arrow-back';
 import iconArrowDownward from '@ktibow/iconset-material-symbols/arrow-downward';
 import iconArrowUpward from '@ktibow/iconset-material-symbols/arrow-upward';
+import iconCalendarClock from '@ktibow/iconset-material-symbols/calendar-clock-outline';
 import iconCardsStack from '@ktibow/iconset-material-symbols/cards-stack-outline';
 import iconCheck from '@ktibow/iconset-material-symbols/check';
 import iconChevronRight from '@ktibow/iconset-material-symbols/chevron-right';
@@ -14,6 +15,7 @@ import iconDelete from '@ktibow/iconset-material-symbols/delete-outline';
 import iconDownload from '@ktibow/iconset-material-symbols/download';
 import iconEdit from '@ktibow/iconset-material-symbols/edit-outline';
 import iconExpandMore from '@ktibow/iconset-material-symbols/expand-more';
+import iconFiberNew from '@ktibow/iconset-material-symbols/fiber-new';
 import iconHelp from '@ktibow/iconset-material-symbols/help-outline';
 import iconHistory from '@ktibow/iconset-material-symbols/history';
 import iconInfo from '@ktibow/iconset-material-symbols/info-outline';
@@ -25,6 +27,7 @@ import iconMoreVert from '@ktibow/iconset-material-symbols/more-vert';
 import iconPauseCircle from '@ktibow/iconset-material-symbols/pause-circle-outline';
 import iconRefresh from '@ktibow/iconset-material-symbols/refresh';
 import iconSave from '@ktibow/iconset-material-symbols/save-outline';
+import iconSchool from '@ktibow/iconset-material-symbols/school-outline';
 import iconSearch from '@ktibow/iconset-material-symbols/search';
 import iconSettings from '@ktibow/iconset-material-symbols/settings-outline';
 import iconVisibility from '@ktibow/iconset-material-symbols/visibility-outline';
@@ -36,6 +39,7 @@ const icons: Record<string, typeof iconAdd> = {
   arrow_back: iconArrowBack,
   arrow_downward: iconArrowDownward,
   arrow_upward: iconArrowUpward,
+  calendar_clock: iconCalendarClock,
   cards_stack: iconCardsStack,
   check: iconCheck,
   chevron_right: iconChevronRight,
@@ -46,6 +50,7 @@ const icons: Record<string, typeof iconAdd> = {
   download: iconDownload,
   edit: iconEdit,
   expand_more: iconExpandMore,
+  fiber_new: iconFiberNew,
   help: iconHelp,
   history: iconHistory,
   info: iconInfo,
@@ -57,6 +62,7 @@ const icons: Record<string, typeof iconAdd> = {
   pause_circle: iconPauseCircle,
   refresh: iconRefresh,
   save: iconSave,
+  school: iconSchool,
   search: iconSearch,
   settings: iconSettings,
   visibility: iconVisibility,

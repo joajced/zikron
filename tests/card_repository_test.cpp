@@ -90,6 +90,60 @@ TEST_F(CardRepositoryTest, SavePersistsIdentityAndUpdatesWithoutDuplicates) {
   EXPECT_EQ(query("SELECT date_modified FROM cards"), "123");
 }
 
+TEST_F(CardRepositoryTest, ReviewPhasesSurviveReopeningAndContentEdits) {
+  using zikron::review::ReviewPhase;
+  zikron::cards::Card card{1, 1};
+  EXPECT_EQ(card.getReviewPhase(), ReviewPhase::New);
+  for (const auto phase : {ReviewPhase::New, ReviewPhase::Learning,
+                           ReviewPhase::Review, ReviewPhase::Relearning}) {
+    card.setReviewPhase(phase);
+    ASSERT_TRUE(repository_->saveCard(card)) << repository_->getLastError();
+    reopenDatabase();
+    EXPECT_EQ(repository_->findCardById(card.getId())->getReviewPhase(), phase);
+    zikron::persistence::CardTypeRepository types{*database_};
+    zikron::cards::CardService service{*repository_, types};
+    const auto edited = service.updateCardContent(card.getId(), {}, {"edited"});
+    EXPECT_EQ(edited.getReviewPhase(), phase);
+  }
+  EXPECT_THROW(card.setReviewPhase(static_cast<ReviewPhase>(-1)), std::invalid_argument);
+  EXPECT_THROW(card.setReviewPhase(static_cast<ReviewPhase>(4)), std::invalid_argument);
+  EXPECT_NE(sqlite3_exec(inspection_, "UPDATE cards SET review_phase=4", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_EQ(query("SELECT review_phase FROM cards"), "3");
+}
+
+TEST_F(CardRepositoryTest, BrowseFiltersByEveryReviewPhase) {
+  using zikron::review::ReviewPhase;
+  for (const auto phase : {ReviewPhase::New, ReviewPhase::Learning, ReviewPhase::Review, ReviewPhase::Relearning}) {
+    zikron::cards::Card card{1, 1};
+    card.setReviewPhase(phase);
+    ASSERT_TRUE(repository_->saveCard(card));
+    zikron::cards::BrowseQuery query;
+    query.reviewPhase = phase;
+    const auto result = repository_->browseCards(query);
+    ASSERT_EQ(result.total, 1);
+    ASSERT_EQ(result.items.size(), 1);
+    EXPECT_EQ(result.items.front().id, card.getId());
+  }
+  zikron::cards::BrowseQuery query;
+  query.reviewPhase = ReviewPhase::New;
+  query.deckId = 1;
+  EXPECT_THROW(repository_->browseCards(query), std::invalid_argument);
+  query.deckId.reset();
+  query.reviewPhase = static_cast<ReviewPhase>(4);
+  EXPECT_THROW(repository_->browseCards(query), std::invalid_argument);
+  query.reviewPhase = ReviewPhase::Learning;
+  const auto learning = repository_->browseCards(query);
+  ASSERT_EQ(learning.total, 2);
+  for (const auto& row : learning.items) {
+    const auto phase = repository_->findCardById(row.id)->getReviewPhase();
+    EXPECT_TRUE(phase == ReviewPhase::Learning || phase == ReviewPhase::Relearning);
+  }
+  query.page = 1;
+  const auto emptyPage = repository_->browseCards(query);
+  EXPECT_EQ(emptyPage.total, 2);
+  EXPECT_TRUE(emptyPage.items.empty());
+}
+
 TEST_F(CardRepositoryTest, MissingDeckFailsWithoutChangingSavedCard) {
   zikron::cards::Card card{1, 1};
   ASSERT_TRUE(repository_->saveCard(card));
@@ -448,10 +502,10 @@ TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_master WHERE type='table' ORDER BY name)"),
             "card_type_fields,card_types,cards,decks,review_history");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('cards')"),
-            "id,deck_id,date_created,date_modified,card_type_id,fields,sort_field,tags,due_date,last_review_date,memory_state");
+            "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,memory_state,due_date,last_review_date");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
             "id,card_id,review_date,grade");
-  EXPECT_EQ(query("PRAGMA user_version"), "3");
+  EXPECT_EQ(query("PRAGMA user_version"), "4");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),

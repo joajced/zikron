@@ -10,6 +10,7 @@ Card::Card(std::int64_t deckId, std::int64_t cardTypeId)
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
   , cardTypeId_{cardTypeId}
+  , reviewPhase_{review::ReviewPhase::New}
 {}
 
 Card::Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
@@ -19,6 +20,7 @@ Card::Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
   , dateCreated_{dateCreated}
   , dateModified_{dateModified}
   , cardTypeId_{cardTypeId}
+  , reviewPhase_{review::ReviewPhase::New}
 {}
 
 zikron::Uuid Card::getId() const noexcept {
@@ -55,6 +57,17 @@ const std::string& Card::getSortField() const noexcept {
 
 void Card::setSortField(std::string value) {
   sortField_ = std::move(value);
+}
+
+review::ReviewPhase Card::getReviewPhase() const noexcept {
+  return reviewPhase_;
+}
+
+void Card::setReviewPhase(const review::ReviewPhase phase) {
+  if (phase < review::ReviewPhase::New || phase > review::ReviewPhase::Relearning) {
+    throw std::invalid_argument{"Invalid review phase"};
+  }
+  reviewPhase_ = phase;
 }
 
 std::optional<review::MemoryState> Card::getMemoryState() const noexcept {

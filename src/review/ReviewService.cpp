@@ -1,5 +1,6 @@
 #include <zikron/review/ReviewService.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
+#include <ctime>
 
 namespace zikron::review {
 
@@ -10,6 +11,23 @@ ReviewService::ReviewService(cards::CardService& cardService,
   , reviewHistoryRepository_{historyRepository}
   , database_{database}
 {}
+
+std::map<std::int64_t, ReviewCounts> ReviewService::getDeckReviewCounts(TimestampSecs now) const {
+  const auto timestamp = std::chrono::system_clock::to_time_t(now);
+  std::tm localDate{};
+  if (!localtime_r(&timestamp, &localDate)) {
+    throw std::runtime_error{"Cannot determine the local review day"};
+  }
+  ++localDate.tm_mday;
+  localDate.tm_hour = 0;
+  localDate.tm_min = 0;
+  localDate.tm_sec = 0;
+  localDate.tm_isdst = -1;
+  const auto midnight = std::mktime(&localDate);
+  if (midnight == -1) throw std::runtime_error{"Cannot determine the next local midnight"};
+  const auto dueBefore = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::from_time_t(midnight));
+  return cardService_.getReviewCounts(dueBefore);
+}
 
 std::optional<cards::Card> ReviewService::getNextCard(std::int64_t deckId, TimestampSecs now) const {
   if (auto card = cardService_.getNextDueCard(deckId, now)) {
@@ -45,6 +63,15 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   }
 
   const ScheduledReview result{calculateOutcome(card, reviewDate, grade)};
+  const auto previousPhase = card.getReviewPhase();
+  auto phase = ReviewPhase::Review;
+  if (grade == Grade::Again
+      || (previousPhase != ReviewPhase::Review && grade != Grade::Easy
+          && result.interval < std::chrono::hours{24})) {
+    phase = (previousPhase == ReviewPhase::New || previousPhase == ReviewPhase::Learning)
+      ? ReviewPhase::Learning : ReviewPhase::Relearning;
+  }
+  card.setReviewPhase(phase);
   card.setMemoryState(result.memoryState);
   card.setLastReviewDate(reviewDate);
   card.setDueDate(result.dueDate);

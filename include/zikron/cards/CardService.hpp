@@ -14,6 +14,7 @@ public:
    */
   Card createCard(std::int64_t deckId, std::int64_t cardTypeId,
                   std::map<Uuid, std::string> fields, std::set<std::string> tags);
+  std::map<std::int64_t, review::ReviewCounts> getReviewCounts(TimestampSecs dueBefore);
   CardPage browseCards(const BrowseQuery& query);
   void deleteCard(const Uuid& id);
   std::vector<std::string> getTags();

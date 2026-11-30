@@ -91,6 +91,10 @@ Card CardService::updateCardContent(const Uuid& cardId, std::map<Uuid, std::stri
   return card;
 }
 
+std::map<std::int64_t, review::ReviewCounts> CardService::getReviewCounts(TimestampSecs dueBefore) {
+  return repository_.countCardsForReview(dueBefore);
+}
+
 CardPage CardService::browseCards(const BrowseQuery& query) {
   return repository_.browseCards(query);
 }

@@ -30,12 +30,13 @@ CREATE TABLE cards (
   date_modified INTEGER NOT NULL,
   card_type_id INTEGER NOT NULL REFERENCES card_types(id),
   fields TEXT NOT NULL CHECK (CASE WHEN json_valid(fields) THEN json_type(fields) = 'object' ELSE 0 END),
-  sort_field TEXT NOT NULL,
   tags TEXT NOT NULL CHECK (CASE WHEN json_valid(tags) THEN json_type(tags) = 'array' ELSE 0 END),
-  due_date INTEGER,
-  last_review_date INTEGER,
+  sort_field TEXT NOT NULL,
+  review_phase INTEGER NOT NULL DEFAULT 0 CHECK (review_phase IN (0, 1, 2, 3)),
   memory_state TEXT CHECK (memory_state IS NULL OR
     CASE WHEN json_valid(memory_state) THEN json_type(memory_state) = 'object' ELSE 0 END),
+  due_date INTEGER,
+  last_review_date INTEGER,
   CHECK ((memory_state IS NULL) = (last_review_date IS NULL))
 );
 
@@ -54,4 +55,4 @@ CREATE INDEX cards_deck_due_date ON cards(deck_id, due_date, id);
 CREATE INDEX cards_deck_new ON cards(deck_id, date_created, id) WHERE due_date IS NULL;
 CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
 
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;

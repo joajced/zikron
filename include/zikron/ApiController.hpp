@@ -56,15 +56,17 @@ public:
 
   /* Decks */
 
-  ADD_METHOD_TO(ApiController::getAllDecks,       "/api/decks", drogon::Get);
-  ADD_METHOD_TO(ApiController::createDeck,        "/api/decks", drogon::Post);
+  ADD_METHOD_TO(ApiController::getAllDecks,         "/api/decks", drogon::Get);
+  ADD_METHOD_TO(ApiController::createDeck,          "/api/decks", drogon::Post);
 
-  ADD_METHOD_TO(ApiController::getDeck,           "/api/decks/{id}", drogon::Get);
-  ADD_METHOD_TO(ApiController::renameDeck,        "/api/decks/{id}", drogon::Patch);
-  ADD_METHOD_TO(ApiController::deleteDeck,        "/api/decks/{id}", drogon::Delete);
+  ADD_METHOD_TO(ApiController::getDeckReviewCounts, "/api/decks/review-counts", drogon::Get);
 
-  ADD_METHOD_TO(ApiController::getAllCardsInDeck, "/api/decks/{id}/cards", drogon::Get);
-  ADD_METHOD_TO(ApiController::getNextCardInDeck, "/api/decks/{id}/next-card", drogon::Get);
+  ADD_METHOD_TO(ApiController::getDeck,             "/api/decks/{id}", drogon::Get);
+  ADD_METHOD_TO(ApiController::renameDeck,          "/api/decks/{id}", drogon::Patch);
+  ADD_METHOD_TO(ApiController::deleteDeck,          "/api/decks/{id}", drogon::Delete);
+
+  ADD_METHOD_TO(ApiController::getAllCardsInDeck,   "/api/decks/{id}/cards", drogon::Get);
+  ADD_METHOD_TO(ApiController::getNextCardInDeck,   "/api/decks/{id}/next-card", drogon::Get);
 
   /* Reviews */
 
@@ -98,6 +100,7 @@ public:
   void renameFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id, std::string fieldId) const;
   void deleteFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id, std::string fieldId) const;
   void getAllDecks(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void getDeckReviewCounts(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;

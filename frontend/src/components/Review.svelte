@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { Button, Dialog, Divider, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
   import { sanitize } from '../lib/cardContent';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, writeStored, type Deck, type Card, type CardType, type ScheduledReview } from '../lib/api';
+  import { request, readStored, writeStored, type Deck, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
   type Session = { deck: Deck; card: Card | null; reviewed: number; revealed: boolean };
@@ -15,6 +15,8 @@
   };
   type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
   let decks = $state<Deck[]>([]);
+  let counts = $state<Record<string, ReviewCounts> | null>(null);
+  let countsVersion = 0;
   let icons = $state<Record<string, string>>({});
   let types = $state<Record<string, CardType>>({});
   let loading = $state(true);
@@ -42,7 +44,7 @@
   let dialogOpen = $state(false);
   const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
   const emojis = ['🇩🇪', '🇹🇷', '🇮🇱', '🇬🇧', '🇫🇷', '🇪🇸', '🇯🇵', '🇰🇷', '📚', '🧠', '🧬', '💻', '🎵', '🌍', '✏️', '📐'];
-  const countLabels = ['New', 'Learn', 'Due'];
+  const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learn', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
   const ratings = [
     { key: '1', grade: 1, label: 'Again' },
     { key: '2', grade: 2, label: 'Hard' },
@@ -75,6 +77,31 @@
     }
     finally { loading = false; }
   }
+
+  async function loadCounts() {
+    const version = ++countsVersion;
+    try {
+      const result = await request<Record<string, ReviewCounts>>('/api/decks/review-counts');
+      if (version === countsVersion) counts = result;
+    } catch (error) {
+      if (version !== countsVersion) return;
+      counts = null;
+      if (active) snackbar(message(error), { Retry: () => void loadCounts() }, true, 8000);
+    }
+  }
+
+  $effect(() => {
+    if (!active || !ready || view !== 'decks') return;
+    untrack(() => void loadCounts());
+    const timer = window.setInterval(() => void loadCounts(), 30000);
+    const refresh = () => void loadCounts();
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      ++countsVersion;
+    };
+  });
 
   function resetReviewRequests() {
     ++cardVersion;
@@ -116,6 +143,8 @@
         if (version !== cardVersion) return;
         types[next.cardTypeId] = type;
       }
+      if (!next) await loadCounts();
+      if (version !== cardVersion) return;
       currentSession.card = next;
       currentSession.revealed = !!next && position?.revealed === true
         && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
@@ -258,6 +287,7 @@
         snackbar('Deck deleted.', undefined, true);
       }
       writeStored(localStorage, 'zikron.deck-icons', icons);
+      void loadCounts();
       saving = false; dialogOpen = false;
     } catch (error) { formError = message(error); }
     finally { saving = false; }
@@ -364,11 +394,11 @@
     </div>
   </div>
   <section class="deck-panel" aria-label="Decks">
-    <div class="deck-table" role="table" aria-label="Your decks" aria-describedby="deck-counts-note">
+    <div class="deck-table" role="table" aria-label="Your decks">
       <div role="rowgroup">
         <div class="deck-grid deck-table-head" role="row">
           <span role="columnheader" class="deck-column-heading">Deck</span>
-          {#each countLabels as label}<span role="columnheader">{label}</span>{/each}
+          {#each countColumns as column}<span role="columnheader">{column.label}</span>{/each}
           <span role="columnheader" class="blank-heading"><span class="sr-only">Study</span></span>
           <span role="columnheader" class="blank-heading"><span class="sr-only">Custom study</span></span>
           <span role="columnheader" class="blank-heading"><span class="sr-only">Options</span></span>
@@ -389,8 +419,10 @@
                 </span>
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
-              {#each countLabels as label}
-                <span role="cell" class="deck-count zero" data-label={label}>–</span>
+              {#each countColumns as column}
+                <span role="cell" class="deck-count" class:zero={!counts?.[deck.id]?.[column.key]} data-label={column.label}>
+                  {counts === null ? '–' : (counts[deck.id]?.[column.key] ?? 0).toLocaleString()}
+                </span>
               {/each}
               <div role="cell" class="study-action">
                 <Button variant="tonal" onclick={() => startSession(deck)}>
@@ -420,7 +452,6 @@
         {/if}
       </div>
     </div>
-    <p id="deck-counts-note" class="preview-note">Deck counts are not available yet.</p>
   </section>
 {:else if session}
   <section class="study-panel" aria-label={'Study ' + session.deck.name}>
@@ -444,9 +475,11 @@
         <Button onclick={() => loadNextCard()}>Try again</Button>
       </div>
     {:else if !card}
+      {@const pending = (counts?.[session.deck.id]?.learning ?? 0) + (counts?.[session.deck.id]?.due ?? 0)}
       <div class="study-empty">
-        <Icon name="check" size={44} /><h2>You're caught up.</h2>
-        <p>No cards are available to review right now.</p>
+        <Icon name={pending ? 'calendar_clock' : 'check'} size={44} />
+        <h2>{pending ? 'Nothing is due right now.' : "You're caught up."}</h2>
+        <p>{pending ? 'Cards scheduled for later today will become available at their due time.' : 'No cards are available to review right now.'}</p>
         <Button onclick={() => loadNextCard()}>Check again</Button>
       </div>
     {:else}

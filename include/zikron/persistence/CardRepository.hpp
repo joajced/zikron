@@ -2,6 +2,7 @@
 
 #include <zikron/cards/Card.hpp>
 #include <zikron/cards/CardBrowse.hpp>
+#include <zikron/review/ReviewCounts.hpp>
 
 namespace zikron::persistence {
 
@@ -29,6 +30,7 @@ public:
   std::vector<cards::Card> findCardsByDeckId(std::int64_t deckId);
   std::vector<cards::Card> findCardsByCardTypeId(std::int64_t cardTypeId);
 
+  std::map<std::int64_t, review::ReviewCounts> countCardsForReview(TimestampSecs dueBefore);
   cards::CardPage browseCards(const cards::BrowseQuery& query);
   bool deleteCard(const Uuid& id);
   std::vector<std::string> findTags();

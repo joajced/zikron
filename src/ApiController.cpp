@@ -47,6 +47,7 @@ Json::Value toJson(const cards::Card& card) {
   result["cardTypeId"] = Json::Int64{card.getCardTypeId()};
   result["dateCreated"] = Json::Int64{card.getDateCreated().time_since_epoch().count()};
   result["dateModified"] = Json::Int64{card.getDateModified().time_since_epoch().count()};
+  result["reviewPhase"] = static_cast<Json::Int>(card.getReviewPhase());
   result["sortField"] = card.getSortField();
   result["dueDate"] = card.getDueDate() ? Json::Value{Json::Int64{card.getDueDate()->time_since_epoch().count()}} : Json::Value{};
   result["lastReviewDate"] = card.getLastReviewDate() ? Json::Value{Json::Int64{card.getLastReviewDate()->time_since_epoch().count()}} : Json::Value{};
@@ -92,7 +93,7 @@ void requireObject(const Json::Value& body) {
 }
 
 void requireEditableContent(const Json::Value& body) {
-  for (const auto key : {"sortField", "dueDate", "lastReviewDate", "memoryState"}) {
+  for (const auto key : {"sortField", "dueDate", "lastReviewDate", "memoryState", "reviewPhase"}) {
     if (body.isMember(key)) throw std::invalid_argument{std::string{key} + " is read-only"};
   }
 }
@@ -161,6 +162,11 @@ void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&
     for (const auto& [key, value] : params) {
       if (key == "deckId") query.deckId = integer(value);
       else if (key == "cardTypeId") query.cardTypeId = integer(value);
+      else if (key == "reviewPhase") {
+        const auto phase = integer(value);
+        if (phase < 0 || phase > 3) throw std::invalid_argument{"Invalid review phase"};
+        query.reviewPhase = static_cast<review::ReviewPhase>(phase);
+      }
       else if (key == "tag") query.tag = value;
       else if (key == "untagged") {
         if (value != "true") throw std::invalid_argument{"Expected untagged=true"};
@@ -373,6 +379,20 @@ void ApiController::createDeck(const drogon::HttpRequestPtr& request, Callback&&
       LOG_ERROR << exception.what();
       error(callback, drogon::k500InternalServerError, "Could not create deck");
     }
+  });
+}
+
+void ApiController::getDeckReviewCounts(const drogon::HttpRequestPtr&, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this] {
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    Json::Value result{Json::objectValue};
+    for (const auto& [id, counts] : reviewService_.getDeckReviewCounts(now)) {
+      auto& deck = result[std::to_string(id)];
+      deck["newCards"] = Json::Int64{counts.newCards};
+      deck["learning"] = Json::Int64{counts.learning};
+      deck["due"] = Json::Int64{counts.due};
+    }
+    return result;
   });
 }
 
