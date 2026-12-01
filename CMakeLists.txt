@@ -10,7 +10,7 @@ if(BUILD_TESTING)
   list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
 
-project(zikron LANGUAGES CXX)
+project(zikron VERSION 0.1.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,6 +59,7 @@ set(zikron_sources
 add_library(zikron_objects OBJECT ${zikron_sources})
 target_link_libraries(zikron_objects PUBLIC unofficial::sqlite3::sqlite3 JsonCpp::JsonCpp LibXml2::LibXml2)
 add_executable(zikron src/main.cpp src/ApiController.cpp)
+target_compile_definitions(zikron PRIVATE ZIKRON_VERSION="${PROJECT_VERSION}")
 target_link_libraries(zikron PRIVATE zikron_objects Drogon::Drogon Trantor::Trantor)
 
 include(frontend/CMakeLists.txt)
