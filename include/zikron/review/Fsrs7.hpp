@@ -23,6 +23,7 @@ inline constexpr std::array DEFAULT_PARAMETERS{
 };
 
 inline constexpr double MIN_T{1.0 / 86400.0}; // One second in days
+inline constexpr double DEFAULT_DESIRED_RETENTION{0.9};
 inline constexpr double DR_MIN{0.0001};
 inline constexpr double DR_MAX{0.9999};
 
@@ -53,7 +54,7 @@ struct FsrsOutcome {
  */
 class Fsrs7 {
 public:
-  explicit Fsrs7(const std::array<double, 34>& params = DEFAULT_PARAMETERS, double dr = 0.9);
+  explicit Fsrs7(const std::array<double, 34>& params = DEFAULT_PARAMETERS, double dr = DEFAULT_DESIRED_RETENTION);
 
   /**
    * @brief Calculates the initial memory state for the first rating.

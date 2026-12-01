@@ -60,9 +60,16 @@ Card CardService::getCardById(const Uuid& cardId) {
   return std::move(*card);
 }
 
-std::optional<Card> CardService::getNextDueCard(std::int64_t deckId, TimestampSecs now) {
+std::optional<Card> CardService::getNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
+                                                       TimestampSecs dueThrough, bool allowReviews) {
   if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
-  return repository_.findNextDueCard(deckId, now);
+  return repository_.findNextIntradayCard(deckId, dayStart, dueThrough, allowReviews);
+}
+
+std::optional<Card> CardService::getNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
+                                                        TimestampSecs dayEnd, bool allowReviews) {
+  if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+  return repository_.findNextScheduledCard(deckId, dayStart, dayEnd, allowReviews);
 }
 
 std::optional<Card> CardService::getNextNewCard(std::int64_t deckId) {
@@ -89,6 +96,10 @@ Card CardService::updateCardContent(const Uuid& cardId, std::map<Uuid, std::stri
   card.setDateModified(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
   saveCard(card);
   return card;
+}
+
+std::map<std::int64_t, review::ReviewCounts> CardService::getReviewCounts(TimestampSecs dueBefore, std::optional<std::int64_t> deckId) {
+  return repository_.countCardsForReview(dueBefore, deckId);
 }
 
 CardPage CardService::browseCards(const BrowseQuery& query) {

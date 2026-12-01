@@ -2,6 +2,7 @@
 #include <sqlite3.h>
 #include <zikron/Uuid.hpp>
 #include "Schema.hpp"
+#include "DeckOptionsConfig.hpp"
 
 namespace zikron::persistence {
 namespace {
@@ -115,8 +116,9 @@ SqliteDatabase::SqliteDatabase(const std::filesystem::path& databasePath) {
   if (sqlite3_busy_timeout(connection_.get(), 5'000) != SQLITE_OK) {
     throwSqliteError(connection_.get());
   }
-  execute("PRAGMA foreign_keys = ON");
+  execute("PRAGMA foreign_keys = OFF");
   initializeSchema();
+  execute("PRAGMA foreign_keys = ON");
 }
 
 void SqliteDatabase::ConnectionDeleter::operator()(sqlite3* connection) const noexcept {
@@ -177,7 +179,12 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 3;
+  constexpr std::int64_t schemaVersion = 10;
+  const auto verifyAndCommit = [&] {
+    auto check = prepare("PRAGMA foreign_key_check");
+    if (check.step()) throw std::runtime_error{"Database schema contains invalid foreign keys"};
+    transaction.commit();
+  };
   std::int64_t version;
   {
     auto statement = prepare("PRAGMA user_version");
@@ -207,17 +214,127 @@ void SqliteDatabase::initializeSchema() {
       CREATE INDEX cards_deck_new ON cards(deck_id, date_created, id) WHERE due_date IS NULL;
       PRAGMA user_version = 3;
     )sql");
-    transaction.commit();
+    version = 3;
+  }
+  if (version == 3) {
+    execute(R"sql(
+      ALTER TABLE cards ADD COLUMN review_phase INTEGER NOT NULL DEFAULT 0
+        CHECK (review_phase IN (0, 1, 2, 3));
+      UPDATE cards SET review_phase=2 WHERE last_review_date IS NOT NULL;
+      PRAGMA user_version = 4;
+    )sql");
+    version = 4;
+  }
+  if (version == 4) {
+    execute(R"sql(
+      ALTER TABLE decks ADD COLUMN icon TEXT NOT NULL DEFAULT ''
+        CHECK (length(icon) <= 10 AND instr(icon, char(0)) = 0);
+      PRAGMA user_version = 5;
+    )sql");
+    version = 5;
+  }
+  if (version == 5) {
+    execute(R"sql(
+      ALTER TABLE card_types ADD COLUMN front_field_ids TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(front_field_ids) AND json_type(front_field_ids) = 'array');
+      PRAGMA user_version = 6;
+    )sql");
+    version = 6;
+  }
+  if (version == 6) {
+    execute(R"sql(
+      ALTER TABLE cards ADD COLUMN merged_review_phase INTEGER NOT NULL DEFAULT 0
+        CHECK (merged_review_phase IN (0, 1, 2));
+      UPDATE cards SET merged_review_phase=CASE WHEN review_phase=3 THEN 1 ELSE review_phase END;
+      ALTER TABLE cards DROP COLUMN review_phase;
+      ALTER TABLE cards RENAME COLUMN merged_review_phase TO review_phase;
+      PRAGMA user_version = 7;
+    )sql");
+    version = 7;
+  }
+  if (version == 7) {
+    execute(R"sql(
+      CREATE TABLE deck_options_groups (
+        id INTEGER PRIMARY KEY,
+        config TEXT NOT NULL CHECK (CASE WHEN json_valid(config) THEN json_type(config) = 'object' ELSE 0 END)
+      );
+    )sql");
+    {
+      auto groups = prepare("INSERT INTO deck_options_groups (id, config) SELECT id, ?1 FROM decks");
+      groups.bindText(1, deckOptionsConfig());
+      groups.execute();
+    }
+    execute(R"sql(
+      CREATE TABLE decks_new (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        date_created INTEGER NOT NULL,
+        date_modified INTEGER NOT NULL,
+        icon TEXT NOT NULL DEFAULT '' CHECK (length(icon) <= 10 AND instr(icon, char(0)) = 0),
+        deck_options_group_id INTEGER NOT NULL REFERENCES deck_options_groups(id)
+      );
+      INSERT INTO decks_new SELECT id, name, date_created, date_modified, icon, id FROM decks;
+      DROP TABLE decks;
+      ALTER TABLE decks_new RENAME TO decks;
+      CREATE UNIQUE INDEX decks_options_group ON decks(deck_options_group_id);
+      ALTER TABLE review_history ADD COLUMN previous_phase INTEGER CHECK (previous_phase IN (0, 1, 2));
+      CREATE INDEX review_history_review_date ON review_history(review_date);
+      PRAGMA user_version = 8;
+    )sql");
+    version = 8;
+  }
+  if (version == 8) {
+    execute(R"sql(
+      ALTER TABLE cards ADD COLUMN learning_step INTEGER
+        CHECK (learning_step IS NULL OR (typeof(learning_step) = 'integer' AND learning_step BETWEEN 0 AND 2147483647));
+      UPDATE cards SET learning_step=1 WHERE review_phase=1;
+      PRAGMA user_version = 9;
+    )sql");
+    version = 9;
+  }
+  if (version == 9) {
+    execute(R"sql(
+      ALTER TABLE review_history ADD COLUMN completed_phase INTEGER CHECK (completed_phase IN (0, 2));
+      WITH known_completions AS (
+        SELECT h.id,
+          CASE h.previous_phase
+            WHEN 0 THEN 0
+            WHEN 2 THEN 2
+            WHEN 1 THEN (
+              SELECT CASE WHEN p.previous_phase=0
+                AND date(p.review_date, 'unixepoch', 'localtime')=date(h.review_date, 'unixepoch', 'localtime')
+                THEN 0 ELSE 2 END
+              FROM review_history p WHERE p.card_id=h.card_id
+                AND p.review_date<h.review_date AND p.previous_phase IN (0, 2)
+              ORDER BY p.review_date DESC, p.id DESC LIMIT 1
+            )
+          END AS phase
+        FROM cards c JOIN review_history h ON h.card_id=c.id AND h.review_date=c.last_review_date
+        WHERE c.review_phase=2 AND h.grade<>1 AND h.previous_phase IS NOT NULL
+          AND date(c.due_date, 'unixepoch', 'localtime')>date(c.last_review_date, 'unixepoch', 'localtime')
+          AND (SELECT count(*) FROM review_history p WHERE p.card_id=h.card_id AND p.review_date=h.review_date)=1
+          AND NOT EXISTS (SELECT 1 FROM review_history p WHERE p.card_id=h.card_id AND p.review_date>h.review_date)
+      )
+      UPDATE review_history SET completed_phase=(SELECT phase FROM known_completions WHERE id=review_history.id)
+      WHERE id IN (SELECT id FROM known_completions WHERE phase IS NOT NULL);
+      PRAGMA user_version = 10;
+    )sql");
+    verifyAndCommit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 3"};
+    throw std::runtime_error{"Incompatible database schema; expected version 10"};
   }
   execute(schemaSql);
+  {
+    auto group = prepare("INSERT INTO deck_options_groups (id, config) VALUES (1, ?1)");
+    group.bindText(1, deckOptionsConfig());
+    group.execute();
+  }
   execute(R"sql(
-    INSERT INTO decks (id, name, date_created, date_modified)
-    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER));
+    INSERT INTO decks (id, name, date_created, date_modified, deck_options_group_id)
+    VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER), 1);
     INSERT INTO card_types (id, name) VALUES (1, 'Basic');
   )sql");
   std::optional<Uuid> frontId;
@@ -235,7 +352,7 @@ void SqliteDatabase::initializeSchema() {
   auto selectFront = prepare("UPDATE card_types SET sort_field_id=?1 WHERE id=1");
   selectFront.bindText(1, frontId->toString());
   selectFront.execute();
-  transaction.commit();
+  verifyAndCommit();
 }
 void SqliteDatabase::execute(const char* sql) {
   if (sqlite3_exec(connection_.get(), sql, nullptr, nullptr, nullptr) != SQLITE_OK) {

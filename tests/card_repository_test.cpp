@@ -90,6 +90,63 @@ TEST_F(CardRepositoryTest, SavePersistsIdentityAndUpdatesWithoutDuplicates) {
   EXPECT_EQ(query("SELECT date_modified FROM cards"), "123");
 }
 
+TEST_F(CardRepositoryTest, ReviewPhasesSurviveReopeningAndContentEdits) {
+  using zikron::review::ReviewPhase;
+  zikron::cards::Card card{1, 1};
+  EXPECT_EQ(card.getReviewPhase(), ReviewPhase::New);
+  for (const auto phase : {ReviewPhase::New, ReviewPhase::Learning,
+                           ReviewPhase::Review}) {
+    card.setReviewPhase(phase);
+    if (phase == ReviewPhase::Learning) card.setLearningStep(1);
+    ASSERT_TRUE(repository_->saveCard(card)) << repository_->getLastError();
+    reopenDatabase();
+    EXPECT_EQ(repository_->findCardById(card.getId())->getReviewPhase(), phase);
+    EXPECT_EQ(repository_->findCardById(card.getId())->getLearningStep(), card.getLearningStep());
+    zikron::persistence::CardTypeRepository types{*database_};
+    zikron::cards::CardService service{*repository_, types};
+    const auto edited = service.updateCardContent(card.getId(), {}, {"edited"});
+    EXPECT_EQ(edited.getReviewPhase(), phase);
+    EXPECT_EQ(edited.getLearningStep(), card.getLearningStep());
+  }
+  EXPECT_THROW(card.setReviewPhase(static_cast<ReviewPhase>(-1)), std::invalid_argument);
+  EXPECT_THROW(card.setReviewPhase(static_cast<ReviewPhase>(3)), std::invalid_argument);
+  EXPECT_NE(sqlite3_exec(inspection_, "UPDATE cards SET review_phase=3", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_EQ(query("SELECT review_phase FROM cards"), "2");
+}
+
+TEST_F(CardRepositoryTest, BrowseFiltersByEveryReviewPhase) {
+  using zikron::review::ReviewPhase;
+  for (const auto phase : {ReviewPhase::New, ReviewPhase::Learning, ReviewPhase::Review}) {
+    zikron::cards::Card card{1, 1};
+    card.setReviewPhase(phase);
+    ASSERT_TRUE(repository_->saveCard(card));
+    zikron::cards::BrowseQuery query;
+    query.reviewPhase = phase;
+    const auto result = repository_->browseCards(query);
+    ASSERT_EQ(result.total, 1);
+    ASSERT_EQ(result.items.size(), 1);
+    EXPECT_EQ(result.items.front().id, card.getId());
+  }
+  zikron::cards::BrowseQuery query;
+  query.reviewPhase = ReviewPhase::New;
+  query.deckId = 1;
+  EXPECT_THROW(repository_->browseCards(query), std::invalid_argument);
+  query.deckId.reset();
+  query.reviewPhase = static_cast<ReviewPhase>(3);
+  EXPECT_THROW(repository_->browseCards(query), std::invalid_argument);
+  query.reviewPhase = ReviewPhase::Learning;
+  const auto learning = repository_->browseCards(query);
+  ASSERT_EQ(learning.total, 1);
+  for (const auto& row : learning.items) {
+    const auto phase = repository_->findCardById(row.id)->getReviewPhase();
+    EXPECT_EQ(phase, ReviewPhase::Learning);
+  }
+  query.page = 1;
+  const auto emptyPage = repository_->browseCards(query);
+  EXPECT_EQ(emptyPage.total, 1);
+  EXPECT_TRUE(emptyPage.items.empty());
+}
+
 TEST_F(CardRepositoryTest, MissingDeckFailsWithoutChangingSavedCard) {
   zikron::cards::Card card{1, 1};
   ASSERT_TRUE(repository_->saveCard(card));
@@ -156,7 +213,7 @@ TEST_F(CardRepositoryTest, CollectionQueriesFilterAndOrderCompleteCards) {
   otherType.setSortFieldId(fieldId);
   ASSERT_TRUE(types.saveCardType(otherType));
   ASSERT_EQ(sqlite3_exec(inspection_,
-    "INSERT INTO decks VALUES (2, 'Other', 0, 0)", nullptr, nullptr, nullptr), SQLITE_OK);
+    "INSERT INTO deck_options_groups (id, config) SELECT 2, config FROM deck_options_groups WHERE id=1; INSERT INTO decks (id, name, date_created, date_modified, deck_options_group_id) VALUES (2, 'Other', 0, 0, 2)", nullptr, nullptr, nullptr), SQLITE_OK);
   zikron::cards::Card first{1, 1};
   zikron::cards::Card second{1, otherType.getId()};
   zikron::cards::Card third{2, 1};
@@ -446,12 +503,12 @@ TEST_F(CardRepositoryTest, CardServiceValidatesContentAndExposesCompleteCollecti
 
 TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_master WHERE type='table' ORDER BY name)"),
-            "card_type_fields,card_types,cards,decks,review_history");
+            "card_type_fields,card_types,cards,deck_options_groups,decks,review_history");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('cards')"),
-            "id,deck_id,date_created,date_modified,card_type_id,fields,sort_field,tags,due_date,last_review_date,memory_state");
+            "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,learning_step,memory_state,due_date,last_review_date");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
-            "id,card_id,review_date,grade");
-  EXPECT_EQ(query("PRAGMA user_version"), "3");
+            "id,card_id,review_date,grade,previous_phase,completed_phase");
+  EXPECT_EQ(query("PRAGMA user_version"), "10");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),
@@ -670,6 +727,34 @@ TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
   EXPECT_EQ(service.getTags(), (std::vector<std::string>{"even", "odd"}));
 }
 
+TEST_F(CardRepositoryTest, BrowseUntaggedMatchesOnlyCardsWithNoTags) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardService service{*repository_, types};
+  const auto untagged = service.createCard(1, 1, {}, {});
+  service.createCard(1, 1, {}, {"Untagged"});
+  const auto emptyTag = service.createCard(1, 1, {}, {""});
+
+  zikron::cards::BrowseQuery query;
+  query.untagged = true;
+  const auto result = service.browseCards(query);
+  EXPECT_EQ(result.total, 1);
+  ASSERT_EQ(result.items.size(), 1);
+  EXPECT_EQ(result.items.front().id, untagged.getId());
+
+  query.tag = "";
+  EXPECT_THROW(service.browseCards(query), std::invalid_argument);
+  query.untagged = false;
+  const auto literalTag = service.browseCards(query);
+  EXPECT_EQ(literalTag.total, 1);
+  ASSERT_EQ(literalTag.items.size(), 1);
+  EXPECT_EQ(literalTag.items.front().id, emptyTag.getId());
+
+  query.tag.reset();
+  query.untagged = true;
+  service.updateCardContent(untagged.getId(), {}, {"new tag"});
+  EXPECT_EQ(service.browseCards(query).total, 0);
+}
+
 TEST_F(CardRepositoryTest, CardTypeServiceCreatesAndDeletesFields) {
   zikron::persistence::CardTypeRepository types{*database_};
   zikron::cards::CardTypeService service{types};
@@ -727,6 +812,44 @@ TEST_F(CardRepositoryTest, CardTypeServiceRenamesAndDeletesUnusedTypes) {
   EXPECT_FALSE(types.findCardTypeById(id));
   EXPECT_EQ(query("SELECT count(*) FROM card_type_fields"), "2");
   EXPECT_THROW(service.deleteCardType(id), std::out_of_range);
+}
+
+TEST_F(CardRepositoryTest, FrontFieldsPersistIndependentlyOfBrowseAndSorting) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  auto type = typeService.createCardType("Hebrew", {"Hebrew", "Transliteration", "English"});
+  const auto id = type.getId();
+  const auto front = type.getFieldDefinitions()[0].id;
+  const auto extra = type.getFieldDefinitions()[1].id;
+  const auto back = type.getFieldDefinitions()[2].id;
+  EXPECT_TRUE(type.getFrontFieldIds().empty());
+  auto card = service.createCard(1, id, {{front, "Question"}, {extra, "Transliteration"}, {back, "Answer"}}, {});
+  const std::vector<zikron::Uuid> selected{front, extra};
+  EXPECT_EQ(typeService.setFrontFields(id, selected).getFrontFieldIds(), selected);
+  EXPECT_THROW(typeService.setFrontFields(id, {front, front}), std::invalid_argument);
+  EXPECT_THROW(typeService.setFrontFields(id, {zikron::Uuid::generateV4()}), std::invalid_argument);
+  typeService.renameField(id, extra, "Pronunciation");
+  const auto rows = service.browseCards(zikron::cards::BrowseQuery{});
+  ASSERT_EQ(rows.total, 1);
+  EXPECT_EQ(rows.items.front().answer, "Transliteration · Answer");
+  EXPECT_EQ(repository_->findCardById(card.getId())->getSortField(), "Question");
+  reopenDatabase();
+  zikron::persistence::CardTypeRepository reopened{*database_};
+  zikron::cards::CardTypeService reopenedService{reopened};
+  EXPECT_EQ(reopenedService.getCardTypeById(id).getFrontFieldIds(), selected);
+  EXPECT_TRUE(reopenedService.setFrontFields(id, {}).getFrontFieldIds().empty());
+}
+
+TEST_F(CardRepositoryTest, DeletingUnusedFrontFieldRemovesItsSelection) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService service{types};
+  auto type = service.createCardType("Example", {"First", "Second"});
+  const auto first = type.getFieldDefinitions()[0].id;
+  const auto second = type.getFieldDefinitions()[1].id;
+  service.setFrontFields(type.getId(), {first, second});
+  service.deleteField(type.getId(), second);
+  EXPECT_EQ(service.getCardTypeById(type.getId()).getFrontFieldIds(), (std::vector<zikron::Uuid>{first}));
 }
 
 }

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { version } from '../package.json';
   import { Button, Card, Snackbar } from 'm3-svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
@@ -8,6 +7,7 @@
   import Activity from './components/Activity.svelte';
   import Icon from './components/Icon.svelte';
   import { readStored, writeStored } from './lib/api';
+  const version = import.meta.env.VITE_ZIKRON_VERSION ?? 'development';
   const tabs: Record<string, { title: string; icon: string; description?: string }> = {
     browse: { title: 'Browse', icon: 'database_search', description: 'Your card browser will live here.' },
     settings: { title: 'Settings', icon: 'settings', description: 'Your app and scheduling preferences will live here.' },

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <zikron/decks/Deck.hpp>
+#include <zikron/decks/DeckOptionsGroup.hpp>
 
 import std;
 
@@ -29,9 +30,12 @@ public:
    */
   std::optional<zikron::decks::Deck> findDeckById(std::int64_t id);
 
-  std::vector<decks::Deck> findAllDecks();
+  std::vector<decks::Deck> findAllDecks(bool includeEmptyDefault = true);
 
   bool deleteDeck(std::int64_t id);
+  std::optional<decks::DeckOptionsGroup> findDeckOptions(std::int64_t deckId);
+  std::map<std::int64_t, decks::DeckOptionsGroup> findAllDeckOptions();
+  bool saveDeckOptions(const decks::DeckOptionsGroup& options);
 
   const std::string& getLastError() const noexcept;
 

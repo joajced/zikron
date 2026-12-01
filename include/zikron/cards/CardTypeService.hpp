@@ -19,6 +19,7 @@ public:
   CardType reorderFields(std::int64_t cardTypeId, const std::vector<Uuid>& fieldIds);
   /** @brief Select the field whose content supplies each card's sorting value. */
   CardType setSortField(std::int64_t cardTypeId, const Uuid& fieldId);
+  CardType setFrontFields(std::int64_t cardTypeId, std::vector<Uuid> fieldIds);
   CardType renameField(std::int64_t cardTypeId, const Uuid& fieldId, std::string name);
 
   /**

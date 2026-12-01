@@ -13,8 +13,13 @@ constexpr char frontendDirectory[]{"frontend-dist"};
 
 int main(int argc, char* argv[]) {
   try {
+    if (argc == 2 && std::string_view{argv[1]} == "--version") {
+      std::println("Zikron {}", ZIKRON_VERSION);
+      return 0;
+    }
+
     if (argc > 2 || (argc > 1 && std::string_view{argv[1]} == "--help")) {
-      std::println("Usage: zikron [port]");
+      std::println("Usage: zikron [port | --version | --help]");
       return argc > 2 ? 1 : 0;
     }
 
@@ -43,7 +48,7 @@ int main(int argc, char* argv[]) {
     zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
     zikron::decks::DeckService deckService{deckRepository};
     zikron::cards::CardTypeService cardTypeService{cardTypeRepository};
-    zikron::review::ReviewService reviewService{cardService, reviewHistoryRepository, database}; // TODO: Instantiate ReviewService once per review session instead
+    zikron::review::ReviewService reviewService{cardService, deckService, reviewHistoryRepository, database}; // TODO: Instantiate ReviewService once per review session instead
 
     trantor::EventLoopThread worker;
     worker.run();
@@ -62,9 +67,9 @@ int main(int argc, char* argv[]) {
     drogon::app().setUploadPath(std::filesystem::absolute(uploadPath).string());
     drogon::app().addListener("127.0.0.1", static_cast<std::uint16_t>(port));
     drogon::app().setThreadNum(1);
-    drogon::app().setFileTypes({"html", "js", "css", "woff2"});
+    drogon::app().setFileTypes({"html", "js", "css", "woff2", "svg"});
     drogon::app().setImplicitPageEnable(false);
-    std::println("Zikron: http://127.0.0.1:{}", port);
+    std::println("Zikron {}: http://127.0.0.1:{}", ZIKRON_VERSION, port);
     drogon::app().run();
   } catch (const std::exception& exception) {
     std::println(stderr, "Cannot start Zikron: {}", exception.what());

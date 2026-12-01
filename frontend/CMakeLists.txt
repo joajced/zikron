@@ -33,7 +33,8 @@ add_custom_command(
   COMMAND "${CMAKE_COMMAND}" -E rm -rf "${PROJECT_BINARY_DIR}/frontend/src"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
     "${PROJECT_SOURCE_DIR}/frontend/src" "${PROJECT_BINARY_DIR}/frontend/src"
-  COMMAND ${zikron_npm} run build -- --outDir "${frontend_dist}" --emptyOutDir
+  COMMAND "${CMAKE_COMMAND}" -E env "VITE_ZIKRON_VERSION=${PROJECT_VERSION}"
+    ${zikron_npm} run build -- --outDir "${frontend_dist}" --emptyOutDir
   DEPENDS
     "${PROJECT_BINARY_DIR}/frontend/npm-install.stamp"
     "${PROJECT_SOURCE_DIR}/frontend/index.html"

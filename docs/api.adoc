@@ -10,6 +10,39 @@ The database is stored at `data/zikron.sqlite3` relative to the working director
 On first use, Zikron creates the schema, Default deck, and Basic card type.
 Application paths are defined in link:../src/main.cpp[main.cpp].
 
+== Deck review counts
+
+`GET /api/decks/review-counts` returns an object keyed by deck ID strings.
+Each entry contains `newCards`, `learning`, and `due`, including zeros for empty decks.
+`GET /api/decks/{id}/review-counts` returns the same object for a single deck.
+The progress fields `newCompleted` and `dueCompleted` count successful completions today. `newTotal` and `dueTotal` include completed cards, eligible unstarted cards, and unfinished Learning cards in their respective categories.
+New cards graduate into New progress only on the day they were introduced. Learning cards carried over from prior days complete Due progress. Again and intermediate learning steps do not complete a card.
+Remaining work is `newTotal - newCompleted + dueTotal - dueCompleted`; Learning is already included in that sum.
+`newCards` counts remaining unintroduced cards within both daily limits. `learning` counts Learning cards scheduled before the next local midnight and is not constrained by daily limits.
+`due` counts Review cards scheduled before that same boundary, including overdue cards, capped by the remaining shared maximum-review budget.
+The day boundary uses the server's local time zone. Cards scheduled on previous days are available from the beginning of their due date. Same-day repetitions retain their exact scheduled time, with a 20-minute learn-ahead window when no other cards are available.
+
+== Deck options
+
+Each deck has its own options group, referenced by `deckOptionsGroupId`.
+New groups default to 20 new cards and 200 maximum reviews per day.
+`GET /api/decks/{id}/options` returns the group ID, derived deck name, `config` (daily limits), and read-only `scheduling` defaults: `learningSteps` ([60, 600] seconds), `learnAheadLimit` (1200 seconds), `desiredRetention` (0.9), and `fsrsParameters`.
+`PATCH /api/decks/{id}/options` accepts either or both of `newCardsPerDay` and `maximumReviewsPerDay` as nonnegative integers.
+New and Review answers each consume one slot in the maximum-review budget; New answers also consume the new-card budget. Learning answers consume neither.
+Reviews due today reserve capacity before introducing new cards. Usage is calculated from review history in the server's local day; deleted history no longer contributes.
+An exhausted budget returns HTTP 409 when an ineligible answer is submitted.
+
+== Review phase
+
+Complete card responses include the read-only integer property `reviewPhase`.
+Its values are `0` (New), `1` (Learning), and `2` (Review).
+Complete card responses also include the read-only `learningStep`, a zero-based index into the configured learning steps, or JSON `null` outside Learning.
+Again restarts the unified learning sequence at 1 minute. Good advances to the 10-minute step, then graduates; Hard repeats the current step (5 minutes 30 seconds at the first step), and Easy graduates immediately.
+For ordinary Review cards, Again enters Learning and other grades stay in Review.
+Review intervals are constrained to at least one day; Good is at least one day longer than Hard, and Easy at least one day longer than Good. If Good and Easy both graduate a Learning card, Easy is at least one day longer than Good.
+FSRS updates the memory state after every answer using the actual elapsed time. The scheduler applies the learning steps and interval constraints to its predictions.
+The Browse filter `reviewPhase` selects exactly one phase (0, 1, or 2).
+
 == Endpoints
 
 Send JSON bodies with `Content-Type: application/json`.
@@ -69,6 +102,10 @@ Send JSON bodies with `Content-Type: application/json`.
 |Reorder definitions with `fieldIds`
 
 |PUT
+|/api/card-types/{id}/front-fields
+|Choose fields visible before revealing the answer with `fieldIds`. Empty array restores the first-field default. Fields display in definition order; Browse summaries and sorting are unchanged.
+
+|PUT
 |/api/card-types/{id}/sort-field
 |Choose the sort field with `fieldId`
 
@@ -96,9 +133,17 @@ Send JSON bodies with `Content-Type: application/json`.
 |/api/decks
 |List decks
 
+|GET
+|/api/decks/review-counts
+|Get New, Learn, and Due counts for every deck using the server time
+
+|GET
+|/api/decks/{id}/review-counts
+|Get daily progress and remaining counts for one deck
+
 |POST
 |/api/decks
-|Create a deck with `name`
+|Create a deck with `name` and optional `icon`
 
 |GET
 |/api/decks/{id}
@@ -106,11 +151,19 @@ Send JSON bodies with `Content-Type: application/json`.
 
 |PATCH
 |/api/decks/{id}
-|Rename a deck with `name`
+|Edit a deck with `name`, `icon`, or both
 
 |DELETE
 |/api/decks/{id}
 |Delete a deck and all of its cards
+
+|GET
+|/api/decks/{id}/options
+|Get deck options and read-only scheduling defaults
+
+|PATCH
+|/api/decks/{id}/options
+|Update daily limits
 
 |GET
 |/api/decks/{id}/cards
@@ -129,12 +182,18 @@ Send JSON bodies with `Content-Type: application/json`.
 |List distinct stored tags
 |===
 
+Deck responses contain `id`, `name`, and `icon`.
+`GET /api/decks?includeEmptyDefault=false` omits the empty Default deck (ID 1) when another deck exists.
+The icon is an empty string for the default deck glyph or a single emoji of up to 10 Unicode code points supported by Noto Emoji 2.051 and Unicode 17.0.
+On creation, omitting `icon` selects the default glyph. On `PATCH /api/decks/{id}`, omitted properties retain their current values; send `icon: ""` to remove an icon.
+Invalid emoji sequences, non-string properties, and edits without a name or icon return HTTP 400.
+
 Deck and card-type IDs are positive database-assigned integers. Card and field IDs are UUID strings.
 Field contents are HTML values in an object keyed by field UUID.
 Tags are an array of strings.
 
 Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
-Use one optional filter: `deckId`, `cardTypeId`, or `tag`.
+Use one optional filter: `deckId`, `cardTypeId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 2).
 The `sort` parameter accepts `sortField`, `dueDate`, or `dateModified`; `direction` accepts `asc` or `desc`.
 Rows contain `id`, `sortField`, `answer`, `dueDate`, and `dateModified`.
 Timestamps are Unix seconds; a missing due date is null.
@@ -153,8 +212,11 @@ Field deletion is rejected when saved cards contain a value for that field, incl
 Card-type deletion is rejected while cards reference the type.
 Deleting a deck removes the deck and all its cards in one transaction.
 
-The next-card endpoint returns a complete card from the specified deck, prioritizing the earliest due date at or before the server time, then the oldest new card (null due date).
-Equal dates are ordered by UUID. A caught-up deck returns JSON `null`; a missing deck returns 404.
+The next-card endpoint returns a complete card from the specified deck, subject to daily limits.
+It prioritizes same-day repetitions whose exact due time has arrived, then cards scheduled on previous days that are due before the next local midnight (including overdue cards), then the oldest new card (null due date).
+When these groups are exhausted, the earliest same-day repetition due within the next 20 minutes may be shown early, without fetching cards scheduled for tomorrow.
+Due timestamps are preserved and determine order within each scheduled group.
+Equal dates are ordered by UUID. A deck with no currently eligible cards returns JSON `null`; a missing deck returns 404.
 The intervals endpoint returns an array of four scheduling outcomes, ordered by grade. It does not modify the card or review history.
 
 Review submission accepts `{"cardId":"<UUID>","grade":3}`, where 1 is Again, 2 is Hard, 3 is Good, and 4 is Easy.
@@ -162,7 +224,7 @@ Clients may include `expectedLastReviewDate` (the card's last review timestamp o
 When supplied, the server checks it inside the review transaction and returns 409 if the card's review state has changed.
 Checked submissions also require the review timestamp to advance beyond the previous review timestamp.
 The server supplies the review time and uses the default FSRS parameters and desired retention of 0.9.
-A successful response returns `grade`, `reviewDate`, `interval`, `dueDate`, and `memoryState`.
+A successful response returns `grade`, `reviewDate`, `interval`, `dueDate`, `memoryState`, and `completedPhase` (0 for New completion, 2 for Due completion, or JSON `null` if Learning is unfinished).
 The interval is in seconds and timestamps are Unix seconds.
 The updated scheduling state and review history entry are committed together before the response is returned.
 

@@ -36,35 +36,42 @@ public:
 
   /* Card types */
 
-  ADD_METHOD_TO(ApiController::getAllCardTypes,      "/api/card-types", drogon::Get);
-  ADD_METHOD_TO(ApiController::createCardType,       "/api/card-types", drogon::Post);
+  ADD_METHOD_TO(ApiController::getAllCardTypes,       "/api/card-types", drogon::Get);
+  ADD_METHOD_TO(ApiController::createCardType,        "/api/card-types", drogon::Post);
 
-  ADD_METHOD_TO(ApiController::getCardType,          "/api/card-types/{id}", drogon::Get);
-  ADD_METHOD_TO(ApiController::renameCardType,       "/api/card-types/{id}", drogon::Patch);
-  ADD_METHOD_TO(ApiController::deleteCardType,       "/api/card-types/{id}", drogon::Delete);
+  ADD_METHOD_TO(ApiController::getCardType,           "/api/card-types/{id}", drogon::Get);
+  ADD_METHOD_TO(ApiController::renameCardType,        "/api/card-types/{id}", drogon::Patch);
+  ADD_METHOD_TO(ApiController::deleteCardType,        "/api/card-types/{id}", drogon::Delete);
 
-  ADD_METHOD_TO(ApiController::reorderFieldsForType, "/api/card-types/{id}/field-order", drogon::Put);
-  ADD_METHOD_TO(ApiController::setSortFieldForType,  "/api/card-types/{id}/sort-field", drogon::Put);
+  ADD_METHOD_TO(ApiController::reorderFieldsForType,  "/api/card-types/{id}/field-order", drogon::Put);
+  ADD_METHOD_TO(ApiController::setFrontFieldsForType, "/api/card-types/{id}/front-fields", drogon::Put);
+  ADD_METHOD_TO(ApiController::setSortFieldForType,   "/api/card-types/{id}/sort-field", drogon::Put);
 
-  ADD_METHOD_TO(ApiController::getAllCardsOfType,    "/api/card-types/{id}/cards", drogon::Get);
+  ADD_METHOD_TO(ApiController::getAllCardsOfType,     "/api/card-types/{id}/cards", drogon::Get);
 
-  ADD_METHOD_TO(ApiController::getAllFieldsForType,  "/api/card-types/{id}/fields", drogon::Get);
-  ADD_METHOD_TO(ApiController::createFieldForType,   "/api/card-types/{id}/fields", drogon::Post);
+  ADD_METHOD_TO(ApiController::getAllFieldsForType,   "/api/card-types/{id}/fields", drogon::Get);
+  ADD_METHOD_TO(ApiController::createFieldForType,    "/api/card-types/{id}/fields", drogon::Post);
 
-  ADD_METHOD_TO(ApiController::renameFieldForType,   "/api/card-types/{id}/fields/{fieldId}", drogon::Patch);
-  ADD_METHOD_TO(ApiController::deleteFieldForType,   "/api/card-types/{id}/fields/{fieldId}", drogon::Delete);
+  ADD_METHOD_TO(ApiController::renameFieldForType,    "/api/card-types/{id}/fields/{fieldId}", drogon::Patch);
+  ADD_METHOD_TO(ApiController::deleteFieldForType,    "/api/card-types/{id}/fields/{fieldId}", drogon::Delete);
 
   /* Decks */
 
-  ADD_METHOD_TO(ApiController::getAllDecks,       "/api/decks", drogon::Get);
-  ADD_METHOD_TO(ApiController::createDeck,        "/api/decks", drogon::Post);
+  ADD_METHOD_TO(ApiController::getAllDecks,         "/api/decks", drogon::Get);
+  ADD_METHOD_TO(ApiController::createDeck,          "/api/decks", drogon::Post);
 
-  ADD_METHOD_TO(ApiController::getDeck,           "/api/decks/{id}", drogon::Get);
-  ADD_METHOD_TO(ApiController::renameDeck,        "/api/decks/{id}", drogon::Patch);
-  ADD_METHOD_TO(ApiController::deleteDeck,        "/api/decks/{id}", drogon::Delete);
+  ADD_METHOD_TO(ApiController::getDeckReviewCounts, "/api/decks/review-counts", drogon::Get);
+  ADD_METHOD_TO(ApiController::getReviewCountsForDeck, "/api/decks/{id}/review-counts", drogon::Get);
 
-  ADD_METHOD_TO(ApiController::getAllCardsInDeck, "/api/decks/{id}/cards", drogon::Get);
-  ADD_METHOD_TO(ApiController::getNextCardInDeck, "/api/decks/{id}/next-card", drogon::Get);
+  ADD_METHOD_TO(ApiController::getDeck,             "/api/decks/{id}", drogon::Get);
+  ADD_METHOD_TO(ApiController::editDeck,            "/api/decks/{id}", drogon::Patch);
+  ADD_METHOD_TO(ApiController::deleteDeck,          "/api/decks/{id}", drogon::Delete);
+
+  ADD_METHOD_TO(ApiController::getDeckOptions,      "/api/decks/{id}/options", drogon::Get);
+  ADD_METHOD_TO(ApiController::editDeckOptions,     "/api/decks/{id}/options", drogon::Patch);
+
+  ADD_METHOD_TO(ApiController::getAllCardsInDeck,   "/api/decks/{id}/cards", drogon::Get);
+  ADD_METHOD_TO(ApiController::getNextCardInDeck,   "/api/decks/{id}/next-card", drogon::Get);
 
   /* Reviews */
 
@@ -91,6 +98,7 @@ public:
   void renameCardType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void deleteCardType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void reorderFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
+  void setFrontFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void setSortFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getAllCardsOfType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getAllFieldsForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
@@ -98,10 +106,14 @@ public:
   void renameFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id, std::string fieldId) const;
   void deleteFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id, std::string fieldId) const;
   void getAllDecks(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void getDeckReviewCounts(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void getReviewCountsForDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const;
   void createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
-  void renameDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
+  void editDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void deleteDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
+  void getDeckOptions(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const;
+  void editDeckOptions(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getAllCardsInDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getNextCardInDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void submitReview(const drogon::HttpRequestPtr& request, Callback&& callback) const;

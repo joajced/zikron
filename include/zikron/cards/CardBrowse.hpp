@@ -8,6 +8,8 @@ struct BrowseQuery {
   std::optional<std::int64_t> deckId;
   std::optional<std::int64_t> cardTypeId;
   std::optional<std::string> tag;
+  bool untagged{false};
+  std::optional<review::ReviewPhase> reviewPhase;
   std::string sort{"sortField"};
   bool descending{false};
   std::int64_t page{0};

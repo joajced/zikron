@@ -1,32 +1,106 @@
 #include <zikron/review/ReviewService.hpp>
+#include <zikron/review/ReviewSettings.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
+#include <ctime>
 
 namespace zikron::review {
+namespace {
 
-ReviewService::ReviewService(cards::CardService& cardService,
+struct ReviewDay {
+  TimestampSecs start;
+  TimestampSecs end;
+};
+
+ReviewDay reviewDay(TimestampSecs now) {
+  const auto timestamp = std::chrono::system_clock::to_time_t(now);
+  std::tm localDate{};
+  if (!localtime_r(&timestamp, &localDate)) {
+    throw std::runtime_error{"Cannot determine the local review day"};
+  }
+  localDate.tm_hour = localDate.tm_min = localDate.tm_sec = 0;
+  localDate.tm_isdst = -1;
+  auto nextDate = localDate;
+  ++nextDate.tm_mday;
+  const auto start = std::mktime(&localDate);
+  const auto end = std::mktime(&nextDate);
+  if (start == -1 || end == -1) throw std::runtime_error{"Cannot determine review day boundaries"};
+  using Clock = std::chrono::system_clock;
+  return {std::chrono::floor<std::chrono::seconds>(Clock::from_time_t(start)),
+          std::chrono::floor<std::chrono::seconds>(Clock::from_time_t(end))};
+}
+
+struct DailyBudget {
+  std::int64_t newCards;
+  std::int64_t reviews;
+};
+
+DailyBudget remainingBudget(const decks::DeckOptionsGroup& options, DailyReviewUsage used,
+                            std::int64_t dueToday) {
+  const auto reviews = std::max<std::int64_t>(0, options.maximumReviewsPerDay - used.reviews);
+  const auto newCards = std::max<std::int64_t>(0, options.newCardsPerDay - used.newCards);
+  return {std::min(newCards, std::max<std::int64_t>(0, reviews - dueToday)), reviews};
+}
+
+}
+
+
+ReviewService::ReviewService(cards::CardService& cardService, decks::DeckService& deckService,
                              persistence::ReviewHistoryRepository& historyRepository,
                              persistence::SqliteDatabase& database) noexcept
   : cardService_{cardService}
+  , deckService_{deckService}
   , reviewHistoryRepository_{historyRepository}
   , database_{database}
 {}
 
+std::map<std::int64_t, ReviewCounts> ReviewService::getDeckReviewCounts(
+    TimestampSecs now, std::optional<std::int64_t> deckId) const {
+  const auto day = reviewDay(now);
+  auto counts = cardService_.getReviewCounts(day.end, deckId);
+  const auto options = deckId
+    ? std::map<std::int64_t, decks::DeckOptionsGroup>{{*deckId, deckService_.getDeckOptions(*deckId)}}
+    : deckService_.getAllDeckOptions();
+  auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
+  auto progress = reviewHistoryRepository_.countDailyProgress(day.start, day.end, deckId);
+  for (auto& [id, count] : counts) {
+    const auto budget = remainingBudget(options.at(id), usage[id], count.due);
+    const auto& completed = progress[id];
+    count.newCards = std::min(count.newCards, budget.newCards);
+    count.due = std::min(count.due, budget.reviews);
+    count.newCompleted = completed.newCompleted;
+    count.dueCompleted = completed.dueCompleted;
+    count.newTotal = count.newCompleted + count.newCards + completed.newLearning;
+    count.dueTotal = count.dueCompleted + count.due + count.learning - completed.newLearning;
+  }
+  return counts;
+}
+
 std::optional<cards::Card> ReviewService::getNextCard(std::int64_t deckId, TimestampSecs now) const {
-  if (auto card = cardService_.getNextDueCard(deckId, now)) {
+  const auto options = deckService_.getDeckOptions(deckId);
+  const auto day = reviewDay(now);
+  const auto counts = cardService_.getReviewCounts(day.end, deckId);
+  auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
+  const auto budget = remainingBudget(options, usage[deckId], counts.at(deckId).due);
+  const bool allowReviews = budget.reviews > 0;
+
+  if (auto card = cardService_.getNextIntradayCard(deckId, day.start, now, allowReviews)) {
     return card;
   }
-  return cardService_.getNextNewCard(deckId);
+  if (auto card = cardService_.getNextScheduledCard(deckId, day.start, day.end, allowReviews)) {
+    return card;
+  }
+  if (budget.newCards > 0) {
+    if (auto card = cardService_.getNextNewCard(deckId)) return card;
+  }
+
+  const auto learnAheadThrough = std::min(now + DEFAULT_LEARN_AHEAD_LIMIT, day.end - std::chrono::seconds{1});
+  return cardService_.getNextIntradayCard(deckId, day.start, learnAheadThrough, allowReviews);
 }
 
 std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
   const cards::Card card{cardService_.getCardById(cardId)};
 
-  return {
-    calculateOutcome(card, reviewDate, Grade::Again),
-    calculateOutcome(card, reviewDate, Grade::Hard),
-    calculateOutcome(card, reviewDate, Grade::Good),
-    calculateOutcome(card, reviewDate, Grade::Easy)
-  };
+  return calculateOutcomes(card, reviewDate);
 }
 
 ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade,
@@ -44,19 +118,43 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
     throw std::logic_error{"Card memory state and last review date must both be present or absent"};
   }
 
-  const ScheduledReview result{calculateOutcome(card, reviewDate, grade)};
+  const auto previousPhase = card.getReviewPhase();
+  if (previousPhase != ReviewPhase::Learning) {
+    const auto deckId = card.getDeckId();
+    const auto options = deckService_.getDeckOptions(deckId);
+    const auto day = reviewDay(reviewDate);
+    auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
+    const auto counts = cardService_.getReviewCounts(day.end, deckId);
+    const auto budget = remainingBudget(options, usage[deckId], counts.at(deckId).due);
+    if ((previousPhase == ReviewPhase::New && budget.newCards == 0)
+        || (previousPhase == ReviewPhase::Review && budget.reviews == 0)) {
+      throw ReviewLimitError{"Daily review limit reached. Refresh to continue."};
+    }
+  }
+  if (grade < Grade::Again || grade > Grade::Easy) throw FsrsValidationError{"Invalid grade"};
+  const auto outcomes = calculateOutcomes(card, reviewDate);
+  auto result = outcomes.at(static_cast<std::size_t>(grade) - 1);
+  if (result.nextPhase == ReviewPhase::Review) {
+    const auto day = reviewDay(reviewDate);
+    const bool newCompletion = previousPhase == ReviewPhase::New
+      || (previousPhase == ReviewPhase::Learning
+          && reviewHistoryRepository_.wasIntroducedToday(cardId, day.start, reviewDate));
+    result.completedPhase = newCompletion ? ReviewPhase::New : ReviewPhase::Review;
+  }
+  card.setReviewPhase(result.nextPhase);
+  if (result.learningStep) card.setLearningStep(*result.learningStep);
   card.setMemoryState(result.memoryState);
   card.setLastReviewDate(reviewDate);
   card.setDueDate(result.dueDate);
 
   cardService_.saveCard(card, transaction);
-  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade}, transaction);
+  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade, previousPhase, result.completedPhase}, transaction);
   transaction.commit();
 
   return result;
 }
 
-ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const TimestampSecs reviewDate, const Grade grade) const {
+std::array<ScheduledReview, 4> ReviewService::calculateOutcomes(const cards::Card& card, const TimestampSecs reviewDate) const {
   double elapsedDays{0.0};
 
   if (const auto lastReviewDate = card.getLastReviewDate()) {
@@ -72,25 +170,65 @@ ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const T
     elapsedDays = elapsedSeconds / 86400.0; // TODO: Remove magic number
   }
 
-  const FsrsOutcome result{fsrs7_.calculateOutcome(card.getMemoryState(), elapsedDays, grade)};
-
-  const auto interval{
-    std::max(std::chrono::seconds{1},
-    std::chrono::ceil<std::chrono::seconds>(
-      std::chrono::duration<double, std::ratio<86400>>{result.interval}))
-  };
-
-  if (reviewDate > TimestampSecs::max() - interval) {
+  using namespace std::chrono;
+  if (reviewDate > TimestampSecs::max() - MIN_REVIEW_INTERVAL) {
     throw std::overflow_error{"Scheduled due date exceeds the timestamp range"};
   }
+  const auto minimumInterval = std::max(MIN_REVIEW_INTERVAL, reviewDay(reviewDate).end - reviewDate);
+  const auto phase = card.getReviewPhase();
+  const auto step = card.getLearningStep().value_or(0);
+  if (step < 0 || static_cast<std::size_t>(step) >= DEFAULT_LEARNING_STEPS.size()) {
+    throw std::logic_error{"Learning step is outside the configured sequence"};
+  }
 
-  return {
-    .grade = grade,
-    .memoryState = result.memoryState,
-    .reviewDate = reviewDate,
-    .interval = interval,
-    .dueDate = reviewDate + interval
+  std::array<ScheduledReview, 4> outcomes{};
+  for (std::size_t i = 0; i < outcomes.size(); ++i) {
+    const auto grade = static_cast<Grade>(i + 1);
+    const auto model = fsrs7_.calculateOutcome(card.getMemoryState(), elapsedDays, grade);
+    auto& outcome = outcomes.at(i);
+    outcome.grade = grade;
+    outcome.memoryState = model.memoryState;
+    outcome.reviewDate = reviewDate;
+    outcome.interval = std::max(minimumInterval, ceil<seconds>(duration<double, std::ratio<86400>>{model.interval}));
+    outcome.nextPhase = ReviewPhase::Review;
+  }
+
+  auto& again = outcomes.at(0);
+  auto& hard = outcomes.at(1);
+  auto& good = outcomes.at(2);
+  auto& easy = outcomes.at(3);
+  const auto assignStep = [](ScheduledReview& outcome, std::int32_t index, seconds interval) {
+    outcome.nextPhase = ReviewPhase::Learning;
+    outcome.learningStep = index;
+    outcome.interval = interval;
   };
+  assignStep(again, 0, DEFAULT_LEARNING_STEPS.front());
+
+  if (phase == ReviewPhase::Review) {
+    good.interval = std::max(good.interval, hard.interval + MIN_REVIEW_INTERVAL);
+  } else {
+    const auto current = static_cast<std::size_t>(step);
+    const auto next = current + 1;
+    auto hardInterval = DEFAULT_LEARNING_STEPS.at(current);
+    if (current == 0 && next < DEFAULT_LEARNING_STEPS.size()) {
+      hardInterval = (hardInterval + DEFAULT_LEARNING_STEPS.at(next)) / 2;
+    }
+    assignStep(hard, step, hardInterval);
+    if (next < DEFAULT_LEARNING_STEPS.size()) {
+      assignStep(good, static_cast<std::int32_t>(next), DEFAULT_LEARNING_STEPS.at(next));
+    }
+  }
+
+  if (good.nextPhase == ReviewPhase::Review) {
+    easy.interval = std::max(easy.interval, good.interval + MIN_REVIEW_INTERVAL);
+  }
+  for (auto& outcome : outcomes) {
+    if (reviewDate > TimestampSecs::max() - outcome.interval) {
+      throw std::overflow_error{"Scheduled due date exceeds the timestamp range"};
+    }
+    outcome.dueDate = reviewDate + outcome.interval;
+  }
+  return outcomes;
 }
 
 }

@@ -5,13 +5,16 @@
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, type Card, type CardType, type Deck } from '../lib/api';
-  import { sanitize, createCard } from '../lib/cardContent';
+  import { request, type Card, type CardType, type Deck } from '../lib/api';
+  import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
   type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified'> & { answer: string };
-  type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag'; value: string };
+  type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
   let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
-  let icons = $state<Record<string,string>>({});
+  const phases = [
+    { id: '0', name: 'New', icon: 'fiber_new' }, { id: '1', name: 'Learning', icon: 'school' },
+    { id: '2', name: 'Review', icon: 'calendar_clock' }
+  ];
   let filter = $state<Filter>({ kind: 'all', value: '' });
   const batchSize = 50;
   let rows = $state<Row[]>([]), total = $state(0), nextPage = $state(0);
@@ -66,9 +69,12 @@
     return true;
   }
   async function choices() {
-    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks'),
+    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks?includeEmptyDefault=false'),
       request<CardType[]>('/api/card-types'), request<string[]>('/api/tags')]);
-    icons = readStored(localStorage, 'zikron.deck-icons', {});
+    if (filter.kind === 'deckId' && !decks.some(deck => deck.id === filter.value)) {
+      filter = { kind: 'all', value: '' };
+      checked.clear();
+    }
   }
   async function select(id: string, openMobile = true, internal = false) {
     if (!internal && (loading || !canLeave())) return;
@@ -90,7 +96,8 @@
   }
   function fetchRows(page: number, signal?: AbortSignal) {
     const query = new URLSearchParams({ page: String(page), sort, direction });
-    if (filter.kind !== 'all') query.set(filter.kind, filter.value);
+    if (filter.kind === 'untagged') query.set('untagged', 'true');
+    else if (filter.kind !== 'all') query.set(filter.kind, filter.value);
     return request<{items:Row[];total:number}>('/api/cards?' + query, undefined, 'GET', signal);
   }
   async function load(prefer = '', nearest = 0, preserveEditor = false, reset = false) {
@@ -163,6 +170,16 @@
     if (!canLeave()) return;
     checked.clear(); filter = { kind, value }; mobileDetail = false; showFilters = false; await load('', 0, false, true);
   }
+  function matchesFilter(card: Card) {
+    switch (filter.kind) {
+      case 'all': return true;
+      case 'deckId': return card.deckId === filter.value;
+      case 'cardTypeId': return card.cardTypeId === filter.value;
+      case 'tag': return card.tags.includes(filter.value);
+      case 'untagged': return card.tags.length === 0;
+      case 'reviewPhase': return String(card.reviewPhase) === filter.value;
+    }
+  }
   async function sortBy(column: string) {
     if (!canLeave()) return;
     direction = sort === column && direction === 'asc' ? 'desc' : 'asc'; sort = column; await load('', 0, false, true);
@@ -179,7 +196,7 @@
       const card = await request<Card>('/api/cards/' + selected.id, { fields, tags: draftTags }, 'PUT');
       selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
-      if (filter.kind === 'tag' && !card.tags.includes(filter.value)) {
+      if (!matchesFilter(card)) {
         checked.clear(); filter = {kind:'all', value:''};
       }
       snackbar('Card saved.', undefined, true);
@@ -237,10 +254,7 @@
       const card = await createCard(addDeck, addType, addFields, addTags.split(',').map(x => x.trim()).filter(Boolean));
       window.dispatchEvent(new CustomEvent('zikron-card-added', { detail: card }));
       dialogOpen = false;
-      const matches = filter.kind === 'all' || (filter.kind === 'deckId' && filter.value === card.deckId)
-        || (filter.kind === 'cardTypeId' && filter.value === card.cardTypeId)
-        || (filter.kind === 'tag' && card.tags.includes(filter.value));
-      if (!matches) { checked.clear(); filter = {kind:'all', value:''}; }
+      if (!matchesFilter(card)) { checked.clear(); filter = {kind:'all', value:''}; }
       snackbar('Card added.', undefined, true);
       await refreshBrowse(card.id, 0, false); await revealSelected(); mobileDetail = true;
     } catch(e) { error = message(e); } finally { busy = false; }
@@ -264,7 +278,6 @@
     const deleted = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       decks = decks.filter(deck => deck.id !== id);
-      delete icons[id];
       checked.clear();
       ++listVersion; listController?.abort();
       ++detailVersion; detailController?.abort();
@@ -313,16 +326,25 @@
         {#snippet leading()}<Icon name="cards_stack" />{/snippet}
       </ListItem>
     </ul>
-    {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Card Types',kind:'cardTypeId',icon:'library_books'}, {title:'Tags',kind:'tag',icon:'sell'}] as group}
+    {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Card Types',kind:'cardTypeId',icon:'article'}, {title:'Card State',kind:'reviewPhase',icon:'school'}, {title:'Tags',kind:'tag',icon:'label'}] as group}
       <details open>
         <summary class="m3-layer"><Icon name={group.icon} />{group.title}<span class="filter-expand"><Icon name="expand_more" /></span></summary>
         <ul class="filter-list nested">
-          {#each (group.kind === 'deckId' ? decks : group.kind === 'cardTypeId' ? types : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
+          {#if group.kind === 'tag'}
+            <ListItem headline="Untagged" aria-current={filter.kind === 'untagged' ? 'true' : undefined}
+              onclick={() => setFilter('untagged')}>
+              {#snippet leading()}<span class="filter-item-icon"><Icon name="label_off" size={20}/></span>{/snippet}
+            </ListItem>
+          {/if}
+          {#each (group.kind === 'deckId' ? decks : group.kind === 'cardTypeId' ? types : group.kind === 'reviewPhase' ? phases : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
             <ListItem headline={item.name || '(empty tag)'} aria-current={filter.kind === group.kind && filter.value === item.id ? 'true' : undefined}
               onclick={() => setFilter(group.kind as Filter['kind'],item.id)}>
               {#snippet leading()}
-                {#if group.kind === 'deckId'}{#if icons[item.id]}<Emoji value={icons[item.id]}/>{:else}<span class="deck-filter-icon"><Icon name="cards_stack" size={20}/></span>{/if}
-                {:else}<span class="filter-indent"></span>{/if}
+                {#if group.kind === 'deckId' && 'icon' in item && item.icon}
+                  <Emoji value={item.icon}/>
+                {:else}
+                  <span class="filter-item-icon"><Icon name={group.kind === 'reviewPhase' ? phases.find(phase => phase.id === item.id)!.icon : group.icon} size={20}/></span>
+                {/if}
               {/snippet}
             </ListItem>
           {/each}
@@ -356,7 +378,7 @@
               onkeydown={e => rowKey(e,index)}>
               <td class="selection-cell"><label><Checkbox><input type="checkbox" aria-label={'Select ' + (row.sortField || 'untitled card')} checked={checked.has(row.id)} onchange={e => checkRow(row.id,e.currentTarget.checked)}/></Checkbox></label></td>
               <td><bdi>{row.sortField || '—'}</bdi></td><td><bdi>{row.answer || '—'}</bdi></td>
-              <td title={row.dueDate === null ? undefined : new Date(row.dueDate * 1000).toLocaleString()}>{date(row.dueDate)}</td><td title={new Date(row.dateModified * 1000).toLocaleString()}>{date(row.dateModified)}</td>
+              <td>{row.dueDate === null ? 'New' : new Date(row.dueDate * 1000).toLocaleDateString()}</td><td title={new Date(row.dateModified * 1000).toLocaleString()}>{date(row.dateModified)}</td>
             </tr>
           {/each}</tbody>
         </table>
@@ -427,8 +449,8 @@
   {#if modal === 'delete'}<p>Delete “{selected?.sortField || 'Untitled card'}”? This permanently removes the card.</p>
   {:else if modal === 'preview' && selected}
     <div class="preview-content">
-      {#each definitions as field,index}
-        <div class="card-field" class:answer={index > 0} class:preview-concealed={index > 0 && !revealed}>
+      {#each cardPresentation(types.find(type => type.id === selected?.cardTypeId)) as field (field.id)}
+        <div class="card-field" class:answer={field.separator} class:preview-concealed={field.answer && !revealed}>
           <div class="card-html" dir="auto">{@html sanitize(fields[field.id] ?? '')}</div>
         </div>
       {/each}

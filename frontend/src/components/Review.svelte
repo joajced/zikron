@@ -1,21 +1,29 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
-  import { Button, Dialog, Divider, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { Button, Dialog, Divider, LinearProgress, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
-  import { sanitize } from '../lib/cardContent';
+  import { sanitize, cardPresentation } from '../lib/cardContent';
+  import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, writeStored, type Deck, type Card, type CardType, type ScheduledReview } from '../lib/api';
+  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
-  type Session = { deck: Deck; card: Card | null; reviewed: number; revealed: boolean };
+  type SessionEnd = 'finished' | 'manual';
+  type Session = {
+    deck: Deck; card: Card | null; revealed: boolean;
+    completedNew: number; completedDue: number; progress: ReviewCounts | null;
+    endReason: SessionEnd | null;
+  };
   type SavedSession = {
-    deckId: string; cardId?: string; lastReviewDate?: number | null;
-    reviewed?: number; revealed: boolean; view: string;
+    deckId: string; cardId?: string; lastReviewDate?: number | null; revealed: boolean;
+    completedNew?: number; completedDue?: number; progress?: ReviewCounts | null;
+    endReason?: SessionEnd | null;
   };
   type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
   let decks = $state<Deck[]>([]);
-  let icons = $state<Record<string, string>>({});
+  let counts = $state<Record<string, ReviewCounts> | null>(null);
+  let countsVersion = 0;
   let types = $state<Record<string, CardType>>({});
   let loading = $state(true);
   let loadFailed = $state(false);
@@ -33,16 +41,25 @@
   let studyMenuOpen = $state(false);
   let ready = $state(false);
   let savedSession: SavedSession | null = null;
-  let modal = $state<'deck' | 'edit' | 'delete' | 'end' | null>(null);
+  let modal = $state<'deck' | 'edit' | 'options' | 'delete' | 'end' | null>(null);
   let selectedDeck = $state<Deck | null>(null);
   let name = $state('');
   let emoji = $state('');
   let formError = $state('');
   let saving = $state(false);
+  let options = $state<DeckOptionsGroup | null>(null);
+  let newCardsPerDay = $state<number | undefined>(undefined);
+  let maximumReviewsPerDay = $state<number | undefined>(undefined);
+  let loadingOptions = $state(false);
+  let optionsVersion = 0;
   let dialogOpen = $state(false);
-  const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
-  const emojis = ['🇩🇪', '🇹🇷', '🇮🇱', '🇬🇧', '🇫🇷', '🇪🇸', '🇯🇵', '🇰🇷', '📚', '🧠', '🧬', '💻', '🎵', '🌍', '✏️', '📐'];
-  const countLabels = ['New', 'Learn', 'Due'];
+  const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'options' ? 'Deck options' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
+  const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learning', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
+  const cardPhases = [
+    { label: 'New card', icon: 'fiber_new' },
+    { label: 'Learning', icon: 'school' },
+    { label: 'Due review', icon: 'calendar_clock' }
+  ] as const;
   const ratings = [
     { key: '1', grade: 1, label: 'Again' },
     { key: '2', grade: 2, label: 'Hard' },
@@ -52,16 +69,34 @@
   const card = $derived(session?.card ?? null);
   const entries = $derived.by(() => {
     if (!card) return [];
-    const definitions = types[card.cardTypeId]?.fieldDefinitions ?? [];
-    return definitions.map(({ id, name }) => ({ id, name, html: card.fields[id] ?? '' }));
+    return cardPresentation(types[card.cardTypeId]).map(field => ({ ...field, html: card.fields[field.id] ?? '' }));
   });
 
+  function remainingNew(progress: ReviewCounts | null) {
+    return progress ? Math.max(0, progress.newTotal - progress.newCompleted) : null;
+  }
+  function remainingDue(progress: ReviewCounts | null) {
+    return progress ? Math.max(0, progress.dueTotal - progress.dueCompleted) : null;
+  }
+  function remainingTotal(progress: ReviewCounts | null) {
+    return progress ? (remainingNew(progress) ?? 0) + (remainingDue(progress) ?? 0) : null;
+  }
+  function countText(value: number | null) { return value === null ? '–' : value.toLocaleString(); }
+  function fraction(completed: number, total: number | null) {
+    return completed.toLocaleString() + '/' + countText(total);
+  }
+  function dailyCount(progress: ReviewCounts | undefined, key: 'newCards' | 'learning' | 'due') {
+    if (!progress) return '–';
+    if (key === 'newCards') return fraction(progress.newCompleted, progress.newTotal);
+    if (key === 'due') return fraction(progress.dueCompleted, progress.dueTotal);
+    return countText(progress.learning);
+  }
   function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong.'; }
 
   async function loadDecks() {
     loading = true; loadFailed = false;
     try {
-      decks = await request<Deck[]>('/api/decks');
+      decks = await request<Deck[]>('/api/decks?includeEmptyDefault=false');
       const saved = savedSession;
       savedSession = null;
       if (saved && typeof saved.deckId === 'string') {
@@ -76,6 +111,37 @@
     finally { loading = false; }
   }
 
+  async function loadCounts() {
+    const version = ++countsVersion;
+    try {
+      const [result, visibleDecks] = await Promise.all([
+        request<Record<string, ReviewCounts>>('/api/decks/review-counts'),
+        view === 'decks' ? request<Deck[]>('/api/decks?includeEmptyDefault=false') : Promise.resolve(null)
+      ]);
+      if (version === countsVersion) {
+        counts = result;
+        if (visibleDecks) decks = visibleDecks;
+      }
+    } catch (error) {
+      if (version !== countsVersion) return;
+      counts = null;
+      if (active) snackbar(message(error), { Retry: () => void loadCounts() }, true, 8000);
+    }
+  }
+
+  $effect(() => {
+    if (!active || !ready || view !== 'decks') return;
+    untrack(() => void loadCounts());
+    const timer = window.setInterval(() => void loadCounts(), 30000);
+    const refresh = () => void loadCounts();
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      ++countsVersion;
+    };
+  });
+
   function resetReviewRequests() {
     ++cardVersion;
     ++intervalVersion;
@@ -87,21 +153,58 @@
   }
 
   async function startSession(deck: Deck, saved?: SavedSession) {
-    if (submittingReview) return;
+    if (submittingReview || loadingCard) return;
     openMenu = null;
     resetReviewRequests();
-    const reviewed = saved?.reviewed ?? 0;
+    types = {};
+    const validCount = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value! : 0;
+    const endReason = saved?.endReason === 'manual' || saved?.endReason === 'finished' ? saved.endReason : null;
     session = {
-      deck, card: null,
-      reviewed: Number.isSafeInteger(reviewed) && reviewed >= 0 ? reviewed : 0,
-      revealed: false
+      deck, card: null, revealed: false,
+      completedNew: validCount(saved?.completedNew), completedDue: validCount(saved?.completedDue),
+      progress: saved?.progress ?? counts?.[deck.id] ?? null,
+      endReason
     };
-    view = 'study';
+    if (saved) view = 'study';
+    if (endReason !== null) return;
     await loadNextCard(saved);
+    if (!saved && session && !session.card && !reviewFailure) {
+      const pending = remainingTotal(session.progress);
+      session = null;
+      if (active) snackbar(pending ? 'Remaining cards will become available later today' : 'No cards available for review', undefined, true);
+      return;
+    }
+    if (session) view = 'study';
+  }
+
+  async function loadSessionProgress(currentSession: Session, version: number) {
+    try {
+      const result = await request<ReviewCounts>('/api/decks/' + currentSession.deck.id + '/review-counts');
+      if (session !== currentSession || version !== cardVersion) return;
+      currentSession.progress = result;
+      if (counts) counts = { ...counts, [currentSession.deck.id]: result };
+    } catch (error) {
+      if (session !== currentSession || version !== cardVersion) return;
+      currentSession.progress = null;
+      if (active) snackbar('Could not refresh review progress', undefined, true);
+    }
+  }
+
+  function finishSession(currentSession: Session, reason: SessionEnd) {
+    if (currentSession.endReason !== null) return;
+    currentSession.endReason = reason;
+    currentSession.card = null;
+    currentSession.revealed = false;
+  }
+
+  function backToDecks() {
+    resetReviewRequests();
+    session = null;
+    view = 'decks';
   }
 
   async function loadNextCard(position?: CardPosition) {
-    if (!session || loadingCard || submittingReview) return;
+    if (!session || session.endReason !== null || loadingCard || submittingReview) return;
     resetReviewRequests();
     const version = cardVersion;
     const currentSession = session;
@@ -116,9 +219,12 @@
         if (version !== cardVersion) return;
         types[next.cardTypeId] = type;
       }
+      await loadSessionProgress(currentSession, version);
+      if (version !== cardVersion) return;
       currentSession.card = next;
       currentSession.revealed = !!next && position?.revealed === true
         && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
+      if (!next && view === 'study') finishSession(currentSession, 'finished');
     } catch (error) {
       if (version === cardVersion) {
         reviewFailure = 'card';
@@ -169,10 +275,11 @@
     studyMenuOpen = false;
     submittingReview = true;
     try {
-      await request<ScheduledReview>('/api/reviews', {
+      const result = await request<ScheduledReview>('/api/reviews', {
         cardId: currentCard.id, grade: rating.grade, expectedLastReviewDate: currentCard.lastReviewDate
       });
-      currentSession.reviewed++;
+      if (result.completedPhase === 0) currentSession.completedNew++;
+      else if (result.completedPhase === 2) currentSession.completedDue++;
       currentSession.card = null;
       currentSession.revealed = false;
       intervals = [];
@@ -207,48 +314,83 @@
     }
   }
 
-  async function openDialog(kind: 'deck' | 'edit' | 'delete' | 'end', deck: Deck | null = null) {
+  async function openDialog(kind: 'deck' | 'edit' | 'options' | 'delete' | 'end', deck: Deck | null = null) {
     openMenu = null; studyMenuOpen = false; selectedDeck = deck;
     name = kind === 'edit' ? deck?.name ?? '' : '';
-    emoji = deck ? icons[deck.id] ?? '' : '';
+    emoji = deck?.icon ?? '';
     formError = ''; modal = kind;
+    options = null;
+    loadingOptions = kind === 'options';
+    const version = ++optionsVersion;
     dialogOpen = true;
     await tick();
+    if (kind === 'options' && deck) {
+      try {
+        const result = await request<DeckOptionsGroup>('/api/decks/' + deck.id + '/options');
+        if (version !== optionsVersion) return;
+        options = result;
+        newCardsPerDay = result.config.newCardsPerDay;
+        maximumReviewsPerDay = result.config.maximumReviewsPerDay;
+      } catch (error) {
+        if (version === optionsVersion) formError = message(error);
+      } finally {
+        if (version === optionsVersion) loadingOptions = false;
+      }
+      await tick();
+      if (version === optionsVersion) document.querySelector<HTMLInputElement>('#review-dialog input:not(:disabled)')?.focus();
+      return;
+    }
     if (kind === 'delete' || kind === 'end') document.getElementById('cancel-review-dialog')?.focus();
     else document.querySelector<HTMLInputElement>('#review-dialog input')?.focus();
   }
   function closeDialog() { if (!saving) dialogOpen = false; }
 
   async function submit() {
-    if (saving) return;
+    if (saving || (modal === 'options' && (loadingOptions || !options))) return;
     if (modal === 'end') {
-      if (submittingReview) return;
+      if (submittingReview || !session) return;
+      const currentSession = session;
       resetReviewRequests();
-      session = null; view = 'decks'; dialogOpen = false;
+      finishSession(currentSession, 'manual');
+      dialogOpen = false;
+      await loadSessionProgress(currentSession, cardVersion);
       return;
     }
     saving = true; formError = '';
     try {
       if (modal === 'deck') {
         if (!name.trim()) throw new Error('Enter a deck name.');
-        const deck = await request<Deck>('/api/decks', { name: name.trim() });
-        decks = [...decks, deck]; icons[deck.id] = emoji.trim();
+        if (!isValidDeckIcon(emoji)) throw new Error('Enter a single emoji.');
+        const deck = await request<Deck>('/api/decks', { name: name.trim(), icon: emoji });
+        decks = [...decks, deck];
         snackbar('Deck created.', undefined, true);
       } else if (modal === 'edit' && selectedDeck) {
         const updatedName = name.trim();
         if (!updatedName) throw new Error('Enter a deck name.');
-        if (updatedName !== selectedDeck.name) {
-          const deck = await request<Deck>('/api/decks/' + selectedDeck.id, { name: updatedName }, 'PATCH');
+        if (!isValidDeckIcon(emoji)) throw new Error('Enter a single emoji.');
+        const changes: Partial<Pick<Deck, 'name' | 'icon'>> = {};
+        if (updatedName !== selectedDeck.name) changes.name = updatedName;
+        if (emoji !== selectedDeck.icon) changes.icon = emoji;
+        if (Object.keys(changes).length) {
+          const deck = await request<Deck>('/api/decks/' + selectedDeck.id, changes, 'PATCH');
           decks = decks.map(item => item.id === deck.id ? deck : item);
           if (session?.deck.id === deck.id) session.deck = deck;
         }
-        icons[selectedDeck.id] = emoji.trim();
         snackbar('Deck updated.', undefined, true);
+      } else if (modal === 'options' && selectedDeck && options) {
+        if (newCardsPerDay === undefined || maximumReviewsPerDay === undefined
+            || ![newCardsPerDay, maximumReviewsPerDay].every(value =>
+              Number.isInteger(value) && value >= 0 && value <= 2147483647)) {
+          throw new Error('Enter nonnegative whole numbers for the daily limits.');
+        }
+        await request<DeckOptionsGroup>('/api/decks/' + selectedDeck.id + '/options', {
+          newCardsPerDay, maximumReviewsPerDay
+        }, 'PATCH');
+        snackbar('Deck options saved.', undefined, true);
       } else if (modal === 'delete' && selectedDeck) {
         const id = selectedDeck.id;
         await request<void>('/api/decks/' + id, undefined, 'DELETE');
         decks = decks.filter(deck => deck.id !== id);
-        delete icons[id];
         if (session?.deck.id === id) {
           resetReviewRequests();
           session = null;
@@ -257,7 +399,7 @@
         window.dispatchEvent(new CustomEvent('zikron-deck-deleted', { detail: id }));
         snackbar('Deck deleted.', undefined, true);
       }
-      writeStored(localStorage, 'zikron.deck-icons', icons);
+      void loadCounts();
       saving = false; dialogOpen = false;
     } catch (error) { formError = message(error); }
     finally { saving = false; }
@@ -338,7 +480,6 @@
     };
     window.addEventListener('zikron-card-deleted', deleted);
     window.addEventListener('zikron-card-updated', updated);
-    icons = readStored(localStorage, 'zikron.deck-icons', {});
     savedSession = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
     void loadDecks();
     return () => {
@@ -349,10 +490,40 @@
   $effect(() => {
     if (ready) writeStored(sessionStorage, 'zikron.review-session', session ? {
       deckId: session.deck.id, cardId: card?.id, lastReviewDate: card?.lastReviewDate,
-      reviewed: session.reviewed, revealed: session.revealed, view
+      completedNew: session.completedNew, completedDue: session.completedDue,
+      progress: session.progress,
+      endReason: session.endReason, revealed: session.revealed
     } : null);
   });
 </script>
+
+{#snippet sessionCounts(currentSession: Session)}
+  {@const completed = currentSession.completedNew + currentSession.completedDue}
+  {@const remaining = remainingTotal(currentSession.progress)}
+  <div class="session-progress-labels">
+    <span><strong>{countText(completed)}</strong> reviewed</span>
+    {#if currentSession.endReason === null || remaining !== 0}
+      <span><strong>{countText(remaining)}</strong> to go</span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet sessionProgress(currentSession: Session)}
+  {@const completed = currentSession.completedNew + currentSession.completedDue}
+  {@const remaining = remainingTotal(currentSession.progress)}
+  {@const total = completed + (remaining ?? 0)}
+  {@const percent = total > 0 ? 100 * completed / total : 0}
+  <div class="session-progress" class:progress-endpoint={percent === 0 || percent === 100}>
+    {#if remaining !== null}
+      <LinearProgress percent={percent} height={6} aria-label="Review session progress"
+        {...{'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(percent),
+             'aria-valuetext': completed + ' reviewed, ' + remaining + ' to go'}} />
+    {:else}
+      <div class="session-progress-unavailable" aria-label="Review progress unavailable"></div>
+    {/if}
+    {@render sessionCounts(currentSession)}
+  </div>
+{/snippet}
 
 <svelte:window onpointerdown={outsideMenu} onkeydown={keydown} />
 {#if view === 'decks'}
@@ -364,11 +535,11 @@
     </div>
   </div>
   <section class="deck-panel" aria-label="Decks">
-    <div class="deck-table" role="table" aria-label="Your decks" aria-describedby="deck-counts-note">
+    <div class="deck-table" role="table" aria-label="Your decks">
       <div role="rowgroup">
         <div class="deck-grid deck-table-head" role="row">
           <span role="columnheader" class="deck-column-heading">Deck</span>
-          {#each countLabels as label}<span role="columnheader">{label}</span>{/each}
+          {#each countColumns as column}<span role="columnheader">{column.label}</span>{/each}
           <span role="columnheader" class="blank-heading"><span class="sr-only">Study</span></span>
           <span role="columnheader" class="blank-heading"><span class="sr-only">Custom study</span></span>
           <span role="columnheader" class="blank-heading"><span class="sr-only">Options</span></span>
@@ -385,12 +556,14 @@
             <div class="deck-grid deck-row" role="row">
               <div class="deck-name" role="cell">
                 <span class="deck-icon">
-                  {#if icons[deck.id]}<Emoji value={icons[deck.id]} />{:else}<Icon name="cards_stack" />{/if}
+                  {#if deck.icon}<Emoji value={deck.icon} />{:else}<Icon name="cards_stack" />{/if}
                 </span>
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
-              {#each countLabels as label}
-                <span role="cell" class="deck-count zero" data-label={label}>–</span>
+              {#each countColumns as column}
+                <span role="cell" class="deck-count" data-label={column.label}>
+                  {dailyCount(counts?.[deck.id], column.key)}
+                </span>
               {/each}
               <div role="cell" class="study-action">
                 <Button variant="tonal" onclick={() => startSession(deck)}>
@@ -407,7 +580,7 @@
                   <div id={'deck-menu-' + deck.id} class="context-menu" class:opens-up={menuAbove} role="group" aria-label={deck.name + ' options'} tabindex="-1">
                     <Menu>
                       <MenuItem icon={materialIcon('edit')} onclick={() => openDialog('edit', deck)}>Edit deck</MenuItem>
-                      <MenuItem icon={materialIcon('settings')} disabled onclick={() => {}}>Deck options</MenuItem>
+                      <MenuItem icon={materialIcon('settings')} onclick={() => openDialog('options', deck)}>Deck options</MenuItem>
                       <MenuItem icon={materialIcon('download')} disabled onclick={() => {}}>Export</MenuItem>
                       <Divider />
                       <div class="danger-menu-item"><MenuItem icon={materialIcon('delete')} onclick={() => openDialog('delete', deck)}>Delete</MenuItem></div>
@@ -420,22 +593,28 @@
         {/if}
       </div>
     </div>
-    <p id="deck-counts-note" class="preview-note">Deck counts are not available yet.</p>
   </section>
 {:else if session}
   <section class="study-panel" aria-label={'Study ' + session.deck.name}>
     <header class="study-header">
       <h2 class="deck-name study-deck-name">
         <span class="study-deck-icon">
-          {#if icons[session.deck.id]}<Emoji value={icons[session.deck.id]} />{:else}<Icon name="cards_stack" />{/if}
+          {#if session.deck.icon}<Emoji value={session.deck.icon} />{:else}<Icon name="cards_stack" />{/if}
         </span>
         <bdi class="deck-title">{session.deck.name}</bdi>
       </h2>
-      <div class="study-header-actions">
-        <p class="study-progress">{session.reviewed} reviewed</p>
-        <Button variant="outlined" disabled={submittingReview} onclick={() => openDialog('end')}>End session</Button>
-      </div>
+      {#if session.endReason === null}
+        <div class="study-header-actions">
+          {#if card}
+            <span class="study-phase-badge"><Icon name={cardPhases[card.reviewPhase].icon} size={18} />{cardPhases[card.reviewPhase].label}</span>
+          {/if}
+          <Button variant="outlined" disabled={submittingReview} onclick={() => openDialog('end')}>End session</Button>
+        </div>
+      {/if}
     </header>
+    {#if session.endReason === null}
+      {@render sessionProgress(session)}
+    {/if}
     {#if loadingCard}
       <div class="study-empty" role="status"><p>Loading next card…</p></div>
     {:else if reviewFailure === 'card'}
@@ -444,17 +623,23 @@
         <Button onclick={() => loadNextCard()}>Try again</Button>
       </div>
     {:else if !card}
+      {@const remaining = remainingTotal(session.progress)}
+      {@const done = remaining === 0}
       <div class="study-empty">
-        <Icon name="check" size={44} /><h2>You're caught up.</h2>
-        <p>No cards are available to review right now.</p>
-        <Button onclick={() => loadNextCard()}>Check again</Button>
+        <Icon name={done ? 'check' : 'calendar_clock'} size={44} />
+        <h2>{done ? "You're done with this deck for today." : session.endReason === 'manual' ? 'Session ended' : 'Session finished for now'}</h2>
+        {#if !done && session.endReason !== 'manual' && remaining !== null}
+          <p>Remaining cards are scheduled for later today.</p>
+        {/if}
+        {@render sessionCounts(session)}
+        <Button onclick={backToDecks}>Back to decks</Button>
       </div>
     {:else}
       <div class="study-content">
         {#if !entries.length}<p class="muted">This card has no content yet.</p>{/if}
-        {#each entries as field, index (field.id)}
-          {#if index === 0 || session.revealed}
-            <section class="card-field" class:answer={index > 0} aria-label={field.name}>
+        {#each entries as field (field.id)}
+          {#if !field.answer || session.revealed}
+            <section class="card-field" class:answer={field.separator} aria-label={field.name}>
               <div class="card-html" dir="auto">{@html sanitize(field.html)}</div>
             </section>
           {/if}
@@ -502,27 +687,60 @@
 {/if}
 
 <Dialog id="review-dialog" headline={dialogTitle} aria-label={dialogTitle} bind:open={dialogOpen} closedby="closerequest"
-  onclose={() => { modal = null; }} oncancel={(event) => { if (saving) event.preventDefault(); }}>
+  onclose={() => { modal = null; ++optionsVersion; }} oncancel={(event) => { if (saving) event.preventDefault(); }}>
   <form id="review-form" class="form-stack" onsubmit={(event) => { event.preventDefault(); void submit(); }}>
     {#if modal === 'deck' || modal === 'edit'}
       <TextFieldOutlined label="Deck name" bind:value={name} required autocomplete="off" disabled={saving} />
     {/if}
-    {#if modal === 'end'}
+    {#if modal === 'options'}
+      <p class="deck-options-name"><bdi>{selectedDeck?.name}</bdi></p>
+      {#if loadingOptions}
+        <p class="muted" role="status">Loading deck options…</p>
+      {:else if options}
+        <section class="deck-options-section" aria-labelledby="daily-limits-heading">
+          <h2 id="daily-limits-heading">Daily limits</h2>
+          <div class="deck-option-row">
+            <label for="new-cards-per-day">New cards per day</label>
+            <input id="new-cards-per-day" type="number" min="0" max="2147483647" step="1"
+              bind:value={newCardsPerDay} required disabled={saving} />
+          </div>
+          <div class="deck-option-row">
+            <label for="maximum-reviews-per-day">Maximum reviews per day</label>
+            <input id="maximum-reviews-per-day" type="number" min="0" max="2147483647" step="1"
+              bind:value={maximumReviewsPerDay} required disabled={saving} />
+          </div>
+        </section>
+        <section class="deck-options-section" aria-labelledby="scheduling-heading">
+          <h2 id="scheduling-heading">Scheduling</h2>
+          <div class="deck-option-row">
+            <label for="learning-steps">Learning steps</label>
+            <input id="learning-steps" value={options.scheduling.learningSteps.map(delay => delay / 60 + 'm').join(' ')} disabled />
+          </div>
+          <div class="deck-option-row">
+            <label for="learn-ahead-limit">Learn-ahead limit</label>
+            <input id="learn-ahead-limit" value={options.scheduling.learnAheadLimit / 60 + 'm'} disabled />
+          </div>
+          <div class="deck-option-row">
+            <label for="desired-retention">Desired retention</label>
+            <input id="desired-retention" value={(options.scheduling.desiredRetention * 100).toLocaleString() + '%'} disabled />
+          </div>
+          <div class="deck-option-row">
+            <label for="fsrs-parameters">FSRS parameters</label>
+            <textarea id="fsrs-parameters" value={options.scheduling.fsrsParameters.join(', ')} rows={6} disabled></textarea>
+          </div>
+        </section>
+      {/if}
+    {:else if modal === 'end'}
       <p>End the current review session? Your submitted reviews are already saved.</p>
     {:else if modal === 'delete'}
       <p>Deleting <strong><bdi>{selectedDeck?.name}</bdi></strong> will permanently remove the deck and all of its cards.</p>
     {/if}
     {#if modal === 'deck' || modal === 'edit'}
       <div class="emoji-input">
-        <TextFieldOutlined label="Emoji icon (optional)" bind:value={emoji} maxlength={16} autocomplete="off" disabled={saving} />
+        <TextFieldOutlined label="Emoji icon (optional)" bind:value={emoji} autocomplete="off" disabled={saving} />
         <Button variant="text" onclick={() => { emoji = ''; }} disabled={saving}>Remove</Button>
       </div>
-      <div class="emoji-picker" aria-label="Choose an emoji">
-        {#each emojis as icon}
-          <Button variant={emoji === icon ? 'tonal' : 'text'} iconType="full" aria-pressed={emoji === icon}
-            aria-label={'Use ' + icon} onclick={() => { emoji = icon; }} disabled={saving}><Emoji value={icon} /></Button>
-        {/each}
-      </div>
+
     {/if}
     {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
   </form>
@@ -535,7 +753,7 @@
         {saving ? 'Deleting…' : 'Delete deck'}
       </Button>
     {:else}
-      <Button type="submit" form="review-form" disabled={saving}>
+      <Button type="submit" form="review-form" disabled={saving || (modal === 'options' && (loadingOptions || !options))}>
         {saving ? 'Saving…' : modal === 'deck' ? 'Create deck' : 'Save changes'}
       </Button>
     {/if}

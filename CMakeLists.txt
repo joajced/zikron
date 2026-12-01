@@ -10,7 +10,7 @@ if(BUILD_TESTING)
   list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
 
-project(zikron LANGUAGES CXX)
+project(zikron VERSION 0.1.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,11 @@ find_package(Trantor CONFIG REQUIRED)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/persistence/schema.sql)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/schema.sql" ZIKRON_SCHEMA_SQL)
 configure_file(src/persistence/Schema.hpp.in generated/Schema.hpp @ONLY)
+
+set(emoji_manifest "${CMAKE_CURRENT_SOURCE_DIR}/frontend/src/assets/noto-emoji/manifest.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${emoji_manifest}")
+file(READ "${emoji_manifest}" ZIKRON_EMOJI_MANIFEST)
+configure_file(src/decks/EmojiManifest.hpp.in generated/EmojiManifest.hpp @ONLY)
 
 include_directories("${PROJECT_SOURCE_DIR}/include" "${PROJECT_BINARY_DIR}/generated")
 set(zikron_sources
@@ -54,6 +59,7 @@ set(zikron_sources
 add_library(zikron_objects OBJECT ${zikron_sources})
 target_link_libraries(zikron_objects PUBLIC unofficial::sqlite3::sqlite3 JsonCpp::JsonCpp LibXml2::LibXml2)
 add_executable(zikron src/main.cpp src/ApiController.cpp)
+target_compile_definitions(zikron PRIVATE ZIKRON_VERSION="${PROJECT_VERSION}")
 target_link_libraries(zikron PRIVATE zikron_objects Drogon::Drogon Trantor::Trantor)
 
 include(frontend/CMakeLists.txt)

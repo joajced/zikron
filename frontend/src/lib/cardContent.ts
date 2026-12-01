@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify';
-import { request, type Card } from './api';
+import { request, type Card, type CardType } from './api';
 
 export function sanitize(html: string) {
   return DOMPurify.sanitize(html, {
@@ -13,4 +13,16 @@ export async function createCard(deckId: string, cardTypeId: string, fields: Rec
   const body = '{"deckId":' + deckId + ',"cardTypeId":' + cardTypeId
     + ',"fields":' + JSON.stringify(fields) + ',"tags":' + JSON.stringify(tags) + '}';
   return request<Card>('/api/cards', undefined, 'POST', undefined, body);
+}
+
+/** Keep presentation separate from Browse's sorting and answer summary. */
+export function cardPresentation(type: CardType | undefined) {
+  const definitions = type?.fieldDefinitions ?? [];
+  const frontIds = type?.frontFieldIds?.length ? type.frontFieldIds : definitions.slice(0, 1).map(field => field.id);
+  const front = definitions.filter(field => frontIds.includes(field.id));
+  const back = definitions.filter(field => !frontIds.includes(field.id));
+  return [
+    ...front.map(field => ({ ...field, answer: false, separator: false })),
+    ...back.map((field, index) => ({ ...field, answer: true, separator: index === 0 }))
+  ];
 }
