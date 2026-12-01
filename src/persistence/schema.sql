@@ -54,7 +54,8 @@ CREATE TABLE review_history (
   card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
   review_date INTEGER NOT NULL,
   grade INTEGER NOT NULL CHECK (grade IN (1, 2, 3, 4)),
-  previous_phase INTEGER CHECK (previous_phase IN (0, 1, 2))
+  previous_phase INTEGER CHECK (previous_phase IN (0, 1, 2)),
+  completed_phase INTEGER CHECK (completed_phase IN (0, 2))
 );
 
 CREATE UNIQUE INDEX decks_options_group ON decks(deck_options_group_id);
@@ -68,4 +69,4 @@ CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
 
 CREATE INDEX review_history_review_date ON review_history(review_date);
 
-PRAGMA user_version = 9;
+PRAGMA user_version = 10;

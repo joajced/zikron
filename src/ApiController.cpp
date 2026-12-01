@@ -101,6 +101,18 @@ Json::Value toJson(const std::vector<cards::Card>& cards) {
   return result;
 }
 
+Json::Value toJson(const review::ReviewCounts& counts) {
+  Json::Value result;
+  result["newCards"] = Json::Int64{counts.newCards};
+  result["learning"] = Json::Int64{counts.learning};
+  result["due"] = Json::Int64{counts.due};
+  result["newCompleted"] = Json::Int64{counts.newCompleted};
+  result["newTotal"] = Json::Int64{counts.newTotal};
+  result["dueCompleted"] = Json::Int64{counts.dueCompleted};
+  result["dueTotal"] = Json::Int64{counts.dueTotal};
+  return result;
+}
+
 Json::Value toJson(const review::ScheduledReview& review) {
   Json::Value result;
   result["grade"] = static_cast<Json::UInt>(review.grade);
@@ -423,12 +435,16 @@ void ApiController::getDeckReviewCounts(const drogon::HttpRequestPtr&, Callback&
     const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
     Json::Value result{Json::objectValue};
     for (const auto& [id, counts] : reviewService_.getDeckReviewCounts(now)) {
-      auto& deck = result[std::to_string(id)];
-      deck["newCards"] = Json::Int64{counts.newCards};
-      deck["learning"] = Json::Int64{counts.learning};
-      deck["due"] = Json::Int64{counts.due};
+      result[std::to_string(id)] = toJson(counts);
     }
     return result;
+  });
+}
+
+void ApiController::getReviewCountsForDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    return toJson(reviewService_.getDeckReviewCounts(now, id).at(id));
   });
 }
 
@@ -518,7 +534,10 @@ void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback
     const auto grade{static_cast<review::Grade>(body["grade"].asInt())};
     const auto reviewDate{std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())};
 
-    return toJson(reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade, precondition));
+    const auto outcome = reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade, precondition);
+    auto result = toJson(outcome);
+    result["completedPhase"] = outcome.completedPhase ? Json::Value{static_cast<Json::Int>(*outcome.completedPhase)} : Json::Value{};
+    return result;
   });
 }
 

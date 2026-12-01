@@ -53,15 +53,24 @@ ReviewService::ReviewService(cards::CardService& cardService, decks::DeckService
   , database_{database}
 {}
 
-std::map<std::int64_t, ReviewCounts> ReviewService::getDeckReviewCounts(TimestampSecs now) const {
+std::map<std::int64_t, ReviewCounts> ReviewService::getDeckReviewCounts(
+    TimestampSecs now, std::optional<std::int64_t> deckId) const {
   const auto day = reviewDay(now);
-  auto counts = cardService_.getReviewCounts(day.end);
-  const auto options = deckService_.getAllDeckOptions();
-  auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end);
+  auto counts = cardService_.getReviewCounts(day.end, deckId);
+  const auto options = deckId
+    ? std::map<std::int64_t, decks::DeckOptionsGroup>{{*deckId, deckService_.getDeckOptions(*deckId)}}
+    : deckService_.getAllDeckOptions();
+  auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
+  auto progress = reviewHistoryRepository_.countDailyProgress(day.start, day.end, deckId);
   for (auto& [id, count] : counts) {
     const auto budget = remainingBudget(options.at(id), usage[id], count.due);
+    const auto& completed = progress[id];
     count.newCards = std::min(count.newCards, budget.newCards);
     count.due = std::min(count.due, budget.reviews);
+    count.newCompleted = completed.newCompleted;
+    count.dueCompleted = completed.dueCompleted;
+    count.newTotal = count.newCompleted + count.newCards + completed.newLearning;
+    count.dueTotal = count.dueCompleted + count.due + count.learning - completed.newLearning;
   }
   return counts;
 }
@@ -124,7 +133,14 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   }
   if (grade < Grade::Again || grade > Grade::Easy) throw FsrsValidationError{"Invalid grade"};
   const auto outcomes = calculateOutcomes(card, reviewDate);
-  const auto result = outcomes.at(static_cast<std::size_t>(grade) - 1);
+  auto result = outcomes.at(static_cast<std::size_t>(grade) - 1);
+  if (result.nextPhase == ReviewPhase::Review) {
+    const auto day = reviewDay(reviewDate);
+    const bool newCompletion = previousPhase == ReviewPhase::New
+      || (previousPhase == ReviewPhase::Learning
+          && reviewHistoryRepository_.wasIntroducedToday(cardId, day.start, reviewDate));
+    result.completedPhase = newCompletion ? ReviewPhase::New : ReviewPhase::Review;
+  }
   card.setReviewPhase(result.nextPhase);
   if (result.learningStep) card.setLearningStep(*result.learningStep);
   card.setMemoryState(result.memoryState);
@@ -132,7 +148,7 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   card.setDueDate(result.dueDate);
 
   cardService_.saveCard(card, transaction);
-  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade, previousPhase}, transaction);
+  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade, previousPhase, result.completedPhase}, transaction);
   transaction.commit();
 
   return result;
@@ -155,6 +171,10 @@ std::array<ScheduledReview, 4> ReviewService::calculateOutcomes(const cards::Car
   }
 
   using namespace std::chrono;
+  if (reviewDate > TimestampSecs::max() - MIN_REVIEW_INTERVAL) {
+    throw std::overflow_error{"Scheduled due date exceeds the timestamp range"};
+  }
+  const auto minimumInterval = std::max(MIN_REVIEW_INTERVAL, reviewDay(reviewDate).end - reviewDate);
   const auto phase = card.getReviewPhase();
   const auto step = card.getLearningStep().value_or(0);
   if (step < 0 || static_cast<std::size_t>(step) >= DEFAULT_LEARNING_STEPS.size()) {
@@ -169,7 +189,7 @@ std::array<ScheduledReview, 4> ReviewService::calculateOutcomes(const cards::Car
     outcome.grade = grade;
     outcome.memoryState = model.memoryState;
     outcome.reviewDate = reviewDate;
-    outcome.interval = std::max(MIN_REVIEW_INTERVAL, ceil<seconds>(duration<double, std::ratio<86400>>{model.interval}));
+    outcome.interval = std::max(minimumInterval, ceil<seconds>(duration<double, std::ratio<86400>>{model.interval}));
     outcome.nextPhase = ReviewPhase::Review;
   }
 

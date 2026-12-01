@@ -15,6 +15,7 @@ struct ScheduledReview {
   TimestampSecs dueDate;
   ReviewPhase nextPhase;
   std::optional<std::int32_t> learningStep;
+  std::optional<ReviewPhase> completedPhase;
 };
 
 struct ReviewPrecondition {
@@ -40,7 +41,7 @@ public:
                 persistence::ReviewHistoryRepository& historyRepository,
                 persistence::SqliteDatabase& database) noexcept;
 
-  std::map<std::int64_t, ReviewCounts> getDeckReviewCounts(TimestampSecs now) const;
+  std::map<std::int64_t, ReviewCounts> getDeckReviewCounts(TimestampSecs now, std::optional<std::int64_t> deckId = std::nullopt) const;
   std::optional<cards::Card> getNextCard(std::int64_t deckId, TimestampSecs now) const;
   std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, TimestampSecs reviewDate) const;
   ScheduledReview submitReview(const Uuid& cardId, TimestampSecs reviewDate, Grade grade,

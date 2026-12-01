@@ -2,12 +2,14 @@
 
 namespace zikron::review {
 
-ReviewHistoryEntry::ReviewHistoryEntry(const Uuid cardId, const TimestampSecs reviewDate, const Grade grade, const ReviewPhase previousPhase)
+ReviewHistoryEntry::ReviewHistoryEntry(const Uuid cardId, const TimestampSecs reviewDate, const Grade grade, const ReviewPhase previousPhase,
+                                       std::optional<ReviewPhase> completedPhase)
   : id_{Uuid::generateV4()}
   , cardId_{cardId}
   , reviewDate_{reviewDate}
   , grade_{grade}
   , previousPhase_{previousPhase}
+  , completedPhase_{completedPhase}
 {}
 
 Uuid ReviewHistoryEntry::getId() const noexcept {
@@ -30,6 +32,10 @@ ReviewPhase ReviewHistoryEntry::getPreviousPhase() const noexcept {
   return previousPhase_;
 }
 
+std::optional<ReviewPhase> ReviewHistoryEntry::getCompletedPhase() const noexcept {
+  return completedPhase_;
+}
+
 void ReviewHistoryEntry::setId(const Uuid id) {
   id_ = id;
 }
@@ -48,6 +54,10 @@ void ReviewHistoryEntry::setGrade(const Grade grade) {
 
 void ReviewHistoryEntry::setPreviousPhase(const ReviewPhase previousPhase) {
   previousPhase_ = previousPhase;
+}
+
+void ReviewHistoryEntry::setCompletedPhase(std::optional<ReviewPhase> completedPhase) {
+  completedPhase_ = completedPhase;
 }
 
 }

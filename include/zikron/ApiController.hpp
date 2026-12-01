@@ -61,6 +61,7 @@ public:
   ADD_METHOD_TO(ApiController::createDeck,          "/api/decks", drogon::Post);
 
   ADD_METHOD_TO(ApiController::getDeckReviewCounts, "/api/decks/review-counts", drogon::Get);
+  ADD_METHOD_TO(ApiController::getReviewCountsForDeck, "/api/decks/{id}/review-counts", drogon::Get);
 
   ADD_METHOD_TO(ApiController::getDeck,             "/api/decks/{id}", drogon::Get);
   ADD_METHOD_TO(ApiController::editDeck,            "/api/decks/{id}", drogon::Patch);
@@ -106,6 +107,7 @@ public:
   void deleteFieldForType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id, std::string fieldId) const;
   void getAllDecks(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getDeckReviewCounts(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void getReviewCountsForDeck(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const;
   void createDeck(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void editDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;

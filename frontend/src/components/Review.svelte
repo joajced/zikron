@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Dialog, Divider, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { Button, Dialog, Divider, LinearProgress, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
   import { sanitize, cardPresentation } from '../lib/cardContent';
   import { isValidDeckIcon } from '../lib/emoji';
@@ -9,10 +9,16 @@
   import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
-  type Session = { deck: Deck; card: Card | null; reviewed: number; revealed: boolean };
+  type SessionEnd = 'finished' | 'manual';
+  type Session = {
+    deck: Deck; card: Card | null; revealed: boolean;
+    completedNew: number; completedDue: number; progress: ReviewCounts | null;
+    endReason: SessionEnd | null;
+  };
   type SavedSession = {
-    deckId: string; cardId?: string; lastReviewDate?: number | null;
-    reviewed?: number; revealed: boolean; view: string;
+    deckId: string; cardId?: string; lastReviewDate?: number | null; revealed: boolean;
+    completedNew?: number; completedDue?: number; progress?: ReviewCounts | null;
+    endReason?: SessionEnd | null;
   };
   type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
   let decks = $state<Deck[]>([]);
@@ -48,7 +54,12 @@
   let optionsVersion = 0;
   let dialogOpen = $state(false);
   const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'options' ? 'Deck options' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
-  const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learn', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
+  const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learning', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
+  const cardPhases = [
+    { label: 'New card', icon: 'fiber_new' },
+    { label: 'Learning', icon: 'school' },
+    { label: 'Due review', icon: 'calendar_clock' }
+  ] as const;
   const ratings = [
     { key: '1', grade: 1, label: 'Again' },
     { key: '2', grade: 2, label: 'Hard' },
@@ -61,6 +72,25 @@
     return cardPresentation(types[card.cardTypeId]).map(field => ({ ...field, html: card.fields[field.id] ?? '' }));
   });
 
+  function remainingNew(progress: ReviewCounts | null) {
+    return progress ? Math.max(0, progress.newTotal - progress.newCompleted) : null;
+  }
+  function remainingDue(progress: ReviewCounts | null) {
+    return progress ? Math.max(0, progress.dueTotal - progress.dueCompleted) : null;
+  }
+  function remainingTotal(progress: ReviewCounts | null) {
+    return progress ? (remainingNew(progress) ?? 0) + (remainingDue(progress) ?? 0) : null;
+  }
+  function countText(value: number | null) { return value === null ? '–' : value.toLocaleString(); }
+  function fraction(completed: number, total: number | null) {
+    return completed.toLocaleString() + '/' + countText(total);
+  }
+  function dailyCount(progress: ReviewCounts | undefined, key: 'newCards' | 'learning' | 'due') {
+    if (!progress) return '–';
+    if (key === 'newCards') return fraction(progress.newCompleted, progress.newTotal);
+    if (key === 'due') return fraction(progress.dueCompleted, progress.dueTotal);
+    return countText(progress.learning);
+  }
   function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong.'; }
 
   async function loadDecks() {
@@ -127,25 +157,54 @@
     openMenu = null;
     resetReviewRequests();
     types = {};
-    const reviewed = saved?.reviewed ?? 0;
+    const validCount = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value! : 0;
+    const endReason = saved?.endReason === 'manual' || saved?.endReason === 'finished' ? saved.endReason : null;
     session = {
-      deck, card: null,
-      reviewed: Number.isSafeInteger(reviewed) && reviewed >= 0 ? reviewed : 0,
-      revealed: false
+      deck, card: null, revealed: false,
+      completedNew: validCount(saved?.completedNew), completedDue: validCount(saved?.completedDue),
+      progress: saved?.progress ?? counts?.[deck.id] ?? null,
+      endReason
     };
     if (saved) view = 'study';
+    if (endReason !== null) return;
     await loadNextCard(saved);
     if (!saved && session && !session.card && !reviewFailure) {
-      const pending = (counts?.[deck.id]?.learning ?? 0) + (counts?.[deck.id]?.due ?? 0);
+      const pending = remainingTotal(session.progress);
       session = null;
       if (active) snackbar(pending ? 'Remaining cards will become available later today' : 'No cards available for review', undefined, true);
       return;
     }
-    view = 'study';
+    if (session) view = 'study';
+  }
+
+  async function loadSessionProgress(currentSession: Session, version: number) {
+    try {
+      const result = await request<ReviewCounts>('/api/decks/' + currentSession.deck.id + '/review-counts');
+      if (session !== currentSession || version !== cardVersion) return;
+      currentSession.progress = result;
+      if (counts) counts = { ...counts, [currentSession.deck.id]: result };
+    } catch (error) {
+      if (session !== currentSession || version !== cardVersion) return;
+      currentSession.progress = null;
+      if (active) snackbar('Could not refresh review progress', undefined, true);
+    }
+  }
+
+  function finishSession(currentSession: Session, reason: SessionEnd) {
+    if (currentSession.endReason !== null) return;
+    currentSession.endReason = reason;
+    currentSession.card = null;
+    currentSession.revealed = false;
+  }
+
+  function backToDecks() {
+    resetReviewRequests();
+    session = null;
+    view = 'decks';
   }
 
   async function loadNextCard(position?: CardPosition) {
-    if (!session || loadingCard || submittingReview) return;
+    if (!session || session.endReason !== null || loadingCard || submittingReview) return;
     resetReviewRequests();
     const version = cardVersion;
     const currentSession = session;
@@ -160,11 +219,12 @@
         if (version !== cardVersion) return;
         types[next.cardTypeId] = type;
       }
-      if (!next) await loadCounts();
+      await loadSessionProgress(currentSession, version);
       if (version !== cardVersion) return;
       currentSession.card = next;
       currentSession.revealed = !!next && position?.revealed === true
         && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
+      if (!next && view === 'study') finishSession(currentSession, 'finished');
     } catch (error) {
       if (version === cardVersion) {
         reviewFailure = 'card';
@@ -215,10 +275,11 @@
     studyMenuOpen = false;
     submittingReview = true;
     try {
-      await request<ScheduledReview>('/api/reviews', {
+      const result = await request<ScheduledReview>('/api/reviews', {
         cardId: currentCard.id, grade: rating.grade, expectedLastReviewDate: currentCard.lastReviewDate
       });
-      currentSession.reviewed++;
+      if (result.completedPhase === 0) currentSession.completedNew++;
+      else if (result.completedPhase === 2) currentSession.completedDue++;
       currentSession.card = null;
       currentSession.revealed = false;
       intervals = [];
@@ -287,9 +348,12 @@
   async function submit() {
     if (saving || (modal === 'options' && (loadingOptions || !options))) return;
     if (modal === 'end') {
-      if (submittingReview) return;
+      if (submittingReview || !session) return;
+      const currentSession = session;
       resetReviewRequests();
-      session = null; view = 'decks'; dialogOpen = false;
+      finishSession(currentSession, 'manual');
+      dialogOpen = false;
+      await loadSessionProgress(currentSession, cardVersion);
       return;
     }
     saving = true; formError = '';
@@ -426,10 +490,40 @@
   $effect(() => {
     if (ready) writeStored(sessionStorage, 'zikron.review-session', session ? {
       deckId: session.deck.id, cardId: card?.id, lastReviewDate: card?.lastReviewDate,
-      reviewed: session.reviewed, revealed: session.revealed, view
+      completedNew: session.completedNew, completedDue: session.completedDue,
+      progress: session.progress,
+      endReason: session.endReason, revealed: session.revealed
     } : null);
   });
 </script>
+
+{#snippet sessionCounts(currentSession: Session)}
+  {@const completed = currentSession.completedNew + currentSession.completedDue}
+  {@const remaining = remainingTotal(currentSession.progress)}
+  <div class="session-progress-labels">
+    <span><strong>{countText(completed)}</strong> reviewed</span>
+    {#if currentSession.endReason === null || remaining !== 0}
+      <span><strong>{countText(remaining)}</strong> to go</span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet sessionProgress(currentSession: Session)}
+  {@const completed = currentSession.completedNew + currentSession.completedDue}
+  {@const remaining = remainingTotal(currentSession.progress)}
+  {@const total = completed + (remaining ?? 0)}
+  {@const percent = total > 0 ? 100 * completed / total : 0}
+  <div class="session-progress" class:progress-endpoint={percent === 0 || percent === 100}>
+    {#if remaining !== null}
+      <LinearProgress percent={percent} height={6} aria-label="Review session progress"
+        {...{'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(percent),
+             'aria-valuetext': completed + ' reviewed, ' + remaining + ' to go'}} />
+    {:else}
+      <div class="session-progress-unavailable" aria-label="Review progress unavailable"></div>
+    {/if}
+    {@render sessionCounts(currentSession)}
+  </div>
+{/snippet}
 
 <svelte:window onpointerdown={outsideMenu} onkeydown={keydown} />
 {#if view === 'decks'}
@@ -467,8 +561,8 @@
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
               {#each countColumns as column}
-                <span role="cell" class="deck-count" class:zero={!counts?.[deck.id]?.[column.key]} data-label={column.label}>
-                  {counts === null ? '–' : (counts[deck.id]?.[column.key] ?? 0).toLocaleString()}
+                <span role="cell" class="deck-count" data-label={column.label}>
+                  {dailyCount(counts?.[deck.id], column.key)}
                 </span>
               {/each}
               <div role="cell" class="study-action">
@@ -509,11 +603,18 @@
         </span>
         <bdi class="deck-title">{session.deck.name}</bdi>
       </h2>
-      <div class="study-header-actions">
-        <p class="study-progress">{session.reviewed} reviewed</p>
-        <Button variant="outlined" disabled={submittingReview} onclick={() => openDialog('end')}>End session</Button>
-      </div>
+      {#if session.endReason === null}
+        <div class="study-header-actions">
+          {#if card}
+            <span class="study-phase-badge"><Icon name={cardPhases[card.reviewPhase].icon} size={18} />{cardPhases[card.reviewPhase].label}</span>
+          {/if}
+          <Button variant="outlined" disabled={submittingReview} onclick={() => openDialog('end')}>End session</Button>
+        </div>
+      {/if}
     </header>
+    {#if session.endReason === null}
+      {@render sessionProgress(session)}
+    {/if}
     {#if loadingCard}
       <div class="study-empty" role="status"><p>Loading next card…</p></div>
     {:else if reviewFailure === 'card'}
@@ -522,12 +623,16 @@
         <Button onclick={() => loadNextCard()}>Try again</Button>
       </div>
     {:else if !card}
-      {@const pending = (counts?.[session.deck.id]?.learning ?? 0) + (counts?.[session.deck.id]?.due ?? 0)}
+      {@const remaining = remainingTotal(session.progress)}
+      {@const done = remaining === 0}
       <div class="study-empty">
-        <Icon name={pending ? 'calendar_clock' : 'check'} size={44} />
-        <h2>{pending ? 'Nothing is due right now.' : "You're caught up."}</h2>
-        <p>{pending ? 'Short-interval repetitions are scheduled for later today. Check again in a little while.' : 'No cards are available to review right now.'}</p>
-        <Button onclick={() => loadNextCard()}>Check again</Button>
+        <Icon name={done ? 'check' : 'calendar_clock'} size={44} />
+        <h2>{done ? "You're done with this deck for today." : session.endReason === 'manual' ? 'Session ended' : 'Session finished for now'}</h2>
+        {#if !done && session.endReason !== 'manual' && remaining !== null}
+          <p>Remaining cards are scheduled for later today.</p>
+        {/if}
+        {@render sessionCounts(session)}
+        <Button onclick={backToDecks}>Back to decks</Button>
       </div>
     {:else}
       <div class="study-content">

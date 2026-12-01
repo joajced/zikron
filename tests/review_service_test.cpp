@@ -52,6 +52,7 @@ protected:
   }
 
   void downgradeOptionsSchema() {
+    database->prepare("ALTER TABLE review_history DROP COLUMN completed_phase").execute();
     database->prepare("ALTER TABLE cards DROP COLUMN learning_step").execute();
     database->prepare("DROP INDEX decks_options_group").execute();
     database->prepare("ALTER TABLE decks DROP COLUMN deck_options_group_id").execute();
@@ -99,6 +100,124 @@ protected:
   Fsrs7 referenceModel;
   TimestampSecs now{seconds{1800000000}};
 };
+
+TEST_F(ReviewServiceTest, DailyProgressCountsOnlyGraduationsAndRetainsLearningInTargets) {
+  deckService->editDeckOptions(1, 2, 3);
+  auto other = cardService->createCard(1, 1, {}, {});
+  const auto due = scheduledCard(ReviewPhase::Review, now, now - hours{48});
+  const auto check = [&](TimestampSecs at, int newCompleted, int newTotal, int dueCompleted, int dueTotal, int learning) {
+    const auto counts = service->getDeckReviewCounts(at, 1).at(1);
+    EXPECT_EQ(counts.newCompleted, newCompleted);
+    EXPECT_EQ(counts.newTotal, newTotal);
+    EXPECT_EQ(counts.dueCompleted, dueCompleted);
+    EXPECT_EQ(counts.dueTotal, dueTotal);
+    EXPECT_EQ(counts.learning, learning);
+  };
+  check(now, 0, 2, 0, 1, 0);
+  const auto fail = service->submitReview(due, now, Grade::Again);
+  EXPECT_FALSE(fail.completedPhase);
+  check(now, 0, 2, 0, 1, 1);
+  const auto first = service->submitReview(card.getId(), now + seconds{1}, Grade::Good);
+  EXPECT_FALSE(first.completedPhase);
+  check(now + seconds{1}, 0, 2, 0, 1, 2);
+  const auto second = service->submitReview(card.getId(), now + seconds{2}, Grade::Good);
+  EXPECT_EQ(second.completedPhase, ReviewPhase::New);
+  check(now + seconds{2}, 1, 2, 0, 1, 1);
+  const auto firstRecovery = service->submitReview(due, now + seconds{3}, Grade::Good);
+  EXPECT_FALSE(firstRecovery.completedPhase);
+  check(now + seconds{3}, 1, 2, 0, 1, 1);
+  const auto finalRecovery = service->submitReview(due, now + seconds{4}, Grade::Good);
+  EXPECT_EQ(finalRecovery.completedPhase, ReviewPhase::Review);
+  check(now + seconds{4}, 1, 2, 1, 1, 0);
+  const auto direct = service->submitReview(other.getId(), now + seconds{5}, Grade::Easy);
+  EXPECT_EQ(direct.completedPhase, ReviewPhase::New);
+  check(now + seconds{5}, 2, 2, 1, 1, 0);
+  EXPECT_FALSE(service->getNextCard(1, now + seconds{5}));
+  const auto used = historyRepository->countDailyUsage(now - hours{1}, now + hours{1}).at(1);
+  EXPECT_EQ(used.newCards, 2);
+  EXPECT_EQ(used.reviews, 3);
+  EXPECT_EQ(historyCount(), 6);
+  reopen();
+  check(now + seconds{5}, 2, 2, 1, 1, 0);
+}
+
+TEST_F(ReviewServiceTest, CarriedOverNewLearningCompletesDueWorkWithoutUsingTodaysBudget) {
+  const auto midnight = nextMidnight(now);
+  const auto first = service->submitReview(card.getId(), midnight - minutes{5}, Grade::Good);
+  EXPECT_FALSE(first.completedPhase);
+  ASSERT_GT(first.dueDate, midnight);
+  auto other = cardService->createCard(1, 1, {}, {});
+  deckService->editDeckOptions(1, 1, 1);
+  auto counts = service->getDeckReviewCounts(midnight, 1).at(1);
+  EXPECT_EQ(counts.newTotal, 1);
+  EXPECT_EQ(counts.newCompleted, 0);
+  EXPECT_EQ(counts.dueTotal, 1);
+  EXPECT_EQ(counts.dueCompleted, 0);
+  EXPECT_EQ(counts.learning, 1);
+  // A repetition after midnight must not relabel an earlier introduction as New.
+  EXPECT_FALSE(service->submitReview(card.getId(), midnight, Grade::Hard).completedPhase);
+  const auto completed = service->submitReview(card.getId(), midnight + minutes{10}, Grade::Good);
+  EXPECT_EQ(completed.completedPhase, ReviewPhase::Review);
+  counts = service->getDeckReviewCounts(midnight + minutes{10}, 1).at(1);
+  EXPECT_EQ(counts.newTotal, 1);
+  EXPECT_EQ(counts.newCompleted, 0);
+  EXPECT_EQ(counts.dueTotal, 1);
+  EXPECT_EQ(counts.dueCompleted, 1);
+  EXPECT_EQ(counts.learning, 0);
+  EXPECT_TRUE(historyRepository->countDailyUsage(midnight, nextMidnight(midnight)).empty());
+  auto otherDeck = deckService->createDeck("Other");
+  auto extra = cardService->createCard(otherDeck.getId(), 1, {}, {});
+  service->submitReview(extra.getId(), midnight, Grade::Easy);
+  EXPECT_EQ(service->getDeckReviewCounts(midnight, otherDeck.getId()).at(otherDeck.getId()).newCompleted, 1);
+  EXPECT_EQ(service->getDeckReviewCounts(midnight, 1).size(), 1);
+  EXPECT_EQ(service->getDeckReviewCounts(midnight, 1).at(1).newCompleted, 0);
+  EXPECT_THROW(service->getDeckReviewCounts(midnight, -1), std::invalid_argument);
+  EXPECT_THROW(service->getDeckReviewCounts(midnight, 999), std::out_of_range);
+}
+
+TEST_F(ReviewServiceTest, UpgradeNineReconstructsOnlyKnownLatestCompletions) {
+  const auto first = service->submitReview(card.getId(), now, Grade::Good);
+  EXPECT_FALSE(first.completedPhase);
+  const auto done = service->submitReview(card.getId(), now + seconds{1}, Grade::Good);
+  auto unknown = cardService->createCard(1, 1, {}, {});
+  service->submitReview(unknown.getId(), now + seconds{2}, Grade::Easy);
+  const auto due = scheduledCard(ReviewPhase::Review, now, now - hours{48});
+  service->submitReview(due, now + seconds{3}, Grade::Good);
+  auto pending = cardService->createCard(1, 1, {}, {});
+  service->submitReview(pending.getId(), now + seconds{4}, Grade::Good);
+  auto hidePhase = database->prepare("UPDATE review_history SET previous_phase=NULL WHERE card_id=?1");
+  hidePhase.bindText(1, unknown.getId().toString());
+  hidePhase.execute();
+  database->prepare("ALTER TABLE review_history DROP COLUMN completed_phase").execute();
+  database->prepare("PRAGMA user_version=9").execute();
+  reopen();
+  const auto counts = service->getDeckReviewCounts(now + seconds{5}).at(1);
+  EXPECT_EQ(counts.newCompleted, 1);
+  EXPECT_EQ(counts.newTotal, 2);
+  EXPECT_EQ(counts.dueCompleted, 1);
+  EXPECT_EQ(counts.dueTotal, 1);
+  EXPECT_EQ(counts.learning, 1);
+  EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), done.dueDate);
+  EXPECT_EQ(historyCount(), 5);
+  auto unknownHistory = database->prepare("SELECT completed_phase FROM review_history WHERE card_id=?1");
+  unknownHistory.bindText(1, unknown.getId().toString());
+  ASSERT_TRUE(unknownHistory.step());
+  EXPECT_TRUE(unknownHistory.isNull(0));
+  auto check = database->prepare("PRAGMA foreign_key_check");
+  EXPECT_FALSE(check.step());
+}
+
+TEST_F(ReviewServiceTest, FailedGraduationDoesNotRecordProgress) {
+  service->submitReview(card.getId(), now, Grade::Good);
+  database->prepare("CREATE TRIGGER reject_completion BEFORE INSERT ON review_history BEGIN SELECT RAISE(ABORT, 'reject'); END").execute();
+  EXPECT_THROW(service->submitReview(card.getId(), now + seconds{1}, Grade::Good), persistence::SqliteError);
+  const auto counts = service->getDeckReviewCounts(now + seconds{1}).at(1);
+  EXPECT_EQ(counts.newCompleted, 0);
+  EXPECT_EQ(counts.newTotal, 1);
+  EXPECT_EQ(counts.learning, 1);
+  EXPECT_EQ(historyCount(), 1);
+  EXPECT_EQ(repository->findCardById(card.getId())->getReviewPhase(), ReviewPhase::Learning);
+}
 
 TEST_F(ReviewServiceTest, EveryGradeAppliesLearningStepsAndRollsBackOnFailure) {
   const std::array startStates{
@@ -213,6 +332,7 @@ TEST_F(ReviewServiceTest, UpgradeEightPreservesExistingSchedulesAndFinishesLearn
   reviewCard.setReviewPhase(ReviewPhase::Review);
   ASSERT_TRUE(repository->saveCard(newCard));
   ASSERT_TRUE(repository->saveCard(reviewCard));
+  database->prepare("ALTER TABLE review_history DROP COLUMN completed_phase").execute();
   database->prepare("ALTER TABLE cards DROP COLUMN learning_step").execute();
   database->prepare("PRAGMA user_version=8").execute();
   reopen();
@@ -862,7 +982,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
   reopen();
   auto version = database->prepare("PRAGMA user_version");
   ASSERT_TRUE(version.step());
-  EXPECT_EQ(version.columnInt64(0), 9);
+  EXPECT_EQ(version.columnInt64(0), 10);
   EXPECT_EQ(historyCount(), 1);
   EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), first.dueDate);
   EXPECT_FALSE(service->getNextCard(1, now));

@@ -507,8 +507,8 @@ TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('cards')"),
             "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,learning_step,memory_state,due_date,last_review_date");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
-            "id,card_id,review_date,grade,previous_phase");
-  EXPECT_EQ(query("PRAGMA user_version"), "9");
+            "id,card_id,review_date,grade,previous_phase,completed_phase");
+  EXPECT_EQ(query("PRAGMA user_version"), "10");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),

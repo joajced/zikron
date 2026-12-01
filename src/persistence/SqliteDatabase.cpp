@@ -179,7 +179,7 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 9;
+  constexpr std::int64_t schemaVersion = 10;
   const auto verifyAndCommit = [&] {
     auto check = prepare("PRAGMA foreign_key_check");
     if (check.step()) throw std::runtime_error{"Database schema contains invalid foreign keys"};
@@ -290,12 +290,41 @@ void SqliteDatabase::initializeSchema() {
       UPDATE cards SET learning_step=1 WHERE review_phase=1;
       PRAGMA user_version = 9;
     )sql");
+    version = 9;
+  }
+  if (version == 9) {
+    execute(R"sql(
+      ALTER TABLE review_history ADD COLUMN completed_phase INTEGER CHECK (completed_phase IN (0, 2));
+      WITH known_completions AS (
+        SELECT h.id,
+          CASE h.previous_phase
+            WHEN 0 THEN 0
+            WHEN 2 THEN 2
+            WHEN 1 THEN (
+              SELECT CASE WHEN p.previous_phase=0
+                AND date(p.review_date, 'unixepoch', 'localtime')=date(h.review_date, 'unixepoch', 'localtime')
+                THEN 0 ELSE 2 END
+              FROM review_history p WHERE p.card_id=h.card_id
+                AND p.review_date<h.review_date AND p.previous_phase IN (0, 2)
+              ORDER BY p.review_date DESC, p.id DESC LIMIT 1
+            )
+          END AS phase
+        FROM cards c JOIN review_history h ON h.card_id=c.id AND h.review_date=c.last_review_date
+        WHERE c.review_phase=2 AND h.grade<>1 AND h.previous_phase IS NOT NULL
+          AND date(c.due_date, 'unixepoch', 'localtime')>date(c.last_review_date, 'unixepoch', 'localtime')
+          AND (SELECT count(*) FROM review_history p WHERE p.card_id=h.card_id AND p.review_date=h.review_date)=1
+          AND NOT EXISTS (SELECT 1 FROM review_history p WHERE p.card_id=h.card_id AND p.review_date>h.review_date)
+      )
+      UPDATE review_history SET completed_phase=(SELECT phase FROM known_completions WHERE id=review_history.id)
+      WHERE id IN (SELECT id FROM known_completions WHERE phase IS NOT NULL);
+      PRAGMA user_version = 10;
+    )sql");
     verifyAndCommit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 9"};
+    throw std::runtime_error{"Incompatible database schema; expected version 10"};
   }
   execute(schemaSql);
   {
