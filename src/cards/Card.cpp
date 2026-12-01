@@ -68,6 +68,22 @@ void Card::setReviewPhase(const review::ReviewPhase phase) {
     throw std::invalid_argument{"Invalid review phase"};
   }
   reviewPhase_ = phase;
+  if (phase == review::ReviewPhase::Learning) {
+    if (!learningStep_) learningStep_ = 0;
+  } else {
+    learningStep_.reset();
+  }
+}
+
+std::optional<std::int32_t> Card::getLearningStep() const noexcept {
+  return learningStep_;
+}
+
+void Card::setLearningStep(std::int32_t step) {
+  if (reviewPhase_ != review::ReviewPhase::Learning || step < 0) {
+    throw std::invalid_argument{"Learning step must be nonnegative and belong to a Learning card"};
+  }
+  learningStep_ = step;
 }
 
 std::optional<review::MemoryState> Card::getMemoryState() const noexcept {

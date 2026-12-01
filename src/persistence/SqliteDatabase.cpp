@@ -179,7 +179,7 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 8;
+  constexpr std::int64_t schemaVersion = 9;
   const auto verifyAndCommit = [&] {
     auto check = prepare("PRAGMA foreign_key_check");
     if (check.step()) throw std::runtime_error{"Database schema contains invalid foreign keys"};
@@ -281,12 +281,21 @@ void SqliteDatabase::initializeSchema() {
       CREATE INDEX review_history_review_date ON review_history(review_date);
       PRAGMA user_version = 8;
     )sql");
+    version = 8;
+  }
+  if (version == 8) {
+    execute(R"sql(
+      ALTER TABLE cards ADD COLUMN learning_step INTEGER
+        CHECK (learning_step IS NULL OR (typeof(learning_step) = 'integer' AND learning_step BETWEEN 0 AND 2147483647));
+      UPDATE cards SET learning_step=1 WHERE review_phase=1;
+      PRAGMA user_version = 9;
+    )sql");
     verifyAndCommit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 8"};
+    throw std::runtime_error{"Incompatible database schema; expected version 9"};
   }
   execute(schemaSql);
   {

@@ -22,7 +22,7 @@ The day boundary uses the server's local time zone. Cards scheduled on previous 
 
 Each deck has its own options group, referenced by `deckOptionsGroupId`.
 New groups default to 20 new cards and 200 maximum reviews per day.
-`GET /api/decks/{id}/options` returns the group ID, derived deck name, `config` (daily limits), and read-only `scheduling` defaults (desired retention and FSRS parameters).
+`GET /api/decks/{id}/options` returns the group ID, derived deck name, `config` (daily limits), and read-only `scheduling` defaults: `learningSteps` ([60, 600] seconds), `learnAheadLimit` (1200 seconds), `desiredRetention` (0.9), and `fsrsParameters`.
 `PATCH /api/decks/{id}/options` accepts either or both of `newCardsPerDay` and `maximumReviewsPerDay` as nonnegative integers.
 New and Review answers each consume one slot in the maximum-review budget; New answers also consume the new-card budget. Learning answers consume neither.
 Reviews due today reserve capacity before introducing new cards. Usage is calculated from review history in the server's local day; deleted history no longer contributes.
@@ -32,9 +32,11 @@ An exhausted budget returns HTTP 409 when an ineligible answer is submitted.
 
 Complete card responses include the read-only integer property `reviewPhase`.
 Its values are `0` (New), `1` (Learning), and `2` (Review).
-New cards start at New. Again moves cards to Learning.
-Learning continues for intervals shorter than 24 hours; a successful answer with a longer interval or Easy moves them to Review.
-Successful answers on Review cards keep them in Review. FSRS determines every interval.
+Complete card responses also include the read-only `learningStep`, a zero-based index into the configured learning steps, or JSON `null` outside Learning.
+Again restarts the unified learning sequence at 1 minute. Good advances to the 10-minute step, then graduates; Hard repeats the current step (5 minutes 30 seconds at the first step), and Easy graduates immediately.
+For ordinary Review cards, Again enters Learning and other grades stay in Review.
+Review intervals are constrained to at least one day; Good is at least one day longer than Hard, and Easy at least one day longer than Good. If Good and Easy both graduate a Learning card, Easy is at least one day longer than Good.
+FSRS updates the memory state after every answer using the actual elapsed time. The scheduler applies the learning steps and interval constraints to its predictions.
 The Browse filter `reviewPhase` selects exactly one phase (0, 1, or 2).
 
 == Endpoints

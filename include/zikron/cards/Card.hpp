@@ -25,6 +25,7 @@ public:
   const std::set<std::string>& getTags() const noexcept;
   const std::string& getSortField() const noexcept;
   review::ReviewPhase getReviewPhase() const noexcept;
+  std::optional<std::int32_t> getLearningStep() const noexcept;
   std::optional<review::MemoryState> getMemoryState() const noexcept;
   std::optional<TimestampSecs> getDueDate() const noexcept;
   std::optional<TimestampSecs> getLastReviewDate() const noexcept;
@@ -36,6 +37,7 @@ public:
   void setTags(std::set<std::string> tags);
   void setSortField(std::string value);
   void setReviewPhase(review::ReviewPhase phase);
+  void setLearningStep(std::int32_t step);
   void setMemoryState(std::optional<review::MemoryState> memoryState);
   void setDueDate(TimestampSecs dueDate);
   void setLastReviewDate(TimestampSecs lastReviewDate);
@@ -55,6 +57,7 @@ private:
 
   /* Scheduling information */
   review::ReviewPhase reviewPhase_;
+  std::optional<std::int32_t> learningStep_;
   std::optional<review::MemoryState> memoryState_;
   std::optional<TimestampSecs> dueDate_;
   std::optional<TimestampSecs> lastReviewDate_;

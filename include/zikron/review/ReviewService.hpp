@@ -13,6 +13,8 @@ struct ScheduledReview {
   TimestampSecs reviewDate;
   std::chrono::seconds interval;
   TimestampSecs dueDate;
+  ReviewPhase nextPhase;
+  std::optional<std::int32_t> learningStep;
 };
 
 struct ReviewPrecondition {
@@ -45,7 +47,7 @@ public:
                                std::optional<ReviewPrecondition> precondition = std::nullopt) const;
 
 private:
-  ScheduledReview calculateOutcome(const cards::Card& card, TimestampSecs reviewDate, Grade grade) const;
+  std::array<ScheduledReview, 4> calculateOutcomes(const cards::Card& card, TimestampSecs reviewDate) const;
 
   cards::CardService& cardService_;
   decks::DeckService& deckService_;

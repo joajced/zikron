@@ -608,6 +608,14 @@
         <section class="deck-options-section" aria-labelledby="scheduling-heading">
           <h2 id="scheduling-heading">Scheduling</h2>
           <div class="deck-option-row">
+            <label for="learning-steps">Learning steps</label>
+            <input id="learning-steps" value={options.scheduling.learningSteps.map(delay => delay / 60 + 'm').join(' ')} disabled />
+          </div>
+          <div class="deck-option-row">
+            <label for="learn-ahead-limit">Learn-ahead limit</label>
+            <input id="learn-ahead-limit" value={options.scheduling.learnAheadLimit / 60 + 'm'} disabled />
+          </div>
+          <div class="deck-option-row">
             <label for="desired-retention">Desired retention</label>
             <input id="desired-retention" value={(options.scheduling.desiredRetention * 100).toLocaleString() + '%'} disabled />
           </div>

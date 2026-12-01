@@ -97,13 +97,16 @@ TEST_F(CardRepositoryTest, ReviewPhasesSurviveReopeningAndContentEdits) {
   for (const auto phase : {ReviewPhase::New, ReviewPhase::Learning,
                            ReviewPhase::Review}) {
     card.setReviewPhase(phase);
+    if (phase == ReviewPhase::Learning) card.setLearningStep(1);
     ASSERT_TRUE(repository_->saveCard(card)) << repository_->getLastError();
     reopenDatabase();
     EXPECT_EQ(repository_->findCardById(card.getId())->getReviewPhase(), phase);
+    EXPECT_EQ(repository_->findCardById(card.getId())->getLearningStep(), card.getLearningStep());
     zikron::persistence::CardTypeRepository types{*database_};
     zikron::cards::CardService service{*repository_, types};
     const auto edited = service.updateCardContent(card.getId(), {}, {"edited"});
     EXPECT_EQ(edited.getReviewPhase(), phase);
+    EXPECT_EQ(edited.getLearningStep(), card.getLearningStep());
   }
   EXPECT_THROW(card.setReviewPhase(static_cast<ReviewPhase>(-1)), std::invalid_argument);
   EXPECT_THROW(card.setReviewPhase(static_cast<ReviewPhase>(3)), std::invalid_argument);
@@ -502,10 +505,10 @@ TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_master WHERE type='table' ORDER BY name)"),
             "card_type_fields,card_types,cards,deck_options_groups,decks,review_history");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('cards')"),
-            "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,memory_state,due_date,last_review_date");
+            "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,learning_step,memory_state,due_date,last_review_date");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
             "id,card_id,review_date,grade,previous_phase");
-  EXPECT_EQ(query("PRAGMA user_version"), "8");
+  EXPECT_EQ(query("PRAGMA user_version"), "9");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),

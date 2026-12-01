@@ -260,6 +260,7 @@ TEST_F(DeckRepositoryTest, UpgradingVersionFourPreservesExistingDecksAndCards) {
     zikron::persistence::CardRepository cards{*database_};
     ASSERT_TRUE(cards.saveCard(card));
   }
+  database_->prepare("ALTER TABLE cards DROP COLUMN learning_step").execute();
   database_->prepare("DROP INDEX decks_options_group").execute();
   database_->prepare("ALTER TABLE decks DROP COLUMN deck_options_group_id").execute();
   database_->prepare("DROP TABLE deck_options_groups").execute();
@@ -269,7 +270,7 @@ TEST_F(DeckRepositoryTest, UpgradingVersionFourPreservesExistingDecksAndCards) {
   database_->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
   database_->prepare("PRAGMA user_version=4").execute();
   reopenDatabase();
-  EXPECT_EQ(query("PRAGMA user_version"), "8");
+  EXPECT_EQ(query("PRAGMA user_version"), "9");
   const auto loaded = repository_->findDeckById(deck.getId());
   ASSERT_TRUE(loaded);
   EXPECT_EQ(loaded->getName(), deck.getName());

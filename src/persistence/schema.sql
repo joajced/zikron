@@ -41,6 +41,7 @@ CREATE TABLE cards (
   tags TEXT NOT NULL CHECK (CASE WHEN json_valid(tags) THEN json_type(tags) = 'array' ELSE 0 END),
   sort_field TEXT NOT NULL,
   review_phase INTEGER NOT NULL DEFAULT 0 CHECK (review_phase IN (0, 1, 2)),
+  learning_step INTEGER CHECK (learning_step IS NULL OR (typeof(learning_step) = 'integer' AND learning_step BETWEEN 0 AND 2147483647)),
   memory_state TEXT CHECK (memory_state IS NULL OR
     CASE WHEN json_valid(memory_state) THEN json_type(memory_state) = 'object' ELSE 0 END),
   due_date INTEGER,
@@ -67,4 +68,4 @@ CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
 
 CREATE INDEX review_history_review_date ON review_history(review_date);
 
-PRAGMA user_version = 8;
+PRAGMA user_version = 9;

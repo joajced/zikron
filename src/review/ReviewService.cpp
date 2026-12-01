@@ -1,11 +1,10 @@
 #include <zikron/review/ReviewService.hpp>
+#include <zikron/review/ReviewSettings.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
 #include <ctime>
 
 namespace zikron::review {
 namespace {
-
-constexpr std::chrono::minutes learnAheadLimit{20};
 
 struct ReviewDay {
   TimestampSecs start;
@@ -85,19 +84,14 @@ std::optional<cards::Card> ReviewService::getNextCard(std::int64_t deckId, Times
     if (auto card = cardService_.getNextNewCard(deckId)) return card;
   }
 
-  const auto learnAheadThrough = std::min(now + learnAheadLimit, day.end - std::chrono::seconds{1});
+  const auto learnAheadThrough = std::min(now + DEFAULT_LEARN_AHEAD_LIMIT, day.end - std::chrono::seconds{1});
   return cardService_.getNextIntradayCard(deckId, day.start, learnAheadThrough, allowReviews);
 }
 
 std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
   const cards::Card card{cardService_.getCardById(cardId)};
 
-  return {
-    calculateOutcome(card, reviewDate, Grade::Again),
-    calculateOutcome(card, reviewDate, Grade::Hard),
-    calculateOutcome(card, reviewDate, Grade::Good),
-    calculateOutcome(card, reviewDate, Grade::Easy)
-  };
+  return calculateOutcomes(card, reviewDate);
 }
 
 ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade,
@@ -128,14 +122,11 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
       throw ReviewLimitError{"Daily review limit reached. Refresh to continue."};
     }
   }
-  const ScheduledReview result{calculateOutcome(card, reviewDate, grade)};
-  auto phase = ReviewPhase::Review;
-  if (grade == Grade::Again
-      || (previousPhase != ReviewPhase::Review && grade != Grade::Easy
-          && result.interval < std::chrono::hours{24})) {
-    phase = ReviewPhase::Learning;
-  }
-  card.setReviewPhase(phase);
+  if (grade < Grade::Again || grade > Grade::Easy) throw FsrsValidationError{"Invalid grade"};
+  const auto outcomes = calculateOutcomes(card, reviewDate);
+  const auto result = outcomes.at(static_cast<std::size_t>(grade) - 1);
+  card.setReviewPhase(result.nextPhase);
+  if (result.learningStep) card.setLearningStep(*result.learningStep);
   card.setMemoryState(result.memoryState);
   card.setLastReviewDate(reviewDate);
   card.setDueDate(result.dueDate);
@@ -147,7 +138,7 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   return result;
 }
 
-ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const TimestampSecs reviewDate, const Grade grade) const {
+std::array<ScheduledReview, 4> ReviewService::calculateOutcomes(const cards::Card& card, const TimestampSecs reviewDate) const {
   double elapsedDays{0.0};
 
   if (const auto lastReviewDate = card.getLastReviewDate()) {
@@ -163,25 +154,61 @@ ScheduledReview ReviewService::calculateOutcome(const cards::Card& card, const T
     elapsedDays = elapsedSeconds / 86400.0; // TODO: Remove magic number
   }
 
-  const FsrsOutcome result{fsrs7_.calculateOutcome(card.getMemoryState(), elapsedDays, grade)};
-
-  const auto interval{
-    std::max(std::chrono::seconds{1},
-    std::chrono::ceil<std::chrono::seconds>(
-      std::chrono::duration<double, std::ratio<86400>>{result.interval}))
-  };
-
-  if (reviewDate > TimestampSecs::max() - interval) {
-    throw std::overflow_error{"Scheduled due date exceeds the timestamp range"};
+  using namespace std::chrono;
+  const auto phase = card.getReviewPhase();
+  const auto step = card.getLearningStep().value_or(0);
+  if (step < 0 || static_cast<std::size_t>(step) >= DEFAULT_LEARNING_STEPS.size()) {
+    throw std::logic_error{"Learning step is outside the configured sequence"};
   }
 
-  return {
-    .grade = grade,
-    .memoryState = result.memoryState,
-    .reviewDate = reviewDate,
-    .interval = interval,
-    .dueDate = reviewDate + interval
+  std::array<ScheduledReview, 4> outcomes{};
+  for (std::size_t i = 0; i < outcomes.size(); ++i) {
+    const auto grade = static_cast<Grade>(i + 1);
+    const auto model = fsrs7_.calculateOutcome(card.getMemoryState(), elapsedDays, grade);
+    auto& outcome = outcomes.at(i);
+    outcome.grade = grade;
+    outcome.memoryState = model.memoryState;
+    outcome.reviewDate = reviewDate;
+    outcome.interval = std::max(MIN_REVIEW_INTERVAL, ceil<seconds>(duration<double, std::ratio<86400>>{model.interval}));
+    outcome.nextPhase = ReviewPhase::Review;
+  }
+
+  auto& again = outcomes.at(0);
+  auto& hard = outcomes.at(1);
+  auto& good = outcomes.at(2);
+  auto& easy = outcomes.at(3);
+  const auto assignStep = [](ScheduledReview& outcome, std::int32_t index, seconds interval) {
+    outcome.nextPhase = ReviewPhase::Learning;
+    outcome.learningStep = index;
+    outcome.interval = interval;
   };
+  assignStep(again, 0, DEFAULT_LEARNING_STEPS.front());
+
+  if (phase == ReviewPhase::Review) {
+    good.interval = std::max(good.interval, hard.interval + MIN_REVIEW_INTERVAL);
+  } else {
+    const auto current = static_cast<std::size_t>(step);
+    const auto next = current + 1;
+    auto hardInterval = DEFAULT_LEARNING_STEPS.at(current);
+    if (current == 0 && next < DEFAULT_LEARNING_STEPS.size()) {
+      hardInterval = (hardInterval + DEFAULT_LEARNING_STEPS.at(next)) / 2;
+    }
+    assignStep(hard, step, hardInterval);
+    if (next < DEFAULT_LEARNING_STEPS.size()) {
+      assignStep(good, static_cast<std::int32_t>(next), DEFAULT_LEARNING_STEPS.at(next));
+    }
+  }
+
+  if (good.nextPhase == ReviewPhase::Review) {
+    easy.interval = std::max(easy.interval, good.interval + MIN_REVIEW_INTERVAL);
+  }
+  for (auto& outcome : outcomes) {
+    if (reviewDate > TimestampSecs::max() - outcome.interval) {
+      throw std::overflow_error{"Scheduled due date exceeds the timestamp range"};
+    }
+    outcome.dueDate = reviewDate + outcome.interval;
+  }
+  return outcomes;
 }
 
 }

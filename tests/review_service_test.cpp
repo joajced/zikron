@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <ctime>
 #include <zikron/review/ReviewService.hpp>
+#include <zikron/review/ReviewSettings.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
 #include <zikron/persistence/DeckRepository.hpp>
 
@@ -51,6 +52,7 @@ protected:
   }
 
   void downgradeOptionsSchema() {
+    database->prepare("ALTER TABLE cards DROP COLUMN learning_step").execute();
     database->prepare("DROP INDEX decks_options_group").execute();
     database->prepare("ALTER TABLE decks DROP COLUMN deck_options_group_id").execute();
     database->prepare("DROP TABLE deck_options_groups").execute();
@@ -98,27 +100,54 @@ protected:
   TimestampSecs now{seconds{1800000000}};
 };
 
-TEST_F(ReviewServiceTest, GradingUpdatesReviewPhaseAndFailedHistoryRestoresPreviousPhase) {
-  for (const auto phase : {ReviewPhase::New, ReviewPhase::Learning,
-                           ReviewPhase::Review}) {
+TEST_F(ReviewServiceTest, EveryGradeAppliesLearningStepsAndRollsBackOnFailure) {
+  const std::array startStates{
+    std::pair{ReviewPhase::New, 0}, std::pair{ReviewPhase::Learning, 0},
+    std::pair{ReviewPhase::Learning, 1}, std::pair{ReviewPhase::Review, 0}
+  };
+  for (const auto& [phase, step] : startStates) {
     for (const auto grade : {Grade::Again, Grade::Hard, Grade::Good, Grade::Easy}) {
       card.setReviewPhase(phase);
+      if (phase == ReviewPhase::Learning) card.setLearningStep(step);
       ASSERT_TRUE(repository->saveCard(card));
-      service->calculateIntervals(card.getId(), now);
-      EXPECT_EQ(repository->findCardById(card.getId())->getReviewPhase(), phase);
-      service->submitReview(card.getId(), now, grade);
+      const auto preview = service->calculateIntervals(card.getId(), now).at(static_cast<std::size_t>(grade) - 1);
+      const auto original = repository->findCardById(card.getId());
+      ASSERT_TRUE(original);
+      EXPECT_EQ(original->getReviewPhase(), phase);
+      EXPECT_EQ(original->getLearningStep(), card.getLearningStep());
+
+      const auto result = service->submitReview(card.getId(), now, grade);
       const auto stored = repository->findCardById(card.getId());
+      ASSERT_TRUE(stored);
+      EXPECT_EQ(result.interval, preview.interval);
+      EXPECT_EQ(result.dueDate, preview.dueDate);
+      EXPECT_EQ(result.nextPhase, preview.nextPhase);
+      EXPECT_EQ(result.learningStep, preview.learningStep);
+      EXPECT_EQ(stored->getDueDate(), result.dueDate);
+      EXPECT_EQ(stored->getReviewPhase(), result.nextPhase);
+      EXPECT_EQ(stored->getLearningStep(), result.learningStep);
+
       if (grade == Grade::Again) {
-        EXPECT_EQ(stored->getReviewPhase(), ReviewPhase::Learning);
-      } else if (grade == Grade::Easy || phase == ReviewPhase::Review
-                 || *stored->getDueDate() - now >= hours{24}) {
-        EXPECT_EQ(stored->getReviewPhase(), ReviewPhase::Review);
+        EXPECT_EQ(result.nextPhase, ReviewPhase::Learning);
+        EXPECT_EQ(result.learningStep, 0);
+        EXPECT_EQ(result.interval, minutes{1});
+      } else if (grade == Grade::Hard && phase != ReviewPhase::Review) {
+        EXPECT_EQ(result.nextPhase, ReviewPhase::Learning);
+        EXPECT_EQ(result.learningStep, step);
+        EXPECT_EQ(result.interval, step == 0 ? seconds{330} : seconds{600});
+      } else if (grade == Grade::Good && phase != ReviewPhase::Review && step == 0) {
+        EXPECT_EQ(result.nextPhase, ReviewPhase::Learning);
+        EXPECT_EQ(result.learningStep, 1);
+        EXPECT_EQ(result.interval, minutes{10});
       } else {
-        EXPECT_EQ(stored->getReviewPhase(), ReviewPhase::Learning);
+        EXPECT_EQ(result.nextPhase, ReviewPhase::Review);
+        EXPECT_FALSE(result.learningStep);
+        EXPECT_GE(result.interval, hours{24});
       }
     }
   }
   card.setReviewPhase(ReviewPhase::Learning);
+  card.setLearningStep(1);
   ASSERT_TRUE(repository->saveCard(card));
   database->prepare(
     "CREATE TRIGGER fail_phase_history BEFORE INSERT ON review_history"
@@ -126,13 +155,90 @@ TEST_F(ReviewServiceTest, GradingUpdatesReviewPhaseAndFailedHistoryRestoresPrevi
   EXPECT_THROW(service->submitReview(card.getId(), now, Grade::Good), persistence::SqliteError);
   reopen();
   EXPECT_EQ(repository->findCardById(card.getId())->getReviewPhase(), ReviewPhase::Learning);
-  EXPECT_EQ(historyCount(), 12);
+  EXPECT_EQ(repository->findCardById(card.getId())->getLearningStep(), 1);
+  EXPECT_EQ(historyCount(), 16);
+}
+
+TEST_F(ReviewServiceTest, ConsecutiveGoodAnswersGraduateEvenWhenLearnAheadIsUsed) {
+  deckService->editDeckOptions(1, 1, 1);
+  const auto first = service->submitReview(card.getId(), now, Grade::Good);
+  EXPECT_EQ(first.interval, minutes{10});
+  EXPECT_EQ(first.learningStep, 1);
+  reopen();
+  ASSERT_TRUE(service->getNextCard(1, now + seconds{5}));
+  EXPECT_EQ(service->getNextCard(1, now + seconds{5})->getId(), card.getId());
+  EXPECT_EQ(repository->findCardById(card.getId())->getLearningStep(), 1);
+  const auto secondTime = now + seconds{5};
+  const auto choices = service->calculateIntervals(card.getId(), secondTime);
+  EXPECT_GE(choices.at(2).interval, hours{24});
+  EXPECT_GE(choices.at(3).interval, choices.at(2).interval + hours{24});
+  const auto second = service->submitReview(card.getId(), secondTime, Grade::Good);
+  EXPECT_EQ(second.interval, choices.at(2).interval);
+  EXPECT_EQ(second.nextPhase, ReviewPhase::Review);
+  EXPECT_FALSE(second.learningStep);
+  EXPECT_FALSE(service->getNextCard(1, secondTime));
+  auto usage = historyRepository->countDailyUsage(now - hours{1}, now + hours{1});
+  EXPECT_EQ(usage.at(1).newCards, 1);
+  EXPECT_EQ(usage.at(1).reviews, 1);
+  EXPECT_EQ(historyCount(), 2);
+}
+
+TEST_F(ReviewServiceTest, PassingReviewAnswersNeverLoopAtSubdayIntervals) {
+  const MemoryState state{0.1, 0.001, 8.0};
+  card.setReviewPhase(ReviewPhase::Review);
+  card.setMemoryState(state);
+  card.setLastReviewDate(now - minutes{5});
+  card.setDueDate(now);
+  ASSERT_TRUE(repository->saveCard(card));
+  const auto raw = referenceModel.calculateOutcome(state, 300.0 / 86400.0, Grade::Good);
+  EXPECT_LT(raw.interval, 1.0);
+  const auto options = service->calculateIntervals(card.getId(), now);
+  EXPECT_EQ(options.at(0).interval, minutes{1});
+  EXPECT_GE(options.at(1).interval, hours{24});
+  EXPECT_GE(options.at(2).interval, options.at(1).interval + hours{24});
+  EXPECT_GE(options.at(3).interval, options.at(2).interval + hours{24});
+  const auto result = service->submitReview(card.getId(), now, Grade::Good);
+  EXPECT_EQ(result.interval, options.at(2).interval);
+  EXPECT_EQ(result.nextPhase, ReviewPhase::Review);
+  EXPECT_DOUBLE_EQ(result.memoryState.s_long, raw.memoryState.s_long);
+  EXPECT_DOUBLE_EQ(result.memoryState.s_short, raw.memoryState.s_short);
+  EXPECT_DOUBLE_EQ(result.memoryState.d, raw.memoryState.d);
+  EXPECT_FALSE(service->getNextCard(1, now));
+}
+
+TEST_F(ReviewServiceTest, UpgradeEightPreservesExistingSchedulesAndFinishesLearningAtFinalStep) {
+  const auto answer = service->submitReview(card.getId(), now, Grade::Again);
+  cards::Card newCard{1, 1};
+  cards::Card reviewCard{1, 1};
+  reviewCard.setReviewPhase(ReviewPhase::Review);
+  ASSERT_TRUE(repository->saveCard(newCard));
+  ASSERT_TRUE(repository->saveCard(reviewCard));
+  database->prepare("ALTER TABLE cards DROP COLUMN learning_step").execute();
+  database->prepare("PRAGMA user_version=8").execute();
+  reopen();
+  const auto restored = repository->findCardById(card.getId());
+  ASSERT_TRUE(restored);
+  ASSERT_TRUE(restored->getMemoryState());
+  EXPECT_EQ(restored->getReviewPhase(), ReviewPhase::Learning);
+  EXPECT_EQ(restored->getLearningStep(), 1);
+  EXPECT_EQ(restored->getDueDate(), answer.dueDate);
+  EXPECT_EQ(restored->getLastReviewDate(), now);
+  EXPECT_DOUBLE_EQ(restored->getMemoryState()->s_long, answer.memoryState.s_long);
+  EXPECT_DOUBLE_EQ(restored->getMemoryState()->s_short, answer.memoryState.s_short);
+  EXPECT_DOUBLE_EQ(restored->getMemoryState()->d, answer.memoryState.d);
+  EXPECT_FALSE(repository->findCardById(newCard.getId())->getLearningStep());
+  EXPECT_FALSE(repository->findCardById(reviewCard.getId())->getLearningStep());
+  EXPECT_EQ(historyCount(), 1);
+  EXPECT_EQ(service->calculateIntervals(card.getId(), answer.dueDate).at(2).nextPhase, ReviewPhase::Review);
+  EXPECT_THROW(database->prepare("UPDATE cards SET learning_step=-1").execute(), persistence::SqliteError);
+  auto check = database->prepare("PRAGMA foreign_key_check");
+  EXPECT_FALSE(check.step());
 }
 
 TEST_F(ReviewServiceTest, UpgradingVersionThreeAssignsPhaseAndPreservesCardsAndHistory) {
   cards::Card unreviewed{1, 1};
   ASSERT_TRUE(repository->saveCard(unreviewed));
-  const auto result = service->submitReview(card.getId(), now, Grade::Good);
+  const auto result = service->submitReview(card.getId(), now, Grade::Easy);
   downgradeOptionsSchema();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
@@ -333,7 +439,7 @@ TEST_F(ReviewServiceTest, DeckCountsIncludeLaterTodayAndExcludeTheNextDay) {
   EXPECT_EQ(counts.at(emptyDeck.getId()).learning, 0);
   EXPECT_EQ(counts.at(emptyDeck.getId()).due, 0);
   EXPECT_EQ(historyCount(), 0);
-  service->submitReview(card.getId(), now, Grade::Good);
+  service->submitReview(card.getId(), now, Grade::Easy);
   const auto updated = service->getDeckReviewCounts(now);
   EXPECT_EQ(updated.at(1).newCards, 0);
   EXPECT_EQ(updated.at(1).due, 3);
@@ -541,8 +647,13 @@ TEST_F(ReviewServiceTest, CalculatesAllAnswersWithoutSaving) {
     EXPECT_DOUBLE_EQ(option.memoryState.d, expected.memoryState.d);
     EXPECT_EQ(option.reviewDate, now);
     EXPECT_EQ(option.dueDate, now + option.interval);
-    EXPECT_GE(option.interval.count(), expected.interval * 86400.0);
-    EXPECT_LT(option.interval.count(), expected.interval * 86400.0 + 1.0);
+    if (grade == Grade::Easy) {
+      EXPECT_EQ(option.interval, std::max(MIN_REVIEW_INTERVAL,
+        ceil<seconds>(duration<double, std::ratio<86400>>{expected.interval})));
+    } else {
+      constexpr std::array learningIntervals{seconds{60}, seconds{330}, seconds{600}};
+      EXPECT_EQ(option.interval, learningIntervals.at(i));
+    }
   }
   const auto stored = repository->findCardById(card.getId());
   ASSERT_TRUE(stored);
@@ -739,7 +850,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
 }
 
 TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
-  const auto first = service->submitReview(card.getId(), now, Grade::Good);
+  const auto first = service->submitReview(card.getId(), now, Grade::Easy);
   database->prepare("DROP INDEX cards_deck_due_date").execute();
   database->prepare("DROP INDEX cards_deck_new").execute();
   downgradeOptionsSchema();
@@ -751,7 +862,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
   reopen();
   auto version = database->prepare("PRAGMA user_version");
   ASSERT_TRUE(version.step());
-  EXPECT_EQ(version.columnInt64(0), 8);
+  EXPECT_EQ(version.columnInt64(0), 9);
   EXPECT_EQ(historyCount(), 1);
   EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), first.dueDate);
   EXPECT_FALSE(service->getNextCard(1, now));

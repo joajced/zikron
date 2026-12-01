@@ -1,5 +1,6 @@
 #include <trantor/net/EventLoop.h>
 #include <zikron/ApiController.hpp>
+#include <zikron/review/ReviewSettings.hpp>
 
 namespace zikron {
 
@@ -46,6 +47,10 @@ Json::Value toJson(const decks::DeckOptionsGroup& options) {
   result["name"] = options.name;
   result["config"]["newCardsPerDay"] = options.newCardsPerDay;
   result["config"]["maximumReviewsPerDay"] = options.maximumReviewsPerDay;
+  auto& steps = result["scheduling"]["learningSteps"];
+  steps = Json::Value{Json::arrayValue};
+  for (const auto delay : review::DEFAULT_LEARNING_STEPS) steps.append(Json::Int64{delay.count()});
+  result["scheduling"]["learnAheadLimit"] = Json::Int64{std::chrono::duration_cast<std::chrono::seconds>(review::DEFAULT_LEARN_AHEAD_LIMIT).count()};
   result["scheduling"]["desiredRetention"] = review::DEFAULT_DESIRED_RETENTION;
   auto& parameters = result["scheduling"]["fsrsParameters"];
   parameters = Json::Value{Json::arrayValue};
@@ -72,6 +77,7 @@ Json::Value toJson(const cards::Card& card) {
   result["dateCreated"] = Json::Int64{card.getDateCreated().time_since_epoch().count()};
   result["dateModified"] = Json::Int64{card.getDateModified().time_since_epoch().count()};
   result["reviewPhase"] = static_cast<Json::Int>(card.getReviewPhase());
+  result["learningStep"] = card.getLearningStep() ? Json::Value{*card.getLearningStep()} : Json::Value{};
   result["sortField"] = card.getSortField();
   result["dueDate"] = card.getDueDate() ? Json::Value{Json::Int64{card.getDueDate()->time_since_epoch().count()}} : Json::Value{};
   result["lastReviewDate"] = card.getLastReviewDate() ? Json::Value{Json::Int64{card.getLastReviewDate()->time_since_epoch().count()}} : Json::Value{};
@@ -117,7 +123,7 @@ void requireObject(const Json::Value& body) {
 }
 
 void requireEditableContent(const Json::Value& body) {
-  for (const auto key : {"sortField", "dueDate", "lastReviewDate", "memoryState", "reviewPhase"}) {
+  for (const auto key : {"sortField", "dueDate", "lastReviewDate", "memoryState", "reviewPhase", "learningStep"}) {
     if (body.isMember(key)) throw std::invalid_argument{std::string{key} + " is read-only"};
   }
 }

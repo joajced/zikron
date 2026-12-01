@@ -7,7 +7,7 @@ namespace {
 
 constexpr auto selectCard = R"sql(
   SELECT id, deck_id, date_created, date_modified, card_type_id,
-         fields, tags, sort_field, review_phase, memory_state, due_date, last_review_date
+         fields, tags, sort_field, review_phase, memory_state, due_date, last_review_date, learning_step
   FROM cards
 )sql";
 
@@ -76,14 +76,14 @@ bool CardRepository::saveCard(cards::Card& card, const SqliteTransaction& transa
     auto sortValue = serialization::sortField(card.getFields(), sortId);
     auto statement = database_.prepare(R"sql(
       INSERT INTO cards (id, deck_id, date_created, date_modified, card_type_id,
-                         fields, tags, sort_field, review_phase, memory_state, due_date, last_review_date)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                         fields, tags, sort_field, review_phase, memory_state, due_date, last_review_date, learning_step)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
       ON CONFLICT(id) DO UPDATE SET
         deck_id=excluded.deck_id, date_modified=excluded.date_modified,
         card_type_id=excluded.card_type_id, fields=excluded.fields,
         tags=excluded.tags, sort_field=excluded.sort_field, review_phase=excluded.review_phase,
         memory_state=excluded.memory_state, due_date=excluded.due_date,
-        last_review_date=excluded.last_review_date
+        last_review_date=excluded.last_review_date, learning_step=excluded.learning_step
     )sql");
     statement.bindText(1, card.getId().toString());
     statement.bindInt64(2, card.getDeckId());
@@ -101,6 +101,8 @@ bool CardRepository::saveCard(cards::Card& card, const SqliteTransaction& transa
     }
     bindDate(statement, 11, card.getDueDate());
     bindDate(statement, 12, card.getLastReviewDate());
+    if (const auto step = card.getLearningStep()) statement.bindInt64(13, *step);
+    else statement.bindNull(13);
     statement.execute();
     card.setSortField(std::move(sortValue));
     lastSaveError_ = SaveError::None;
@@ -123,6 +125,15 @@ cards::Card CardRepository::readCard(const SqliteStatement& statement) {
     const auto phase = statement.columnInt64(8);
     if (phase < 0 || phase > 2) throw std::invalid_argument{"Invalid stored review phase"};
     card.setReviewPhase(static_cast<review::ReviewPhase>(phase));
+    const bool learning = card.getReviewPhase() == review::ReviewPhase::Learning;
+    if (learning == statement.isNull(12)) throw std::invalid_argument{"Inconsistent learning step"};
+    if (learning) {
+      const auto step = statement.columnInt64(12);
+      if (step < 0 || step > std::numeric_limits<std::int32_t>::max()) {
+        throw std::invalid_argument{"Invalid stored learning step"};
+      }
+      card.setLearningStep(static_cast<std::int32_t>(step));
+    }
     if (!statement.isNull(9)) {
       card.setMemoryState(serialization::memoryFromJson(serialization::parse(statement.columnText(9))));
     }

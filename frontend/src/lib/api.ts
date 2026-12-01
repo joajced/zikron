@@ -2,7 +2,7 @@ export type Deck = { id: string; name: string; icon: string; deckOptionsGroupId:
 export type DeckOptionsGroup = {
   id: string; name: string;
   config: { newCardsPerDay: number; maximumReviewsPerDay: number };
-  scheduling: { desiredRetention: number; fsrsParameters: number[] };
+  scheduling: { learningSteps: number[]; learnAheadLimit: number; desiredRetention: number; fsrsParameters: number[] };
 };
 export type ReviewCounts = { newCards: number; learning: number; due: number };
 export type Card = {
@@ -10,6 +10,7 @@ export type Card = {
   fields: Record<string, string>; tags: string[];
   dateCreated: number; dateModified: number; sortField: string;
   reviewPhase: 0 | 1 | 2;
+  learningStep: number | null;
   dueDate: number | null; lastReviewDate: number | null;
   memoryState: { s_long: number; s_short: number; d: number } | null;
 };
