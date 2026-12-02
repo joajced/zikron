@@ -17,6 +17,9 @@ public:
   std::map<std::int64_t, review::ReviewCounts> getReviewCounts(TimestampSecs dueBefore, std::optional<std::int64_t> deckId = std::nullopt);
   CardPage browseCards(const BrowseQuery& query);
   void deleteCard(const Uuid& id);
+  std::vector<Uuid> getMatchingCardIds(const BrowseQuery& query, const std::set<Uuid>& excludedIds);
+  std::int64_t deleteCards(const std::vector<Uuid>& ids);
+  std::int64_t addTagsToCards(const std::vector<Uuid>& ids, const std::set<std::string>& tags);
   std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
   std::optional<Card> getNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,

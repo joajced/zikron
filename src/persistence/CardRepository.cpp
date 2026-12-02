@@ -16,6 +16,37 @@ void bindDate(SqliteStatement& statement, const int parameter, const std::option
   else statement.bindNull(parameter);
 }
 
+std::string browseWhere(const cards::BrowseQuery& query) {
+  if ((query.deckId && *query.deckId <= 0) || (query.cardTypeId && *query.cardTypeId <= 0)
+      || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value() + query.untagged + query.reviewPhase.has_value()) > 1
+      || (query.reviewPhase && (*query.reviewPhase < review::ReviewPhase::New
+                            || *query.reviewPhase > review::ReviewPhase::Review))) {
+    throw std::invalid_argument{"Invalid Browse filter"};
+  }
+  std::string where;
+  if (query.deckId) where = " WHERE deck_id=?1";
+  if (query.cardTypeId) where = " WHERE card_type_id=?1";
+  if (query.tag) where = " WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value=?1)";
+  if (query.untagged) where = " WHERE json_array_length(cards.tags)=0";
+  if (query.reviewPhase) {
+    where = " WHERE review_phase=?1";
+  }
+  return where;
+}
+
+void bindBrowseFilter(SqliteStatement& statement, const cards::BrowseQuery& query) {
+  if (query.deckId) statement.bindInt64(1, *query.deckId);
+  if (query.cardTypeId) statement.bindInt64(1, *query.cardTypeId);
+  if (query.tag) statement.bindText(1, *query.tag);
+  if (query.reviewPhase) statement.bindInt64(1, static_cast<std::int32_t>(*query.reviewPhase));
+}
+
+std::string cardIdsJson(const std::vector<Uuid>& ids) {
+  Json::Value values{Json::arrayValue};
+  for (const auto& id : ids) values.append(id.toString());
+  return serialization::write(values);
+}
+
 }
 
 CardRepository::CardRepository(SqliteDatabase& database) noexcept
@@ -246,40 +277,23 @@ std::map<std::int64_t, review::ReviewCounts> CardRepository::countCardsForReview
 }
 
 cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
-  if (query.page < 0 || query.page > std::numeric_limits<std::int64_t>::max() / 50
-      || (query.deckId && *query.deckId <= 0) || (query.cardTypeId && *query.cardTypeId <= 0)
-      || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value() + query.untagged + query.reviewPhase.has_value()) > 1
-      || (query.reviewPhase && (*query.reviewPhase < review::ReviewPhase::New
-                            || *query.reviewPhase > review::ReviewPhase::Review))) {
-    throw std::invalid_argument{"Invalid Browse filter or page"};
+  if (query.page < 0 || query.page > std::numeric_limits<std::int64_t>::max() / 50) {
+    throw std::invalid_argument{"Invalid Browse page"};
   }
+  const auto where = browseWhere(query);
   const std::map<std::string, std::string> columns{
     {"sortField", "sort_field"}, {"dueDate", "due_date"}, {"dateModified", "date_modified"}};
   const auto column = columns.find(query.sort);
   if (column == columns.end()) throw std::invalid_argument{"Invalid Browse sort column"};
-  std::string where;
-  if (query.deckId) where = " WHERE deck_id=?1";
-  if (query.cardTypeId) where = " WHERE card_type_id=?1";
-  if (query.tag) where = " WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value=?1)";
-  if (query.untagged) where = " WHERE json_array_length(cards.tags)=0";
-  if (query.reviewPhase) {
-    where = " WHERE review_phase=?1";
-  }
-  const auto bindFilter = [&](SqliteStatement& statement) {
-    if (query.deckId) statement.bindInt64(1, *query.deckId);
-    if (query.cardTypeId) statement.bindInt64(1, *query.cardTypeId);
-    if (query.tag) statement.bindText(1, *query.tag);
-    if (query.reviewPhase) statement.bindInt64(1, static_cast<std::int32_t>(*query.reviewPhase));
-  };
   auto transaction = database_.beginTransaction();
   auto count = database_.prepare(("SELECT count(*) FROM cards" + where).c_str());
-  bindFilter(count);
+  bindBrowseFilter(count, query);
   count.step();
   cards::CardPage result{{}, count.columnInt64(0)};
   const auto sql = "SELECT id, sort_field, due_date, date_modified, card_type_id, fields FROM cards" + where
     + " ORDER BY " + column->second + (query.descending ? " DESC" : " ASC") + ", id ASC LIMIT 50 OFFSET ?2";
   auto rows = database_.prepare(sql.c_str());
-  bindFilter(rows);
+  bindBrowseFilter(rows, query);
   rows.bindInt64(2, query.page * 50);
   std::map<std::int64_t, std::vector<Uuid>> answerFields;
   while (rows.step()) {
@@ -323,6 +337,63 @@ bool CardRepository::deleteCard(const Uuid& id) {
   statement.execute();
   return database_.changedRows() != 0;
 }
+std::vector<Uuid> CardRepository::findMatchingCardIds(const cards::BrowseQuery& query,
+                                                        const std::set<Uuid>& excludedIds) {
+  const auto sql = "SELECT id FROM cards" + browseWhere(query) + " ORDER BY id";
+  auto statement = database_.prepare(sql.c_str());
+  bindBrowseFilter(statement, query);
+  std::vector<Uuid> ids;
+  while (statement.step()) {
+    const auto id = Uuid::fromString(statement.columnText(0));
+    if (!excludedIds.contains(id)) ids.push_back(id);
+  }
+  return ids;
+}
+
+std::int64_t CardRepository::deleteCards(const std::vector<Uuid>& ids) {
+  auto transaction = database_.beginTransaction();
+  auto statement = database_.prepare("DELETE FROM cards WHERE id IN (SELECT value FROM json_each(?1))");
+  statement.bindText(1, cardIdsJson(ids));
+  statement.execute();
+  const auto deleted = database_.changedRows();
+  if (deleted != std::ssize(ids)) {
+    throw std::out_of_range{"The selection has changed. Close the dialog and select the cards again."};
+  }
+  transaction.commit();
+  return deleted;
+}
+
+std::int64_t CardRepository::addTagsToCards(const std::vector<Uuid>& ids, const std::set<std::string>& tags) {
+  auto transaction = database_.beginTransaction();
+  const auto selection = cardIdsJson(ids);
+  auto count = database_.prepare("SELECT count(*) FROM cards WHERE id IN (SELECT value FROM json_each(?1))");
+  count.bindText(1, selection);
+  count.step();
+  if (count.columnInt64(0) != std::ssize(ids)) {
+    throw std::out_of_range{"The selection has changed. Select the cards again."};
+  }
+  auto statement = database_.prepare(R"sql(
+    UPDATE cards
+    SET tags = (SELECT json_group_array(value) FROM (
+      SELECT value FROM json_each(cards.tags)
+      UNION SELECT value FROM json_each(?2)
+      ORDER BY value
+    )), date_modified = ?3
+    WHERE id IN (SELECT value FROM json_each(?1))
+      AND EXISTS (
+        SELECT value FROM json_each(?2)
+        EXCEPT SELECT value FROM json_each(cards.tags)
+      )
+  )sql");
+  statement.bindText(1, selection);
+  statement.bindText(2, serialization::write(serialization::tagsToJson(tags)));
+  statement.bindInt64(3, std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()).time_since_epoch().count());
+  statement.execute();
+  const auto updated = database_.changedRows();
+  transaction.commit();
+  return updated;
+}
+
 std::vector<std::string> CardRepository::findTags() {
   auto statement = database_.prepare("SELECT DISTINCT value FROM cards, json_each(cards.tags) WHERE type='text' ORDER BY value");
   std::vector<std::string> tags;

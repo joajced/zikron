@@ -110,6 +110,21 @@ void CardService::deleteCard(const Uuid& id) {
   if (!repository_.deleteCard(id)) throw std::out_of_range{"Card does not exist"};
 }
 
+std::vector<Uuid> CardService::getMatchingCardIds(const BrowseQuery& query, const std::set<Uuid>& excludedIds) {
+  return repository_.findMatchingCardIds(query, excludedIds);
+}
+
+std::int64_t CardService::deleteCards(const std::vector<Uuid>& ids) {
+  if (ids.empty()) throw std::invalid_argument{"Select at least one card."};
+  return repository_.deleteCards(ids);
+}
+
+std::int64_t CardService::addTagsToCards(const std::vector<Uuid>& ids, const std::set<std::string>& tags) {
+  if (ids.empty()) throw std::invalid_argument{"Select at least one card."};
+  if (tags.empty() || tags.contains("")) throw std::invalid_argument{"Enter at least one nonempty tag."};
+  return repository_.addTagsToCards(ids, tags);
+}
+
 std::vector<std::string> CardService::getTags() {
   return repository_.findTags();
 }

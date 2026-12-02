@@ -1,9 +1,10 @@
 .browse-workspace { --filter-width: clamp(264px, 20vw, 304px); margin-left: calc(var(--sidebar-width) + var(--filter-width)); }
 main.browse-active { max-width: var(--content-width); }
 main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; }
-.browse-heading { display: flex; flex-direction: column; gap: 4px; }
+.browse-summary { flex: 0 0 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 40px; }
+.browse-bulk-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .browse-result-count { font-size: 14px; line-height: 20px; color: var(--m3c-on-surface-variant); font-variant-numeric: tabular-nums; }
-.browse-header { padding-bottom: 16px; }
+.browse-header { padding-bottom: 12px; row-gap: 4px; }
 .browse-layout { min-width: 0; }
 .browse-filters, .browse-list, .browse-editor { background: var(--m3c-surface-container-low); border: 1px solid var(--m3c-outline-variant); border-radius: 12px; min-width: 0; min-height: 0; }
 .browse-filters {
@@ -32,6 +33,9 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .browse-list { height: clamp(280px, 45dvh, 640px); }
 .browse-table-scroll, .browse-fields { overflow: auto; min-height: 0; }
 .browse-table-scroll { flex: 1; }
+.browse-list.expanded {
+  height: max(280px, calc(100dvh - var(--navigation-height) - var(--workspace-top) - var(--browse-header-height) - 24px));
+}
 .browse-list table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 14px; line-height: 20px; }
 .browse-list th { position: sticky; top: 0; z-index: 2; background: var(--m3c-surface-container-high); text-align: start; font-weight: 500; height: var(--table-header-height); }
 .browse-list th:nth-child(2), .browse-list th:nth-child(3) { width: 25%; }
@@ -40,8 +44,6 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .browse-list th button { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; height: 56px; width: 100%; text-align: start; color: inherit; font-weight: inherit; white-space: nowrap; }
 .browse-list td { height: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browse-list tbody tr:hover { background: color-mix(in srgb, var(--m3c-on-surface) 8%, transparent); }
-.browse-list tbody tr.current { background: var(--m3c-surface-container-high); }
-.browse-list tbody tr.current td:nth-child(2) { box-shadow: inset 3px 0 var(--m3c-primary); }
 .browse-list tbody tr.checked { background: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
 .browse-list tr:focus-visible { outline-offset: -2px; }
 .browse-list .selection-cell { width: 56px; padding: 0 8px; text-align: center; overflow: visible; }
@@ -49,7 +51,6 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .selection-cell input:indeterminate + .layer-container .checkbox-box { background: var(--m3c-primary); border-color: var(--m3c-primary); }
 .selection-cell input:indeterminate + .layer-container .checkbox-box::after { content: ''; position: absolute; inset: 6px 3px auto; height: 2px; background: var(--m3c-on-primary); }
 .selection-cell input:focus-visible + .layer-container { outline: 2px solid var(--m3c-primary); outline-offset: 1px; border-radius: 50%; }
-.table-selection { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 4px 16px; background: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); font-size: 14px; border-bottom: 1px solid var(--m3c-outline-variant); }
 .browse-list-status { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; min-height: 48px; padding: 8px 16px; font-size: 12px; color: var(--m3c-on-surface-variant); }
 .browse-toolbar { display: flex; align-items: center; gap: 8px; min-height: var(--table-header-height); padding: 8px 16px; border-bottom: 1px solid var(--m3c-outline-variant); font-size: 14px; }
 .browse-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; }
@@ -106,5 +107,9 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
   .browse-toolbar { padding: 8px; flex-wrap: wrap; }
   .browse-list th, .browse-list td { padding-inline: 8px; }
   .browse-tools { gap: 0; flex-wrap: wrap; justify-content: flex-end; }
-  .table-selection { padding-inline: 8px; }
+}
+
+@media (max-width: 550px) {
+  .browse-bulk-label { display: none; }
+  .browse-bulk-actions > button { min-width: 40px; padding-inline: 8px; }
 }

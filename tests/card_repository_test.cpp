@@ -727,6 +727,41 @@ TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
   EXPECT_EQ(service.getTags(), (std::vector<std::string>{"even", "odd"}));
 }
 
+TEST_F(CardRepositoryTest, BulkActionsUseAllMatchingIdsAndPreserveExistingTags) {
+  zikron::cards::Card first{1, 1};
+  first.setTags({"keep", "selected"});
+  ASSERT_TRUE(repository_->saveCard(first)) << repository_->getLastError();
+  zikron::cards::Card excluded{1, 1};
+  excluded.setTags({"selected"});
+  ASSERT_TRUE(repository_->saveCard(excluded)) << repository_->getLastError();
+  zikron::cards::Card other{1, 1};
+  ASSERT_TRUE(repository_->saveCard(other)) << repository_->getLastError();
+
+  zikron::cards::BrowseQuery query;
+  query.tag = "selected";
+  const auto ids = repository_->findMatchingCardIds(query, {excluded.getId()});
+  ASSERT_EQ(ids, std::vector{first.getId()});
+  EXPECT_EQ(repository_->addTagsToCards(ids, {"keep", "new"}), 1);
+  EXPECT_EQ(repository_->addTagsToCards(ids, {"keep", "new"}), 0);
+  EXPECT_EQ(repository_->findCardById(first.getId())->getTags(), (std::set<std::string>{"keep", "new", "selected"}));
+  EXPECT_EQ(repository_->findCardById(excluded.getId())->getTags(), std::set<std::string>{"selected"});
+
+  EXPECT_EQ(repository_->deleteCards(ids), 1);
+  EXPECT_FALSE(repository_->findCardById(first.getId()));
+  EXPECT_TRUE(repository_->findCardById(excluded.getId()));
+  EXPECT_TRUE(repository_->findCardById(other.getId()));
+}
+
+TEST_F(CardRepositoryTest, BulkActionsRollBackWhenOneCardNoLongerExists) {
+  zikron::cards::Card card{1, 1};
+  ASSERT_TRUE(repository_->saveCard(card)) << repository_->getLastError();
+  const std::vector ids{card.getId(), zikron::Uuid::generateV4()};
+  EXPECT_THROW(repository_->deleteCards(ids), std::out_of_range);
+  ASSERT_TRUE(repository_->findCardById(card.getId()));
+  EXPECT_THROW(repository_->addTagsToCards(ids, {"new"}), std::out_of_range);
+  EXPECT_TRUE(repository_->findCardById(card.getId())->getTags().empty());
+}
+
 TEST_F(CardRepositoryTest, BrowseUntaggedMatchesOnlyCardsWithNoTags) {
   zikron::persistence::CardTypeRepository types{*database_};
   zikron::cards::CardService service{*repository_, types};

@@ -27,16 +27,83 @@
   let error = $state('');
   let listFailed = $state(false), detailFailed = $state(false);
   const checked = new SvelteSet<string>();
-  const allChecked = $derived(rows.length > 0 && rows.every(row => checked.has(row.id)));
-  const someChecked = $derived(rows.some(row => checked.has(row.id)));
-  function checkRow(id: string, value: boolean) { if (value) checked.add(id); else checked.delete(id); }
-  function checkLoaded(value: boolean) { for (const row of rows) checkRow(row.id, value); }
+  const excluded = new SvelteSet<string>();
+  let allMatching = $state(false);
+  let focusedId = $state(''), rangeAnchor = '';
+  let beforeSelectAll = '';
+  const selectionCount = $derived(allMatching ? Math.max(0, total - excluded.size) : checked.size);
+  const allChecked = $derived(total > 0 && selectionCount === total);
+  const singleId = $derived(selectionCount === 1
+    ? (allMatching ? rows.find(row => !excluded.has(row.id))?.id : [...checked][0])
+    : undefined);
+  const tabStop = $derived(rows.some(row => row.id === focusedId) ? focusedId : singleId ?? rows[0]?.id);
+  let headerHeight = $state(0);
+
+  function isSelected(id: string) { return allMatching ? !excluded.has(id) : checked.has(id); }
+  function selectOnly(id = '') {
+    allMatching = false;
+    excluded.clear();
+    checked.clear();
+    if (id) checked.add(id);
+    rangeAnchor = id;
+  }
+  function setMembership(id: string, value: boolean) {
+    if (allMatching) {
+      if (value) excluded.delete(id);
+      else excluded.add(id);
+    } else {
+      if (value) checked.add(id);
+      else checked.delete(id);
+    }
+  }
+  function checkRow(id: string, input?: HTMLInputElement) {
+    const value = !isSelected(id);
+    if (!loading && (value || selectionCount > 1) && canLeave()) {
+      setMembership(id, value);
+      focusedId = id;
+      rangeAnchor = id;
+      void syncEditor(false);
+    }
+    if (input) input.checked = isSelected(id);
+  }
+  function checkAll(input: HTMLInputElement) {
+    if (rows.length && !loading && canLeave()) {
+      if (input.checked) {
+        beforeSelectAll = rows.some(row => row.id === focusedId) ? focusedId : singleId ?? rows[0].id;
+        selectOnly();
+        allMatching = true;
+      } else {
+        const id = rows.find(row => row.id === beforeSelectAll)?.id ?? rows[0].id;
+        selectOnly(id);
+        focusedId = id;
+      }
+      void syncEditor(false);
+    }
+    input.checked = allChecked;
+    input.indeterminate = selectionCount > 0 && !allChecked;
+  }
+  async function extendRange(index: number, anchorId: string) {
+    if (loading || !canLeave()) return;
+    const anchorIndex = rows.findIndex(row => row.id === anchorId);
+    const anchor = anchorIndex < 0 ? index : anchorIndex;
+    selectOnly();
+    for (const row of rows.slice(Math.min(anchor, index), Math.max(anchor, index) + 1)) checked.add(row.id);
+    rangeAnchor = rows[anchor].id;
+    focusedId = rows[index].id;
+    await syncEditor(false);
+  }
+  function selectionBody() {
+    return allMatching ? { filter: Object.fromEntries(filterParams()), except: [...excluded] } : { ids: [...checked] };
+  }
   let mobileDetail = $state(false), showFilters = $state(false);
-  let modal = $state<'preview' | 'delete' | 'add' | null>(null), revealed = $state(false);
+  let modal = $state<'preview' | 'delete' | 'add' | 'bulk-delete' | 'bulk-tags' | null>(null), revealed = $state(false);
   let addDeck = $state('1'), addType = $state('1'), addFields = $state<Record<string,string>>({});
   let addTags = $state(''), newTag = $state('');
   let dialogOpen = $state(false);
-  const dialogTitle = $derived(modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : 'Preview');
+  let bulkDeletion = $state<{ token: string; count: number } | null>(null);
+  let bulkTags = $state('');
+  const dialogTitle = $derived(modal === 'bulk-delete' ? `Delete ${bulkDeletion?.count.toLocaleString()} ${bulkDeletion?.count === 1 ? 'card' : 'cards'}?`
+    : modal === 'bulk-tags' ? 'Add tags' : modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : 'Preview');
   let listVersion = 0, detailVersion = 0;
   let listController: AbortController | undefined, detailController: AbortController | undefined;
   let listScroll = $state<HTMLDivElement>();
@@ -73,13 +140,39 @@
       request<CardType[]>('/api/card-types'), request<string[]>('/api/tags')]);
     if (filter.kind === 'deckId' && !decks.some(deck => deck.id === filter.value)) {
       filter = { kind: 'all', value: '' };
-      checked.clear();
+      selectOnly();
     }
   }
-  async function select(id: string, openMobile = true, internal = false) {
-    if (!internal && (loading || !canLeave())) return;
+  async function select(id: string, openMobile = true) {
+    if (busy || loading || (id !== selectedId && !canLeave())) return;
+    selectOnly(id);
+    focusedId = id;
+    await syncEditor(openMobile);
+  }
+  function clearEditor() {
+    ++detailVersion;
+    detailController?.abort();
+    detailLoading = false;
+    detailFailed = false;
+    selectedId = '';
+    selected = null;
+    editing = false;
+    newTag = '';
+    mobileDetail = false;
+  }
+  async function syncEditor(openMobile = mobileDetail, refresh = false) {
+    const id = singleId;
+    if (!id) {
+      clearEditor();
+      return;
+    }
+    mobileDetail = openMobile;
+    if (id === selectedId && !refresh && (selected || detailLoading)) return;
+    await loadDetail(id);
+  }
+  async function loadDetail(id: string) {
     selectedId = id; selected = null; editing = false; newTag = '';
-    mobileDetail = openMobile; detailLoading = true; detailFailed = false;
+    detailLoading = true; detailFailed = false;
     const version = ++detailVersion;
     detailController?.abort(); detailController = new AbortController();
     try {
@@ -89,15 +182,22 @@
     } catch(e) {
       if (version === detailVersion && !detailController?.signal.aborted) {
         detailFailed = true;
-        notifyError(e, () => { if (selectedId === id) void select(id, openMobile); });
+        notifyError(e, () => { if (singleId === id) void loadDetail(id); });
       }
     }
     finally { if (version === detailVersion) detailLoading = false; }
   }
-  function fetchRows(page: number, signal?: AbortSignal) {
-    const query = new URLSearchParams({ page: String(page), sort, direction });
+  function filterParams() {
+    const query = new URLSearchParams();
     if (filter.kind === 'untagged') query.set('untagged', 'true');
     else if (filter.kind !== 'all') query.set(filter.kind, filter.value);
+    return query;
+  }
+  function fetchRows(page: number, signal?: AbortSignal) {
+    const query = filterParams();
+    query.set('page', String(page));
+    query.set('sort', sort);
+    query.set('direction', direction);
     return request<{items:Row[];total:number}>('/api/cards?' + query, undefined, 'GET', signal);
   }
   async function load(prefer = '', nearest = 0, preserveEditor = false, reset = false) {
@@ -122,12 +222,16 @@
       rows = refreshed;
       const loadedIds = new Set(rows.map(row => row.id));
       for (const id of checked) if (!loadedIds.has(id)) checked.delete(id);
-      total = matchCount; nextPage = loadedPages;
-      const id = rows.find(row => row.id === prefer)?.id ?? rows[Math.min(nearest, rows.length - 1)]?.id;
-      if (!preserveEditor) {
-        selected = null; selectedId = ''; editing = false; detailFailed = false; newTag = '';
-        if (id) await select(id, mobileDetail, true);
+      if (rows.length >= matchCount) {
+        for (const id of excluded) if (!loadedIds.has(id)) excluded.delete(id);
       }
+      total = matchCount; nextPage = loadedPages;
+      if (prefer || reset || !selectionCount) {
+        const id = rows.find(row => row.id === prefer)?.id ?? rows[Math.min(nearest, rows.length - 1)]?.id;
+        selectOnly(id);
+        focusedId = id ?? '';
+      }
+      if (!preserveEditor || selectedId !== singleId) await syncEditor(mobileDetail, true);
       await tick();
       if (version === listVersion && listScroll) listScroll.scrollTop = scrollTop;
     } catch(e) {
@@ -149,6 +253,8 @@
       rows = [...rows, ...result.items.filter(row => !existing.has(row.id))];
       total = result.total;
       nextPage = result.items.length ? nextPage + 1 : Math.ceil(total / batchSize);
+      if (!selectionCount && rows.length) selectOnly(rows[0].id);
+      if (singleId && singleId !== selectedId) await syncEditor(false);
     } catch(e) {
       if (version === listVersion && !signal?.aborted) {
         loadMoreFailed = true;
@@ -168,7 +274,7 @@
   }
   async function setFilter(kind: Filter['kind'], value = '') {
     if (!canLeave()) return;
-    checked.clear(); filter = { kind, value }; mobileDetail = false; showFilters = false; await load('', 0, false, true);
+    selectOnly(); filter = { kind, value }; mobileDetail = false; showFilters = false; await load('', 0, false, true);
   }
   function matchesFilter(card: Card) {
     switch (filter.kind) {
@@ -197,7 +303,7 @@
       selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
       if (!matchesFilter(card)) {
-        checked.clear(); filter = {kind:'all', value:''};
+        selectOnly(); filter = {kind:'all', value:''};
       }
       snackbar('Card saved.', undefined, true);
       await refreshBrowse(card.id, 0, true); await revealSelected();
@@ -221,8 +327,55 @@
     }
     dialogOpen = true;
     await tick();
-    if (kind === 'delete') document.getElementById('cancel-card-delete')?.focus();
+    if (kind === 'delete' || kind === 'bulk-delete') document.getElementById('cancel-card-delete')?.focus();
     if (kind === 'preview') document.getElementById('preview-action')?.focus();
+  }
+  async function prepareBulkDeletion() {
+    if (selectionCount < 2 || loading || !canLeave()) return;
+    busy = true;
+    try {
+      bulkDeletion = await request<{ token: string; count: number }>('/api/cards/bulk-delete/preview', selectionBody());
+    } catch (e) {
+      notifyError(e);
+      return;
+    } finally { busy = false; }
+    await tick();
+    if (active) await open('bulk-delete');
+  }
+  async function deleteSelection() {
+    if (!bulkDeletion || busy) return;
+    busy = true; error = '';
+    const nearest = Math.max(0, rows.findIndex(row => row.id === focusedId));
+    try {
+      const result = await request<{ count: number; ids: string[] }>('/api/cards/bulk-delete', { token: bulkDeletion.token });
+      for (const id of result.ids) window.dispatchEvent(new CustomEvent('zikron-card-deleted', { detail: id }));
+      dialogOpen = false;
+      selectOnly();
+      snackbar(`${result.count.toLocaleString()} ${result.count === 1 ? 'card' : 'cards'} deleted`, undefined, true);
+      await refreshBrowse('', nearest, false);
+    } catch (e) { error = message(e); }
+    finally { busy = false; }
+  }
+  async function addTagsToSelection() {
+    if (selectionCount < 2 || busy) return;
+    const tags = bulkTags.split(',').map(tag => tag.trim()).filter(Boolean);
+    if (!tags.length) return;
+    busy = true; error = '';
+    try {
+      const result = await request<{ count: number }>('/api/cards/bulk-tags', { selection: selectionBody(), tags });
+      dialogOpen = false;
+      selectOnly();
+      snackbar(result.count ? `Tags added to ${result.count.toLocaleString()} ${result.count === 1 ? 'card' : 'cards'}` : 'Selected cards already have these tags', undefined, true);
+      await refreshBrowse('', 0, false);
+    } catch (e) { error = message(e); }
+    finally { busy = false; }
+  }
+  function rowClick(event: MouseEvent, index: number) {
+    if (event.target instanceof Element && event.target.closest('input, label')) return;
+    const id = rows[index].id;
+    if (event.shiftKey) void extendRange(index, rangeAnchor || tabStop || id);
+    else if (event.ctrlKey || event.metaKey) checkRow(id);
+    else void select(id);
   }
   function advancePreview() {
     if (revealed) dialogOpen = false;
@@ -243,7 +396,7 @@
       await request<void>('/api/cards/' + id, undefined, 'DELETE');
       window.dispatchEvent(new CustomEvent('zikron-card-deleted', { detail: id }));
       dialogOpen = false;
-      checked.delete(id);
+      selectOnly();
       snackbar('Card deleted.', undefined, true);
       await refreshBrowse('', Math.max(0, index), false);
     } catch(e) { error = message(e); } finally { busy = false; }
@@ -254,14 +407,19 @@
       const card = await createCard(addDeck, addType, addFields, addTags.split(',').map(x => x.trim()).filter(Boolean));
       window.dispatchEvent(new CustomEvent('zikron-card-added', { detail: card }));
       dialogOpen = false;
-      if (!matchesFilter(card)) { checked.clear(); filter = {kind:'all', value:''}; }
+      if (!matchesFilter(card)) { selectOnly(); filter = {kind:'all', value:''}; }
       snackbar('Card added.', undefined, true);
       await refreshBrowse(card.id, 0, false); await revealSelected(); mobileDetail = true;
     } catch(e) { error = message(e); } finally { busy = false; }
   }
   async function rowKey(event: KeyboardEvent, index: number) {
     if (event.target instanceof Element && event.target.closest('.selection-cell')) return;
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void select(rows[index].id); return; }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (event.key === ' ') checkRow(rows[index].id);
+      else void select(rows[index].id);
+      return;
+    }
     if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
     event.preventDefault();
     if (!canLeave() || loading) return;
@@ -270,7 +428,9 @@
     if (version !== listVersion || !rows.length) return;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
       : Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
-    void select(rows[next].id, false);
+    if (event.shiftKey) void extendRange(next, rangeAnchor || rows[index].id);
+    else if (event.ctrlKey || event.metaKey) focusedId = rows[next].id;
+    else void select(rows[next].id, false);
     await tick();
     listScroll?.querySelectorAll<HTMLTableRowElement>('tbody tr')[next]?.focus();
   }
@@ -278,7 +438,7 @@
     const deleted = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       decks = decks.filter(deck => deck.id !== id);
-      checked.clear();
+      selectOnly(dirty ? selectedId : '');
       ++listVersion; listController?.abort();
       ++detailVersion; detailController?.abort();
       loading = false; loadingMore = false; detailLoading = false; loadMoreFailed = false;
@@ -288,6 +448,7 @@
         rows = []; total = 0; nextPage = 0;
       }
       if (selected?.deckId === id || !selected) {
+        selectOnly();
         selected = null; selectedId = ''; editing = false;
         fields = {}; draftTags = []; newTag = '';
         mobileDetail = false;
@@ -298,8 +459,9 @@
   });
 
   $effect(() => {
-    if (active && !loading && !loadingMore && !busy && !listFailed && !loadMoreFailed && rows.length && hasMore
-      && (!mobileDetail || listScroll?.clientHeight) && !showFilters && listScroll) void tick().then(checkLoadMore);
+    if (!active || loading || loadingMore || busy || listFailed || loadMoreFailed || !rows.length || !hasMore) return;
+    if (selectionCount === 1 && !singleId) void tick().then(loadMore);
+    else if ((!mobileDetail || listScroll?.clientHeight) && !showFilters && listScroll) void tick().then(checkLoadMore);
   });
   $effect(() => {
     if (active) untrack(() => { if (!busy) void refreshBrowse(); });
@@ -307,17 +469,29 @@
 </script>
 
 <svelte:window onresize={checkLoadMore} onkeydown={previewKey} />
-<div class="page-header browse-header">
-  <div class="browse-heading">
-    <h1>Browse</h1>
-    <p class="browse-result-count" role="status">{loading && !rows.length ? 'Loading cards…' : listFailed && !rows.length ? 'Results unavailable' : total.toLocaleString() + (total === 1 ? ' result' : ' results')}</p>
-  </div>
+<div class="page-header browse-header" bind:clientHeight={headerHeight}>
+  <h1>Browse</h1>
   <div class="page-actions">
     <div class="mobile-filters"><Button variant="outlined" iconType="left" aria-expanded={showFilters} onclick={() => showFilters = !showFilters}><Icon name="manage_search" size={20}/> Filters</Button></div>
     <Button iconType="left" onclick={() => open('add')} disabled={busy || !decks.length || !types.length}><Icon name="add" size={20}/> Add card</Button>
   </div>
+  <div class="browse-summary">
+    <p class="browse-result-count" role="status">{loading && !rows.length ? 'Loading cards…'
+      : listFailed && !rows.length ? 'Results unavailable'
+      : `${selectionCount.toLocaleString()} of ${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'} selected`}</p>
+    {#if selectionCount > 1}
+      <div class="browse-bulk-actions" role="group" aria-label="Actions for selected cards">
+        <Button variant="text" iconType="left" title="Add tags to selected cards" aria-label="Add tags to selected cards"
+          disabled={busy || loading || showFilters}
+          onclick={() => { bulkTags = ''; void open('bulk-tags'); }}><Icon name="label" size={20}/><span class="browse-bulk-label">Add tags</span></Button>
+        <Button variant="text" iconType="left" style="--m3c-primary: var(--m3c-error)" title="Delete selected cards" aria-label="Delete selected cards"
+          disabled={busy || loading || showFilters} onclick={prepareBulkDeletion}><Icon name="delete" size={20}/><span class="browse-bulk-label">Delete</span></Button>
+      </div>
+    {/if}
+  </div>
 </div>
-<div class="browse-layout" class:mobile-detail={mobileDetail} class:filters-visible={showFilters}>
+<div class="browse-layout" class:mobile-detail={mobileDetail && selectionCount === 1} class:filters-visible={showFilters}
+  style:--browse-header-height={headerHeight + 'px'}>
   <aside class="browse-filters" class:filters-open={showFilters} aria-label="Card filters">
     <h2 class="filter-title">Filters</h2>
     <div class="browse-search"><TextFieldOutlined label="Search cards" disabled leadingIcon={materialIcon('search')} /></div>
@@ -353,17 +527,14 @@
     {/each}
   </aside>
   <div class="browse-main">
-    <section class="browse-list" aria-label="Cards">
-      {#if checked.size}
-        <div class="table-selection" role="status"><span>{checked.size} selected</span><Button variant="text" onclick={() => checked.clear()}>Clear selection</Button></div>
-      {/if}
+    <section class="browse-list" class:expanded={selectionCount !== 1} aria-label="Cards">
       <div class="browse-table-scroll" bind:this={listScroll} onscroll={checkLoadMore}>
         <table aria-label="Card list" aria-busy={loading}>
           <thead><tr>
             <th class="selection-cell" scope="col">
-              <label><Checkbox><input type="checkbox" aria-label="Select all loaded cards" checked={allChecked}
-                {@attach (node: HTMLInputElement) => { $effect(() => { node.indeterminate = someChecked && !allChecked; }); }}
-                disabled={!rows.length || loading} onchange={e => checkLoaded(e.currentTarget.checked)}/></Checkbox></label>
+              <label><Checkbox><input type="checkbox" aria-label="Select all matching cards" checked={allChecked}
+                {@attach (node: HTMLInputElement) => { $effect(() => { node.indeterminate = selectionCount > 0 && !allChecked; }); }}
+                disabled={!rows.length || loading || busy || total === 1} onchange={e => checkAll(e.currentTarget)}/></Checkbox></label>
             </th>
             {#each [{label:'Sort Field',key:'sortField'}, {label:'Answer',key:''}, {label:'Due date',key:'dueDate'}, {label:'Date modified',key:'dateModified'}] as col}
               <th scope="col" aria-sort={sort === col.key ? direction === 'asc' ? 'ascending' : 'descending' : undefined}>
@@ -372,11 +543,10 @@
             {/each}
           </tr></thead>
           <tbody>{#each rows as row,index (row.id)}
-            <tr tabindex={selectedId === row.id ? 0 : -1} aria-selected={checked.has(row.id)} data-current={selectedId === row.id}
-              class:current={selectedId === row.id} class:checked={checked.has(row.id)}
-              onclick={event => { if (!(event.target instanceof Element && event.target.closest('.selection-cell'))) void select(row.id); }}
+            <tr tabindex={tabStop === row.id ? 0 : -1} aria-selected={isSelected(row.id)} data-current={singleId === row.id}
+              class:checked={isSelected(row.id)} onclick={event => rowClick(event, index)}
               onkeydown={e => rowKey(e,index)}>
-              <td class="selection-cell"><label><Checkbox><input type="checkbox" aria-label={'Select ' + (row.sortField || 'untitled card')} checked={checked.has(row.id)} onchange={e => checkRow(row.id,e.currentTarget.checked)}/></Checkbox></label></td>
+              <td class="selection-cell"><label><Checkbox><input type="checkbox" aria-label={'Select ' + (row.sortField || 'untitled card')} checked={isSelected(row.id)} disabled={busy || loading} onchange={e => checkRow(row.id, e.currentTarget)}/></Checkbox></label></td>
               <td><bdi>{row.sortField || '—'}</bdi></td><td><bdi>{row.answer || '—'}</bdi></td>
               <td>{row.dueDate === null ? 'New' : new Date(row.dueDate * 1000).toLocaleDateString()}</td><td title={new Date(row.dateModified * 1000).toLocaleString()}>{date(row.dateModified)}</td>
             </tr>
@@ -392,6 +562,7 @@
         {/if}
       </div>
     </section>
+    {#if selectionCount === 1}
     <section class="browse-editor" aria-label="Card fields" aria-busy={detailLoading}>
       <header class="browse-toolbar">
         <div class="mobile-back"><Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={() => {mobileDetail=false;}}><Icon name="arrow_back"/></Button></div>
@@ -442,11 +613,19 @@
         {/if}
       </div>
     </section>
+    {/if}
   </div>
 </div>
 <Dialog id="browse-dialog" data-mode={modal} headline={dialogTitle} aria-label={dialogTitle} bind:open={dialogOpen} closedby="closerequest"
-  oncancel={e => {if(busy)e.preventDefault();}} onclose={() => { modal=null; error=''; }}>
+  oncancel={e => {if(busy)e.preventDefault();}} onclose={() => { modal=null; error=''; bulkDeletion=null; }}>
   {#if modal === 'delete'}<p>Delete “{selected?.sortField || 'Untitled card'}”? This permanently removes the card.</p>
+  {:else if modal === 'bulk-delete'}
+    <p>This permanently removes the selected cards and their review history.</p>
+  {:else if modal === 'bulk-tags'}
+    <form id="browse-bulk-tags-form" class="form-stack" onsubmit={e => { e.preventDefault(); void addTagsToSelection(); }}>
+      <p>Add tags to {selectionCount.toLocaleString()} selected cards.</p>
+      <TextFieldOutlined label="Tags (comma-separated)" bind:value={bulkTags} disabled={busy}/>
+    </form>
   {:else if modal === 'preview' && selected}
     <div class="preview-content">
       {#each cardPresentation(types.find(type => type.id === selected?.cardTypeId)) as field (field.id)}
@@ -472,6 +651,10 @@
     {/if}
     {#if modal === 'delete'}
       <Button type="button" style="--m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error)" disabled={busy} onclick={remove}>Delete</Button>
+    {:else if modal === 'bulk-delete'}
+      <Button type="button" style="--m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error)" disabled={busy} onclick={deleteSelection}>Delete</Button>
+    {:else if modal === 'bulk-tags'}
+      <Button type="submit" form="browse-bulk-tags-form" disabled={busy || !bulkTags.split(',').some(tag => tag.trim())}>Add tags</Button>
     {:else if modal === 'preview'}
       <Button id="preview-action" type="button" style="min-width: 128px;" aria-keyshortcuts="Space" onclick={advancePreview}>{revealed ? 'Close' : 'Show answer'}</Button>
     {:else if modal === 'add'}
