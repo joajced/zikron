@@ -51,7 +51,18 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .browse-list th { position: sticky; top: 0; z-index: 2; background: var(--m3c-surface-container-high); text-align: start; font-weight: 500; height: var(--table-header-height); }
 .browse-list th, .browse-list td { padding: 0 16px; border-bottom: 1px solid var(--m3c-outline-variant); }
 .browse-list .browse-table-fill { padding: 0; }
-.browse-list th.browse-data-header { padding-inline-end: 14px; }
+.browse-list th.browse-data-header {
+  padding-inline-end: 14px; cursor: grab; touch-action: pan-y pinch-zoom;
+}
+.browse-list th.browse-data-header > .browse-sort-button { cursor: inherit; }
+.browse-list table.reordering th.browse-data-header { cursor: grabbing; }
+.browse-list th.browse-data-header.moving { color: var(--m3c-on-surface-variant); }
+.browse-list th.drop-before::before, .browse-list th.drop-after::before {
+  content: ''; position: absolute; inset-block: 0; width: 3px; z-index: 1;
+  background: var(--m3c-primary); pointer-events: none;
+}
+.browse-list th.drop-before::before { inset-inline-start: 0; }
+.browse-list th.drop-after::before { inset-inline-end: 0; }
 .browse-sort-button { display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; height: var(--table-header-height); width: 100%; text-align: start; color: inherit; font-weight: inherit; white-space: nowrap; }
 .browse-sort-button svg { flex: none; }
 .browse-sort-button > span, .browse-column-heading { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

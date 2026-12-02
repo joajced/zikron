@@ -23,7 +23,7 @@
     { key: 'question', label: 'Question', width: 232, sortable: false },
     { key: 'answer', label: 'Answer', width: 232, sortable: false },
     { key: 'tags', label: 'Tags', width: 204, sortable: false },
-    { key: 'sortField', label: 'Sort Field', width: 220 },
+    { key: 'sortField', label: 'Sort field', width: 220 },
     { key: 'reviewPhase', label: 'Review phase', width: 148 },
     { key: 'longStability', label: 'Long stability', width: 156 },
     { key: 'shortStability', label: 'Short stability', width: 160 },
@@ -33,10 +33,9 @@
   ];
   const pickerColumns = [...columns].sort((a, b) => a.label.localeCompare(b.label, 'en'));
   const defaultColumns: ColumnKey[] = ['sortField', 'answer', 'dueDate', 'dateModified'];
-  const tableColumns = [
-    ...defaultColumns.map(key => columns.find(column => column.key === key)!),
-    ...columns.filter(column => !defaultColumns.includes(column.key)),
-  ];
+  const initialColumnOrder = [...defaultColumns,
+    ...columns.map(column => column.key).filter(key => !defaultColumns.includes(key))];
+  const columnsByKey = new Map(columns.map(column => [column.key, column]));
   const selectionWidth = 56;
   const minimumColumnWidth = 88;
   const maximumColumnWidth = 1200;
@@ -44,10 +43,13 @@
     .filter(column => defaultColumns.includes(column.key)).reduce((sum, column) => sum + column.width, 0);
   const preferenceKey = 'zikron.browse-columns';
   let enabledColumns = $state<ColumnKey[]>(defaultColumns);
+  let columnOrder = $state<ColumnKey[]>(initialColumnOrder);
   let customWidths = $state<Partial<Record<ColumnKey, number>>>({});
   let columnPreferencesReady = $state(false);
   let tableViewportWidth = $state(0);
-  const visibleColumns = $derived(tableColumns.filter(column => enabledColumns.includes(column.key)));
+  const visibleColumns = $derived(columnOrder
+    .filter(key => enabledColumns.includes(key))
+    .map(key => columnsByKey.get(key)!));
   const extraDefaultWidth = $derived(Math.max(0, tableViewportWidth - defaultTableWidth) / defaultColumns.length);
   const tableWidth = $derived(selectionWidth + visibleColumns.reduce((sum, column) => sum + columnWidth(column), 0));
   const overlayScrollbarClearance = 20;
@@ -56,6 +58,16 @@
   let columnMenu = $state<HTMLDivElement>();
   let columnMenuOpen = $state(false);
   let drag = $state<{ key: ColumnKey; pointerId: number; x: number; width: number } | null>(null);
+  type ColumnDrop = { target: ColumnKey; before: boolean };
+  type ColumnMove = {
+    key: ColumnKey; pointerId: number; header: HTMLTableCellElement; startX: number; x: number; y: number;
+  };
+  let columnMove: ColumnMove | null = null;
+  let movingColumn = $state<ColumnKey | null>(null);
+  let columnDrop = $state<ColumnDrop | null>(null);
+  let reorderAnnouncement = $state('');
+  let columnMoveFrame = 0;
+  let suppressSortClick = false;
   const numberFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 });
   type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
   let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
@@ -170,11 +182,15 @@
     return Math.max(minimumColumnWidth, Math.min(maximumColumnWidth, Math.round(width)));
   }
   function loadColumnPreferences() {
-    const saved = readStored<{ enabled?: unknown; widths?: unknown } | null>(localStorage, preferenceKey, null);
+    const saved = readStored<{ enabled?: unknown; widths?: unknown; order?: unknown } | null>(localStorage, preferenceKey, null);
     if (Array.isArray(saved?.enabled)) {
       const keys = saved.enabled;
       const available = columns.filter(column => keys.includes(column.key)).map(column => column.key);
       if (available.length) enabledColumns = available;
+    }
+    if (Array.isArray(saved?.order)) {
+      const known = saved.order.filter((key): key is ColumnKey => columnsByKey.has(key));
+      columnOrder = [...new Set([...known, ...initialColumnOrder])];
     }
     if (saved?.widths && typeof saved.widths === 'object') {
       const widths = saved.widths as Record<string, unknown>;
@@ -247,6 +263,110 @@
   function closeOutsideColumnMenu(event: Event) {
     if (columnMenuOpen && event.target instanceof Node && !columnPicker?.contains(event.target)) closeColumnMenu(false);
   }
+  function reorderColumn(key: ColumnKey, drop: ColumnDrop) {
+    if (key === drop.target) return;
+    const reordered = columnOrder.filter(column => column !== key);
+    const targetIndex = reordered.indexOf(drop.target);
+    if (targetIndex < 0) return;
+    reordered.splice(targetIndex + (drop.before ? 0 : 1), 0, key);
+    const reorderedVisible = reordered.filter(column => enabledColumns.includes(column));
+    const position = reorderedVisible.indexOf(key);
+    if (position === visibleColumns.findIndex(column => column.key === key)) return;
+    columnOrder = reordered;
+    reorderAnnouncement = `${columnsByKey.get(key)?.label} moved to column ${position + 1} of ${reorderedVisible.length}.`;
+  }
+  function startColumnMove(event: PointerEvent & {currentTarget: HTMLTableCellElement}, key: ColumnKey) {
+    if (!event.isPrimary || event.button !== 0 || drag
+        || (event.target instanceof Element && event.target.closest('.browse-column-resizer'))) return;
+    suppressSortClick = false;
+    if (visibleColumns.length < 2) return;
+    columnMove = {
+      key, pointerId: event.pointerId, header: event.currentTarget,
+      startX: event.clientX, x: event.clientX, y: event.clientY,
+    };
+  }
+  function updateColumnDrop(move: ColumnMove, viewport: DOMRect) {
+    const header = move.header.getBoundingClientRect();
+    if (move.y < header.top || move.y > header.bottom || move.x < viewport.left || move.x > viewport.right) {
+      columnDrop = null;
+      return false;
+    }
+    const headers = move.header.parentElement?.querySelectorAll<HTMLTableCellElement>('th[data-column-key]');
+    if (!headers?.length) return false;
+    let target: HTMLTableCellElement = headers[headers.length - 1];
+    for (const cell of headers) {
+      if (move.x < cell.getBoundingClientRect().right) {
+        target = cell;
+        break;
+      }
+    }
+    const bounds = target.getBoundingClientRect();
+    const key = target.dataset.columnKey as ColumnKey;
+    const before = move.x < bounds.left + bounds.width / 2;
+    if (key === move.key) columnDrop = null;
+    else if (columnDrop?.target !== key || columnDrop.before !== before) columnDrop = {target: key, before};
+    return true;
+  }
+  function scrollDuringColumnMove() {
+    columnMoveFrame = 0;
+    if (!columnMove || !movingColumn || !listScroll) return;
+    const viewport = listScroll.getBoundingClientRect();
+    if (!updateColumnDrop(columnMove, viewport)) return;
+    const edge = 36;
+    const offset = columnMove.x < viewport.left + edge ? columnMove.x - (viewport.left + edge)
+      : Math.max(0, columnMove.x - (viewport.right - edge));
+    if (offset === 0) return;
+    const previous = listScroll.scrollLeft;
+    listScroll.scrollLeft += Math.sign(offset) * Math.max(2, Math.round(Math.abs(offset) / 3));
+    if (listScroll.scrollLeft !== previous) {
+      updateColumnDrop(columnMove, viewport);
+      columnMoveFrame = requestAnimationFrame(scrollDuringColumnMove);
+    }
+  }
+  function trackColumnMove(event: PointerEvent) {
+    if (!columnMove || columnMove.pointerId !== event.pointerId || !listScroll) return;
+    columnMove.x = event.clientX;
+    columnMove.y = event.clientY;
+    if (!movingColumn) {
+      if (Math.abs(columnMove.x - columnMove.startX) < 6) return;
+      columnMove.header.setPointerCapture(event.pointerId);
+      movingColumn = columnMove.key;
+      suppressSortClick = true;
+    }
+    updateColumnDrop(columnMove, listScroll.getBoundingClientRect());
+    if (!columnMoveFrame) columnMoveFrame = requestAnimationFrame(scrollDuringColumnMove);
+  }
+  function cancelColumnMove() {
+    const move = columnMove;
+    columnMove = null;
+    movingColumn = null;
+    columnDrop = null;
+    if (columnMoveFrame) cancelAnimationFrame(columnMoveFrame);
+    columnMoveFrame = 0;
+    if (move?.header.hasPointerCapture(move.pointerId)) move.header.releasePointerCapture(move.pointerId);
+  }
+  function finishColumnMove(event: PointerEvent) {
+    if (!columnMove || columnMove.pointerId !== event.pointerId) return;
+    if (event.type === 'pointerup' && movingColumn && listScroll) {
+      columnMove.x = event.clientX;
+      columnMove.y = event.clientY;
+      updateColumnDrop(columnMove, listScroll.getBoundingClientRect());
+      if (columnDrop) reorderColumn(columnMove.key, columnDrop);
+    }
+    cancelColumnMove();
+  }
+  function browseWindowKey(event: KeyboardEvent) {
+    if (event.key === 'Escape' && columnMove) {
+      event.preventDefault();
+      cancelColumnMove();
+      return;
+    }
+    previewKey(event);
+  }
+  function clickColumnSort(event: MouseEvent, key: ColumnKey) {
+    if (event.detail === 0 || !suppressSortClick) void sortBy(key);
+  }
+
   function startResize(event: PointerEvent & {currentTarget: HTMLElement}, column: Column) {
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
@@ -262,11 +382,22 @@
   function endResize(event: PointerEvent) {
     if (drag?.pointerId === event.pointerId) drag = null;
   }
-  function keyboardResize(event: KeyboardEvent, column: Column) {
+  async function columnHandleKey(event: KeyboardEvent & {currentTarget: HTMLElement}, column: Column) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
+    const delta = event.key === 'ArrowRight' ? 1 : -1;
+    if (event.altKey) {
+      const index = visibleColumns.findIndex(visible => visible.key === column.key);
+      const neighbor = visibleColumns[index + delta];
+      if (!neighbor) return;
+      const handle = event.currentTarget;
+      reorderColumn(column.key, {target: neighbor.key, before: delta < 0});
+      await tick();
+      handle.focus();
+      return;
+    }
     const step = event.shiftKey ? 32 : 8;
-    customWidths[column.key] = limitWidth(columnWidth(column) + (event.key === 'ArrowRight' ? step : -step));
+    customWidths[column.key] = limitWidth(columnWidth(column) + delta * step);
   }
 
   function message(e: unknown) { return e instanceof Error ? e.message : 'Request failed.'; }
@@ -638,17 +769,26 @@
   });
   $effect(() => {
     if (active) untrack(() => { if (!busy) void refreshBrowse(); });
-    else columnMenuOpen = false;
+    else {
+      columnMenuOpen = false;
+      cancelColumnMove();
+    }
   });
   $effect(() => {
     if (columnPreferencesReady && !drag) {
-      writeStored(localStorage, preferenceKey, { enabled: enabledColumns, widths: $state.snapshot(customWidths) });
+      writeStored(localStorage, preferenceKey, {
+        enabled: enabledColumns, widths: $state.snapshot(customWidths), order: columnOrder,
+      });
     }
   });
 </script>
 
-<svelte:window onresize={checkLoadMore} onkeydown={previewKey}
-  onpointerdown={closeOutsideColumnMenu} onfocusin={closeOutsideColumnMenu} />
+<svelte:window onresize={checkLoadMore} onkeydown={browseWindowKey}
+  onpointerdown={closeOutsideColumnMenu} onfocusin={closeOutsideColumnMenu}
+  onpointermove={trackColumnMove} onpointerup={finishColumnMove} onpointercancel={finishColumnMove}
+  onblur={cancelColumnMove} />
+<div class="sr-only" role="status">{reorderAnnouncement}</div>
+<p class="sr-only" id="browse-column-shortcuts">Use Alt and the arrow keys to move this column.</p>
 <div class="page-header browse-header" bind:clientHeight={headerHeight}>
   <h1 class="sr-only">Browse</h1>
   <form class="browse-search-bar" role="search" aria-label="Card search" onsubmit={submitSearch}>
@@ -750,7 +890,8 @@
   <div class="browse-main">
     <section class="browse-list" class:expanded={selectionCount !== 1} aria-label="Cards">
       <div class="browse-table-scroll" bind:this={listScroll} bind:clientWidth={tableViewportWidth} onscroll={checkLoadMore}>
-        <table aria-label="Card list" aria-busy={loading} style:width={tableWidth + tableFillWidth + 'px'}>
+        <table aria-label="Card list" aria-busy={loading} class:reordering={movingColumn !== null}
+          style:width={tableWidth + tableFillWidth + 'px'}>
           <colgroup>
             <col style:width={selectionWidth + 'px'}/>
             {#each visibleColumns as column (column.key)}
@@ -765,9 +906,14 @@
                 disabled={!rows.length || loading || busy || total === 1} onchange={e => checkAll(e.currentTarget)}/></Checkbox></label>
             </th>
             {#each visibleColumns as column (column.key)}
-              <th class="browse-data-header" scope="col" aria-sort={sort === column.key ? direction === 'asc' ? 'ascending' : 'descending' : undefined}>
+              <th class="browse-data-header" scope="col" data-column-key={column.key}
+                class:moving={movingColumn === column.key}
+                class:drop-before={columnDrop?.target === column.key && columnDrop.before}
+                class:drop-after={columnDrop?.target === column.key && !columnDrop.before}
+                aria-sort={sort === column.key ? direction === 'asc' ? 'ascending' : 'descending' : undefined}
+                onpointerdown={event => startColumnMove(event, column.key)} onlostpointercapture={finishColumnMove}>
                 {#if column.sortable !== false}
-                  <button class="browse-sort-button m3-layer" title={column.label} onclick={() => sortBy(column.key)}>
+                  <button class="browse-sort-button m3-layer" title={column.label} onclick={event => clickColumnSort(event, column.key)}>
                     <span>{column.label}</span>
                     {#if sort === column.key}<Icon name={direction === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={20}/>{/if}
                   </button>
@@ -776,11 +922,12 @@
                 {/if}
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The focusable separator doubles as the keyboard resize control.) -->
                 <div class="browse-column-resizer" role="separator" tabindex="0" aria-orientation="vertical"
-                  aria-label={'Resize ' + column.label} aria-valuemin={minimumColumnWidth} aria-valuemax={maximumColumnWidth}
+                  aria-label={'Resize ' + column.label} aria-describedby="browse-column-shortcuts"
+                  aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight" aria-valuemin={minimumColumnWidth} aria-valuemax={maximumColumnWidth}
                   aria-valuenow={columnWidth(column)} aria-valuetext={columnWidth(column) + ' pixels'}
                   onpointerdown={event => startResize(event, column)} onpointermove={moveResize}
                   onpointerup={endResize} onpointercancel={endResize} onlostpointercapture={endResize}
-                  onkeydown={event => keyboardResize(event, column)}></div>
+                  onkeydown={event => columnHandleKey(event, column)}></div>
               </th>
             {/each}
             {#if tableFillWidth > 0}<th class="browse-table-fill" aria-hidden="true"></th>{/if}
