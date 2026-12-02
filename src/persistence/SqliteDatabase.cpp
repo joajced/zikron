@@ -3,6 +3,7 @@
 #include <zikron/Uuid.hpp>
 #include "Schema.hpp"
 #include "DeckOptionsConfig.hpp"
+#include "BrowseSearch.hpp"
 
 namespace zikron::persistence {
 namespace {
@@ -116,6 +117,7 @@ SqliteDatabase::SqliteDatabase(const std::filesystem::path& databasePath) {
   if (sqlite3_busy_timeout(connection_.get(), 5'000) != SQLITE_OK) {
     throwSqliteError(connection_.get());
   }
+  browse_search::registerFunctions(connection_.get());
   execute("PRAGMA foreign_keys = OFF");
   initializeSchema();
   execute("PRAGMA foreign_keys = ON");
@@ -179,7 +181,7 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 10;
+  constexpr std::int64_t schemaVersion = 11;
   const auto verifyAndCommit = [&] {
     auto check = prepare("PRAGMA foreign_key_check");
     if (check.step()) throw std::runtime_error{"Database schema contains invalid foreign keys"};
@@ -319,12 +321,26 @@ void SqliteDatabase::initializeSchema() {
       WHERE id IN (SELECT id FROM known_completions WHERE phase IS NOT NULL);
       PRAGMA user_version = 10;
     )sql");
+    version = 10;
+  }
+  if (version == 10) {
+    execute(R"sql(
+      CREATE TABLE IF NOT EXISTS card_browse_text (
+        card_id TEXT PRIMARY KEY NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+        answer TEXT NOT NULL,
+        search_sort_field TEXT NOT NULL,
+        search_answer TEXT NOT NULL
+      );
+      DELETE FROM card_browse_text WHERE card_id NOT IN (SELECT id FROM cards);
+      PRAGMA user_version = 11;
+    )sql");
+    browse_search::refresh(*this);
     verifyAndCommit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 10"};
+    throw std::runtime_error{"Incompatible database schema; expected version 11"};
   }
   execute(schemaSql);
   {

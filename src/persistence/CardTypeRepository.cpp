@@ -1,4 +1,5 @@
 #include "CardSerialization.hpp"
+#include "BrowseSearch.hpp"
 #include <zikron/persistence/CardTypeRepository.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
 
@@ -40,17 +41,15 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
     auto transaction = database_.beginTransaction();
     const bool inserting = cardType.getId() == 0;
     std::optional<Uuid> previousSort;
-    std::set<Uuid> previousIds;
+    std::vector<Uuid> previousOrder;
     if (!inserting) {
       auto previous = database_.prepare("SELECT sort_field_id FROM card_types WHERE id=?1");
       previous.bindInt64(1, cardType.getId());
       if (!previous.step()) throw std::invalid_argument{"Card type does not exist"};
       if (!previous.isNull(0)) previousSort = Uuid::fromString(previous.columnText(0));
-      auto fields = database_.prepare("SELECT id FROM card_type_fields WHERE card_type_id=?1");
-      fields.bindInt64(1, cardType.getId());
-      while (fields.step()) previousIds.insert(Uuid::fromString(fields.columnText(0)));
+      previousOrder = browse_search::orderedFields(database_, cardType.getId());
     }
-    const bool removed = std::ranges::any_of(previousIds, [&](const auto& id) { return !ids.contains(id); });
+    const bool removed = std::ranges::any_of(previousOrder, [&](const auto& id) { return !ids.contains(id); });
     std::vector<std::pair<std::string, std::string>> sortValues;
     if (!inserting && (removed || previousSort != sortId)) {
       auto cards = database_.prepare("SELECT id, fields FROM cards WHERE card_type_id=?1");
@@ -100,6 +99,10 @@ bool CardTypeRepository::saveCardType(cards::CardType& cardType) {
       update.bindText(1, value);
       update.bindText(2, id);
       update.execute();
+    }
+    const auto definitionIds = definitions | std::views::transform([](const auto& field) { return field.id; });
+    if (!inserting && (previousSort != sortId || !std::ranges::equal(previousOrder, definitionIds))) {
+      browse_search::refresh(database_, typeId);
     }
     cards::CardType saved{typeId, cardType.getName(), definitions, sortId, cardType.getFrontFieldIds()};
     transaction.commit();

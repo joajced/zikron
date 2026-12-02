@@ -982,7 +982,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
   reopen();
   auto version = database->prepare("PRAGMA user_version");
   ASSERT_TRUE(version.step());
-  EXPECT_EQ(version.columnInt64(0), 10);
+  EXPECT_EQ(version.columnInt64(0), 11);
   EXPECT_EQ(historyCount(), 1);
   EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), first.dueDate);
   EXPECT_FALSE(service->getNextCard(1, now));

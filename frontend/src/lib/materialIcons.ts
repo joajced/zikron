@@ -7,6 +7,8 @@ import iconArrowUpward from '@ktibow/iconset-material-symbols/arrow-upward';
 import iconCalendarClock from '@ktibow/iconset-material-symbols/calendar-clock-outline';
 import iconCardsStack from '@ktibow/iconset-material-symbols/cards-stack-outline';
 import iconCheck from '@ktibow/iconset-material-symbols/check';
+import iconCheckBox from '@ktibow/iconset-material-symbols/check-box';
+import iconCheckBoxOutlineBlank from '@ktibow/iconset-material-symbols/check-box-outline-blank';
 import iconChevronRight from '@ktibow/iconset-material-symbols/chevron-right';
 import iconClose from '@ktibow/iconset-material-symbols/close';
 import iconDarkMode from '@ktibow/iconset-material-symbols/dark-mode-outline';
@@ -16,6 +18,7 @@ import iconDownload from '@ktibow/iconset-material-symbols/download';
 import iconEdit from '@ktibow/iconset-material-symbols/edit-outline';
 import iconExpandMore from '@ktibow/iconset-material-symbols/expand-more';
 import iconFiberNew from '@ktibow/iconset-material-symbols/fiber-new';
+import iconFilterList from '@ktibow/iconset-material-symbols/filter-list';
 import iconHelp from '@ktibow/iconset-material-symbols/help-outline';
 import iconHistory from '@ktibow/iconset-material-symbols/history';
 import iconInfo from '@ktibow/iconset-material-symbols/info-outline';
@@ -30,6 +33,7 @@ import iconSave from '@ktibow/iconset-material-symbols/save-outline';
 import iconSchool from '@ktibow/iconset-material-symbols/school-outline';
 import iconSearch from '@ktibow/iconset-material-symbols/search';
 import iconSettings from '@ktibow/iconset-material-symbols/settings-outline';
+import iconViewColumn from '@ktibow/iconset-material-symbols/view-column-outline';
 import iconVisibility from '@ktibow/iconset-material-symbols/visibility-outline';
 
 const icons: Record<string, typeof iconAdd> = {
@@ -42,6 +46,8 @@ const icons: Record<string, typeof iconAdd> = {
   calendar_clock: iconCalendarClock,
   cards_stack: iconCardsStack,
   check: iconCheck,
+  check_box: iconCheckBox,
+  check_box_outline_blank: iconCheckBoxOutlineBlank,
   chevron_right: iconChevronRight,
   close: iconClose,
   dark_mode: iconDarkMode,
@@ -51,6 +57,7 @@ const icons: Record<string, typeof iconAdd> = {
   edit: iconEdit,
   expand_more: iconExpandMore,
   fiber_new: iconFiberNew,
+  filter_list: iconFilterList,
   help: iconHelp,
   history: iconHistory,
   info: iconInfo,
@@ -65,6 +72,7 @@ const icons: Record<string, typeof iconAdd> = {
   school: iconSchool,
   search: iconSearch,
   settings: iconSettings,
+  view_column: iconViewColumn,
   visibility: iconVisibility,
 };
 

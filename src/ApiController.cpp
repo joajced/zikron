@@ -134,6 +134,64 @@ void requireObject(const Json::Value& body) {
   if (!body.isObject()) throw std::invalid_argument{"Expected a JSON object"};
 }
 
+void applyBrowseParameter(cards::BrowseQuery& query, const std::string& key, const std::string& value) {
+  const auto integer = [](const std::string& text) {
+    std::int64_t value{};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size()) throw std::invalid_argument{"Invalid integer parameter"};
+    return value;
+  };
+
+  if (key == "deckId") query.deckId = integer(value);
+  else if (key == "cardTypeId") query.cardTypeId = integer(value);
+  else if (key == "reviewPhase") {
+    const auto phase = integer(value);
+    if (phase < 0 || phase > 2) throw std::invalid_argument{"Invalid review phase"};
+    query.reviewPhase = static_cast<review::ReviewPhase>(phase);
+  } else if (key == "tag") query.tag = value;
+  else if (key == "untagged") {
+    if (value != "true") throw std::invalid_argument{"Expected untagged=true"};
+    query.untagged = true;
+  } else if (key == "search") query.search = value;
+  else if (key == "page") query.page = integer(value);
+  else if (key == "sort") query.sort = value;
+  else if (key == "direction") {
+    if (value != "asc" && value != "desc") throw std::invalid_argument{"Invalid sort direction"};
+    query.descending = value == "desc";
+  } else throw std::invalid_argument{"Unknown Browse parameter"};
+}
+
+std::set<Uuid> readCardIds(const Json::Value& values) {
+  if (!values.isArray()) throw std::invalid_argument{"Expected an array of card IDs"};
+  std::set<Uuid> ids;
+  for (const auto& value : values) {
+    if (!value.isString()) throw std::invalid_argument{"Expected a card UUID"};
+    ids.insert(Uuid::fromString(value.asString()));
+  }
+  return ids;
+}
+
+std::vector<Uuid> resolveCardSelection(cards::CardService& service, const Json::Value& selection) {
+  requireObject(selection);
+  if (selection.isMember("ids") && selection.size() == 1) {
+    const auto ids = readCardIds(selection["ids"]);
+    return {ids.begin(), ids.end()};
+  }
+  if (!selection["filter"].isObject() || !selection.isMember("except") || selection.size() != 2) {
+    throw std::invalid_argument{"Expected card IDs or a Browse filter with exclusions"};
+  }
+  cards::BrowseQuery query;
+  for (const auto& key : selection["filter"].getMemberNames()) {
+    if (key != "deckId" && key != "cardTypeId" && key != "reviewPhase" && key != "tag" && key != "untagged" && key != "search") {
+      throw std::invalid_argument{"Unknown selection filter"};
+    }
+    const auto& value = selection["filter"][key];
+    if (!value.isString()) throw std::invalid_argument{"Expected a string filter value"};
+    applyBrowseParameter(query, key, value.asString());
+  }
+  return service.getMatchingCardIds(query, readCardIds(selection["except"]));
+}
+
 void requireEditableContent(const Json::Value& body) {
   for (const auto key : {"sortField", "dueDate", "lastReviewDate", "memoryState", "reviewPhase", "learningStep"}) {
     if (body.isMember(key)) throw std::invalid_argument{std::string{key} + " is read-only"};
@@ -200,32 +258,7 @@ void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&
 
   enqueue(std::move(callback), drogon::k200OK, [this, params] {
     cards::BrowseQuery query;
-    const auto integer = [](const std::string& text) {
-      std::int64_t value{};
-      const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-      if (error != std::errc{} || end != text.data() + text.size()) throw std::invalid_argument{"Invalid integer parameter"};
-      return value;
-    };
-
-    for (const auto& [key, value] : params) {
-      if (key == "deckId") query.deckId = integer(value);
-      else if (key == "cardTypeId") query.cardTypeId = integer(value);
-      else if (key == "reviewPhase") {
-        const auto phase = integer(value);
-        if (phase < 0 || phase > 2) throw std::invalid_argument{"Invalid review phase"};
-        query.reviewPhase = static_cast<review::ReviewPhase>(phase);
-      }
-      else if (key == "tag") query.tag = value;
-      else if (key == "untagged") {
-        if (value != "true") throw std::invalid_argument{"Expected untagged=true"};
-        query.untagged = true;
-      } else if (key == "page") query.page = integer(value);
-      else if (key == "sort") query.sort = value;
-      else if (key == "direction") {
-        if (value != "asc" && value != "desc") throw std::invalid_argument{"Invalid sort direction"};
-        query.descending = value == "desc";
-      } else throw std::invalid_argument{"Unknown Browse parameter"};
-    }
+    for (const auto& [key, value] : params) applyBrowseParameter(query, key, value);
 
     const auto page = cardService_.browseCards(query);
     Json::Value result;
@@ -238,6 +271,18 @@ void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&
       row["answer"] = card.answer;
       row["dueDate"] = card.dueDate ? Json::Value{Json::Int64{card.dueDate->time_since_epoch().count()}} : Json::Value{};
       row["dateModified"] = Json::Int64{card.dateModified.time_since_epoch().count()};
+      row["dateCreated"] = Json::Int64{card.dateCreated.time_since_epoch().count()};
+      row["deckName"] = card.deckName;
+      row["cardTypeName"] = card.cardTypeName;
+      row["tags"] = Json::Value{Json::arrayValue};
+      for (const auto& tag : card.tags) row["tags"].append(tag);
+      row["reviewPhase"] = static_cast<Json::Int>(card.reviewPhase);
+      row["learningStep"] = card.learningStep ? Json::Value{*card.learningStep} : Json::Value{};
+      row["lastReviewDate"] = card.lastReviewDate
+        ? Json::Value{Json::Int64{card.lastReviewDate->time_since_epoch().count()}} : Json::Value{};
+      row["longStability"] = card.memoryState ? Json::Value{card.memoryState->s_long} : Json::Value{};
+      row["shortStability"] = card.memoryState ? Json::Value{card.memoryState->s_short} : Json::Value{};
+      row["difficulty"] = card.memoryState ? Json::Value{card.memoryState->d} : Json::Value{};
       result["items"].append(std::move(row));
     }
     return result;
@@ -279,6 +324,53 @@ void ApiController::deleteCard(const drogon::HttpRequestPtr&, Callback&& callbac
   enqueue(std::move(callback), drogon::k204NoContent, [this, id = std::move(id)] {
     cardService_.deleteCard(Uuid::fromString(id));
     return Json::Value{};
+  });
+}
+
+void ApiController::prepareCardDeletion(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
+    auto ids = resolveCardSelection(cardService_, body);
+    if (ids.empty()) throw std::invalid_argument{"Select at least one card."};
+    const auto now = std::chrono::steady_clock::now();
+    std::erase_if(pendingCardDeletions_, [now](const auto& entry) { return entry.expiresAt <= now; });
+    constexpr std::size_t maximumPendingDeletions{16};
+    if (pendingCardDeletions_.size() == maximumPendingDeletions) pendingCardDeletions_.pop_front();
+    Json::Value result;
+    result["count"] = Json::Int64{std::ssize(ids)};
+    const auto token = Uuid::generateV4().toString();
+    result["token"] = token;
+    pendingCardDeletions_.push_back({token, std::move(ids), now + std::chrono::minutes{5}});
+    return result;
+  });
+}
+
+void ApiController::confirmCardDeletion(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
+    requireObject(body);
+    const auto token = readOptionalString(body, "token");
+    if (!token || token->empty()) throw std::invalid_argument{"Expected a delete confirmation token"};
+    const auto now = std::chrono::steady_clock::now();
+    std::erase_if(pendingCardDeletions_, [now](const auto& entry) { return entry.expiresAt <= now; });
+    const auto pending = std::ranges::find(pendingCardDeletions_, *token, &PendingCardDeletion::token);
+    if (pending == pendingCardDeletions_.end()) {
+      throw std::out_of_range{"This confirmation expired. Close the dialog and choose Delete again."};
+    }
+    Json::Value result;
+    result["count"] = Json::Int64{cardService_.deleteCards(pending->ids)};
+    result["ids"] = Json::Value{Json::arrayValue};
+    for (const auto& id : pending->ids) result["ids"].append(id.toString());
+    pendingCardDeletions_.erase(pending);
+    return result;
+  });
+}
+
+void ApiController::addTagsToCards(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
+    requireObject(body);
+    const auto ids = resolveCardSelection(cardService_, body["selection"]);
+    Json::Value result;
+    result["count"] = Json::Int64{cardService_.addTagsToCards(ids, readTags(body["tags"]))};
+    return result;
   });
 }
 

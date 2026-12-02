@@ -45,7 +45,7 @@
     {#if active === 'activity'}
       <Activity />
     {:else if active === 'help'}
-      <div class="page-header"><h1>Help</h1></div>
+      <h1 class="sr-only">Help</h1>
       <section class="about-panel" aria-labelledby="about-zikron">
         <Card variant="outlined">
           <h2 id="about-zikron">About Zikron</h2>
@@ -53,7 +53,7 @@
         </Card>
       </section>
     {:else if active !== 'browse' && tabs[active]}
-      <div class="page-header"><h1>{tabs[active].title}</h1></div>
+      <h1 class="sr-only">{tabs[active].title}</h1>
       <section class="placeholder-panel">
         <Card variant="outlined">
         <Icon name={tabs[active].icon} size={40} />

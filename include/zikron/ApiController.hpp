@@ -34,6 +34,10 @@ public:
   ADD_METHOD_TO(ApiController::deleteCard,       "/api/cards/{id}", drogon::Delete);
   ADD_METHOD_TO(ApiController::getCardIntervals, "/api/cards/{id}/intervals", drogon::Get);
 
+  ADD_METHOD_TO(ApiController::prepareCardDeletion, "/api/cards/bulk-delete/preview", drogon::Post);
+  ADD_METHOD_TO(ApiController::confirmCardDeletion, "/api/cards/bulk-delete", drogon::Post);
+  ADD_METHOD_TO(ApiController::addTagsToCards,      "/api/cards/bulk-tags", drogon::Post);
+
   /* Card types */
 
   ADD_METHOD_TO(ApiController::getAllCardTypes,       "/api/card-types", drogon::Get);
@@ -92,6 +96,9 @@ public:
   void editCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
   void deleteCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
   void getCardIntervals(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
+  void prepareCardDeletion(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void confirmCardDeletion(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void addTagsToCards(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getAllCardTypes(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void createCardType(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getCardType(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
@@ -121,6 +128,15 @@ public:
 
 private:
   void enqueue(Callback callback, drogon::HttpStatusCode status, std::function<Json::Value()> operation) const;
+
+  struct PendingCardDeletion {
+    std::string token;
+    std::vector<Uuid> ids;
+    std::chrono::steady_clock::time_point expiresAt;
+  };
+
+  // Accessed only by operations on the API worker.
+  mutable std::deque<PendingCardDeletion> pendingCardDeletions_;
 
   cards::CardService& cardService_;
   decks::DeckService& deckService_;

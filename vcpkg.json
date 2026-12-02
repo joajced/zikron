@@ -9,6 +9,7 @@
     "jsoncpp",
     { "name": "libxml2", "default-features": false },
     "sqlite3",
+    "utf8proc",
     "trantor"
   ],
   "features": {

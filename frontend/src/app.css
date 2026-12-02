@@ -52,6 +52,7 @@ input, textarea, [contenteditable='true'], .card-html, .card-html * { -webkit-us
 main { min-width: 0; width: 100%; max-width: var(--content-width); margin-inline: auto; }
 main:focus { outline: none; }
 .page-header { flex: none; min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 8px; }
+.review-page-actions { justify-content: flex-end; }
 .heading-group, .page-actions { display: flex; align-items: center; gap: 12px; }
 .overview-actions { margin-left: auto; min-height: 48px; }
 .heatmap-panel { padding: 8px; }

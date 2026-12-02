@@ -193,9 +193,13 @@ Field contents are HTML values in an object keyed by field UUID.
 Tags are an array of strings.
 
 Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
+The optional `search` parameter matches a literal, case-insensitive phrase in the full Sort Field or Answer text, preserving accent distinctions.
+Combine it with one sidebar filter. Bulk selections expressed as filters use the same `search` parameter in the filter object.
 Use one optional filter: `deckId`, `cardTypeId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 2).
-The `sort` parameter accepts `sortField`, `dueDate`, or `dateModified`; `direction` accepts `asc` or `desc`.
-Rows contain `id`, `sortField`, `answer`, `dueDate`, and `dateModified`.
+The `sort` parameter accepts `sortField`, `dueDate`, `dateModified`, `id`, `deckName`, `cardTypeName`, `dateCreated`, `reviewPhase`, `learningStep`, `lastReviewDate`, `longStability`, `shortStability`, or `difficulty`.
+The `direction` parameter accepts `asc` or `desc`. Sorting applies to the full result set before pagination. Missing stability and difficulty values appear last in either direction.
+
+Rows include every sortable property plus `answer` and `tags`. The three FSRS values are numbers or null. Full card fields are available from the individual card endpoint.
 Timestamps are Unix seconds; a missing due date is null.
 
 The path parameter `id` identifies the resource named by the first path segment.

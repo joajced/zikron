@@ -5,6 +5,7 @@
 
 namespace zikron::persistence::serialization {
 
+std::string normalizeWhitespace(std::string_view text);
 Json::Value parse(std::string_view text);
 std::string write(const Json::Value& value);
 Json::Value fieldsToJson(const std::map<Uuid, std::string>& fields);
