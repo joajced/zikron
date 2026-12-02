@@ -281,8 +281,25 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
     throw std::invalid_argument{"Invalid Browse page"};
   }
   const auto where = browseWhere(query);
-  const std::map<std::string, std::string> columns{
-    {"sortField", "sort_field"}, {"dueDate", "due_date"}, {"dateModified", "date_modified"}};
+  struct SortColumn {
+    std::string_view expression;
+    bool missingLast{false};
+  };
+  static const std::map<std::string_view, SortColumn> columns{
+    {"sortField", {"cards.sort_field"}},
+    {"dueDate", {"cards.due_date"}},
+    {"dateModified", {"cards.date_modified"}},
+    {"id", {"cards.id"}},
+    {"deckName", {"decks.name COLLATE NOCASE"}},
+    {"cardTypeName", {"card_types.name COLLATE NOCASE"}},
+    {"dateCreated", {"cards.date_created"}},
+    {"reviewPhase", {"cards.review_phase"}},
+    {"learningStep", {"cards.learning_step", true}},
+    {"lastReviewDate", {"cards.last_review_date", true}},
+    {"longStability", {"CAST(json_extract(cards.memory_state, '$.s_long') AS REAL)", true}},
+    {"shortStability", {"CAST(json_extract(cards.memory_state, '$.s_short') AS REAL)", true}},
+    {"difficulty", {"CAST(json_extract(cards.memory_state, '$.d') AS REAL)", true}},
+  };
   const auto column = columns.find(query.sort);
   if (column == columns.end()) throw std::invalid_argument{"Invalid Browse sort column"};
   auto transaction = database_.beginTransaction();
@@ -290,8 +307,17 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   bindBrowseFilter(count, query);
   count.step();
   cards::CardPage result{{}, count.columnInt64(0)};
-  const auto sql = "SELECT id, sort_field, due_date, date_modified, card_type_id, fields FROM cards" + where
-    + " ORDER BY " + column->second + (query.descending ? " DESC" : " ASC") + ", id ASC LIMIT 50 OFFSET ?2";
+  const auto& [expression, missingLast] = column->second;
+  const auto sql = R"sql(
+    SELECT cards.id, cards.sort_field, cards.due_date, cards.date_modified, cards.card_type_id,
+      cards.fields, cards.date_created, decks.name, card_types.name, cards.tags,
+      cards.review_phase, cards.learning_step, cards.last_review_date, cards.memory_state
+    FROM cards
+    JOIN decks ON decks.id = cards.deck_id
+    JOIN card_types ON card_types.id = cards.card_type_id
+  )sql" + where + " ORDER BY " + std::string{expression}
+    + (query.descending ? " DESC" : " ASC") + (missingLast ? " NULLS LAST" : "")
+    + ", cards.id ASC LIMIT 50 OFFSET ?2";
   auto rows = database_.prepare(sql.c_str());
   bindBrowseFilter(rows, query);
   rows.bindInt64(2, query.page * 50);
@@ -324,9 +350,26 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
       answer.resize(end);
       answer += "…";
     }
-    result.items.push_back({Uuid::fromString(rows.columnText(0)), rows.columnText(1), std::move(answer),
-      rows.isNull(2) ? std::optional<TimestampSecs>{} : TimestampSecs{std::chrono::seconds{rows.columnInt64(2)}},
-      TimestampSecs{std::chrono::seconds{rows.columnInt64(3)}}});
+    const auto timestamp = [&](int index) { return TimestampSecs{std::chrono::seconds{rows.columnInt64(index)}}; };
+    const auto optionalTimestamp = [&](int index) -> std::optional<TimestampSecs> {
+      if (rows.isNull(index)) return std::nullopt;
+      return timestamp(index);
+    };
+    result.items.push_back({
+      .id = Uuid::fromString(rows.columnText(0)),
+      .sortField = rows.columnText(1),
+      .answer = std::move(answer),
+      .dueDate = optionalTimestamp(2),
+      .dateModified = timestamp(3),
+      .dateCreated = timestamp(6),
+      .deckName = rows.columnText(7),
+      .cardTypeName = rows.columnText(8),
+      .tags = serialization::tagsFromJson(serialization::parse(rows.columnText(9))),
+      .reviewPhase = static_cast<review::ReviewPhase>(rows.columnInt64(10)),
+      .learningStep = rows.isNull(11) ? std::nullopt : std::optional{static_cast<std::int32_t>(rows.columnInt64(11))},
+      .lastReviewDate = optionalTimestamp(12),
+      .memoryState = rows.isNull(13) ? std::nullopt : std::optional{serialization::memoryFromJson(serialization::parse(rows.columnText(13)))},
+    });
   }
   transaction.commit();
   return result;

@@ -674,6 +674,60 @@ TEST_F(CardRepositoryTest, JsonTypesAndMemoryStateAreValidated) {
   ASSERT_EQ(sqlite3_exec(inspection_, "UPDATE cards SET tags='[]', memory_state='{}'", nullptr, nullptr, nullptr), SQLITE_OK);
   EXPECT_THROW(repository_->findCardById(card.getId()), std::runtime_error);
 }
+TEST_F(CardRepositoryTest, BrowseSortsMemoryValuesAcrossPagesWithMissingValuesLast) {
+  struct RatedCard {
+    zikron::Uuid id;
+    zikron::review::MemoryState memory;
+  };
+  std::vector<RatedCard> rated;
+  for (int i = 0; i < 52; ++i) {
+    zikron::cards::Card card{1, 1};
+    const zikron::review::MemoryState memory{2.0 + i / 2, 0.1 + (51 - i) / 4.0, 1.0 + i % 10};
+    card.setMemoryState(memory);
+    card.setLastReviewDate(TimestampSecs{std::chrono::seconds{100}});
+    card.setDueDate(TimestampSecs{std::chrono::seconds{200}});
+    card.setTags({"sortable"});
+    ASSERT_TRUE(repository_->saveCard(card)) << repository_->getLastError();
+    rated.push_back({card.getId(), memory});
+  }
+  zikron::cards::Card unrated{1, 1};
+  ASSERT_TRUE(repository_->saveCard(unrated)) << repository_->getLastError();
+
+  using State = zikron::review::MemoryState;
+  const std::map<std::string, double State::*> keys{
+    {"longStability", &State::s_long}, {"shortStability", &State::s_short}, {"difficulty", &State::d}};
+  for (const auto& [key, member] : keys) {
+    for (const bool descending : {false, true}) {
+      std::ranges::sort(rated, [&](const RatedCard& left, const RatedCard& right) {
+        const auto lhs = left.memory.*member;
+        const auto rhs = right.memory.*member;
+        if (lhs == rhs) return left.id < right.id;
+        return descending ? lhs > rhs : lhs < rhs;
+      });
+      zikron::cards::BrowseQuery query{.sort = key, .descending = descending};
+      const auto first = repository_->browseCards(query);
+      ASSERT_EQ(first.total, 53);
+      ASSERT_EQ(first.items.size(), 50);
+      for (std::size_t index = 0; index < first.items.size(); ++index) {
+        EXPECT_EQ(first.items[index].id, rated[index].id);
+      }
+      EXPECT_EQ(first.items.front().deckName, "Default");
+      EXPECT_EQ(first.items.front().cardTypeName, "Basic");
+      EXPECT_TRUE(first.items.front().tags.contains("sortable"));
+      ASSERT_TRUE(first.items.front().memoryState);
+      EXPECT_DOUBLE_EQ(first.items.front().memoryState.value().*member, rated.front().memory.*member);
+
+      query.page = 1;
+      const auto second = repository_->browseCards(query);
+      ASSERT_EQ(second.items.size(), 3);
+      EXPECT_EQ(second.items[0].id, rated[50].id);
+      EXPECT_EQ(second.items[1].id, rated[51].id);
+      EXPECT_EQ(second.items[2].id, unrated.getId());
+      EXPECT_FALSE(second.items[2].memoryState);
+    }
+  }
+}
+
 TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
   zikron::persistence::CardTypeRepository types{*database_};
   zikron::cards::CardTypeService typeService{types};

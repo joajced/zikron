@@ -270,6 +270,18 @@ void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&
       row["answer"] = card.answer;
       row["dueDate"] = card.dueDate ? Json::Value{Json::Int64{card.dueDate->time_since_epoch().count()}} : Json::Value{};
       row["dateModified"] = Json::Int64{card.dateModified.time_since_epoch().count()};
+      row["dateCreated"] = Json::Int64{card.dateCreated.time_since_epoch().count()};
+      row["deckName"] = card.deckName;
+      row["cardTypeName"] = card.cardTypeName;
+      row["tags"] = Json::Value{Json::arrayValue};
+      for (const auto& tag : card.tags) row["tags"].append(tag);
+      row["reviewPhase"] = static_cast<Json::Int>(card.reviewPhase);
+      row["learningStep"] = card.learningStep ? Json::Value{*card.learningStep} : Json::Value{};
+      row["lastReviewDate"] = card.lastReviewDate
+        ? Json::Value{Json::Int64{card.lastReviewDate->time_since_epoch().count()}} : Json::Value{};
+      row["longStability"] = card.memoryState ? Json::Value{card.memoryState->s_long} : Json::Value{};
+      row["shortStability"] = card.memoryState ? Json::Value{card.memoryState->s_short} : Json::Value{};
+      row["difficulty"] = card.memoryState ? Json::Value{card.memoryState->d} : Json::Value{};
       result["items"].append(std::move(row));
     }
     return result;

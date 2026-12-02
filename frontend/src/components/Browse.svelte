@@ -1,14 +1,56 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Checkbox, Chip, Dialog, ListItem, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
+  import { Button, Checkbox, Chip, Dialog, ListItem, Menu, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, type Card, type CardType, type Deck } from '../lib/api';
+  import { readStored, request, writeStored, type Card, type CardType, type Deck } from '../lib/api';
   import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
-  type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified'> & { answer: string };
+  type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified' | 'dateCreated'
+    | 'tags' | 'reviewPhase' | 'learningStep' | 'lastReviewDate'> & {
+    answer: string; deckName: string; cardTypeName: string;
+    longStability: number | null; shortStability: number | null; difficulty: number | null;
+  };
+  type Column = { key: Exclude<keyof Row, 'id'>; label: string; width: number; sortable?: false };
+  type ColumnKey = Column['key'];
+  const columns: Column[] = [
+    { key: 'sortField', label: 'Sort Field', width: 220 },
+    { key: 'answer', label: 'Answer', width: 232, sortable: false },
+    { key: 'dueDate', label: 'Due date', width: 144 },
+    { key: 'dateModified', label: 'Date modified', width: 184 },
+    { key: 'deckName', label: 'Deck', width: 160 },
+    { key: 'cardTypeName', label: 'Card type', width: 160 },
+    { key: 'dateCreated', label: 'Date created', width: 184 },
+    { key: 'tags', label: 'Tags', width: 204, sortable: false },
+    { key: 'reviewPhase', label: 'Review phase', width: 148 },
+    { key: 'learningStep', label: 'Learning step', width: 148 },
+    { key: 'lastReviewDate', label: 'Last review date', width: 184 },
+    { key: 'longStability', label: 'Long stability', width: 156 },
+    { key: 'shortStability', label: 'Short stability', width: 160 },
+    { key: 'difficulty', label: 'Difficulty', width: 128 },
+  ];
+  const defaultColumns: ColumnKey[] = ['sortField', 'answer', 'dueDate', 'dateModified'];
+  const selectionWidth = 56;
+  const minimumColumnWidth = 88;
+  const maximumColumnWidth = 1200;
+  const defaultTableWidth = selectionWidth + columns
+    .filter(column => defaultColumns.includes(column.key)).reduce((sum, column) => sum + column.width, 0);
+  const preferenceKey = 'zikron.browse-columns';
+  let enabledColumns = $state<ColumnKey[]>(defaultColumns);
+  let customWidths = $state<Partial<Record<ColumnKey, number>>>({});
+  let columnPreferencesReady = $state(false);
+  let tableViewportWidth = $state(0);
+  const visibleColumns = $derived(columns.filter(column => enabledColumns.includes(column.key)));
+  const extraDefaultWidth = $derived(Math.max(0, tableViewportWidth - defaultTableWidth) / defaultColumns.length);
+  const tableWidth = $derived(selectionWidth + visibleColumns.reduce((sum, column) => sum + columnWidth(column), 0));
+  const tableFillWidth = $derived(Math.max(0, tableViewportWidth - tableWidth));
+  let columnPicker = $state<HTMLDivElement>();
+  let columnMenu = $state<HTMLDivElement>();
+  let columnMenuOpen = $state(false);
+  let drag = $state<{ key: ColumnKey; pointerId: number; x: number; width: number } | null>(null);
+  const numberFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 });
   type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
   let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
   const phases = [
@@ -114,6 +156,114 @@
     || JSON.stringify(draftTags) !== JSON.stringify(selected.tags)
     || !!newTag.trim()
   ));
+  function columnWidth(column: Column) {
+    return customWidths[column.key] ?? Math.floor(column.width + (defaultColumns.includes(column.key) ? extraDefaultWidth : 0));
+  }
+  function limitWidth(width: number) {
+    return Math.max(minimumColumnWidth, Math.min(maximumColumnWidth, Math.round(width)));
+  }
+  function loadColumnPreferences() {
+    const saved = readStored<{ enabled?: unknown; widths?: unknown } | null>(localStorage, preferenceKey, null);
+    if (Array.isArray(saved?.enabled)) {
+      const keys = saved.enabled;
+      const available = columns.filter(column => keys.includes(column.key)).map(column => column.key);
+      if (available.length) enabledColumns = available;
+    }
+    if (saved?.widths && typeof saved.widths === 'object') {
+      const widths = saved.widths as Record<string, unknown>;
+      for (const column of columns) {
+        const width = widths[column.key];
+        if (typeof width === 'number' && Number.isFinite(width)) customWidths[column.key] = limitWidth(width);
+      }
+    }
+    columnPreferencesReady = true;
+  }
+  function columnText(row: Row, key: ColumnKey): string {
+    switch (key) {
+      case 'dueDate':
+        return row.dueDate == null ? 'New' : new Date(row.dueDate * 1000).toLocaleDateString();
+      case 'dateCreated':
+      case 'dateModified':
+      case 'lastReviewDate': {
+        const value = row[key];
+        return value == null ? '—' : date(value);
+      }
+      case 'reviewPhase':
+        return phases[row.reviewPhase]?.name ?? '—';
+      case 'learningStep':
+        return row.learningStep == null ? '—' : String(row.learningStep + 1);
+      case 'longStability':
+      case 'shortStability':
+      case 'difficulty': {
+        const value = row[key];
+        return value == null ? '—' : numberFormat.format(value);
+      }
+      case 'tags':
+        return row.tags?.join(', ') || '—';
+      default:
+        return row[key] || '—';
+    }
+  }
+  function closeColumnMenu(restoreFocus: boolean) {
+    columnMenuOpen = false;
+    if (restoreFocus) columnPicker?.querySelector('button')?.focus();
+  }
+  async function toggleColumnMenu(focusLast = false) {
+    if (columnMenuOpen) {
+      closeColumnMenu(true);
+      return;
+    }
+    columnMenuOpen = true;
+    await tick();
+    const items = columnMenu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+    items?.[focusLast ? items.length - 1 : 0]?.focus();
+  }
+  function toggleColumn(key: ColumnKey) {
+    if (enabledColumns.includes(key)) {
+      if (enabledColumns.length === 1) return;
+      enabledColumns = enabledColumns.filter(column => column !== key);
+    } else enabledColumns = [...enabledColumns, key];
+    closeColumnMenu(true);
+  }
+  function columnMenuKey(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeColumnMenu(true);
+      return;
+    }
+    const items = [...(columnMenu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+    if (!items.length || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+    items[next]?.focus();
+  }
+  function closeOutsideColumnMenu(event: Event) {
+    if (columnMenuOpen && event.target instanceof Node && !columnPicker?.contains(event.target)) closeColumnMenu(false);
+  }
+  function startResize(event: PointerEvent & {currentTarget: HTMLElement}, column: Column) {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.focus({ preventScroll: true });
+    handle.setPointerCapture(event.pointerId);
+    drag = { key: column.key, pointerId: event.pointerId, x: event.clientX, width: columnWidth(column) };
+  }
+  function moveResize(event: PointerEvent) {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    customWidths[drag.key] = limitWidth(drag.width + event.clientX - drag.x);
+  }
+  function endResize(event: PointerEvent) {
+    if (drag?.pointerId === event.pointerId) drag = null;
+  }
+  function keyboardResize(event: KeyboardEvent, column: Column) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const step = event.shiftKey ? 32 : 8;
+    customWidths[column.key] = limitWidth(columnWidth(column) + (event.key === 'ArrowRight' ? step : -step));
+  }
+
   function message(e: unknown) { return e instanceof Error ? e.message : 'Request failed.'; }
   function notifyError(e: unknown, retry?: () => void) {
     if (active) snackbar(message(e), retry ? { Retry: retry } : undefined, true, 8000);
@@ -435,6 +585,7 @@
     listScroll?.querySelectorAll<HTMLTableRowElement>('tbody tr')[next]?.focus();
   }
   onMount(() => {
+    loadColumnPreferences();
     const deleted = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       decks = decks.filter(deck => deck.id !== id);
@@ -465,10 +616,17 @@
   });
   $effect(() => {
     if (active) untrack(() => { if (!busy) void refreshBrowse(); });
+    else columnMenuOpen = false;
+  });
+  $effect(() => {
+    if (columnPreferencesReady && !drag) {
+      writeStored(localStorage, preferenceKey, { enabled: enabledColumns, widths: $state.snapshot(customWidths) });
+    }
   });
 </script>
 
-<svelte:window onresize={checkLoadMore} onkeydown={previewKey} />
+<svelte:window onresize={checkLoadMore} onkeydown={previewKey}
+  onpointerdown={closeOutsideColumnMenu} onfocusin={closeOutsideColumnMenu} />
 <div class="page-header browse-header" bind:clientHeight={headerHeight}>
   <h1>Browse</h1>
   <div class="page-actions">
@@ -479,6 +637,7 @@
     <p class="browse-result-count" role="status">{loading && !rows.length ? 'Loading cards…'
       : listFailed && !rows.length ? 'Results unavailable'
       : `${selectionCount.toLocaleString()} of ${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'} selected`}</p>
+    <div class="browse-summary-actions">
     {#if selectionCount > 1}
       <div class="browse-bulk-actions" role="group" aria-label="Actions for selected cards">
         <Button variant="text" iconType="left" title="Add tags to selected cards" aria-label="Add tags to selected cards"
@@ -488,12 +647,40 @@
           disabled={busy || loading || showFilters} onclick={prepareBulkDeletion}><Icon name="delete" size={20}/><span class="browse-bulk-label">Delete</span></Button>
       </div>
     {/if}
+      <div class="browse-column-picker" bind:this={columnPicker}>
+        <Button variant="text" iconType="full" aria-label="View Column" title="View Column" aria-haspopup="menu"
+          aria-expanded={columnMenuOpen} aria-controls={columnMenuOpen ? 'browse-column-menu' : undefined}
+          disabled={showFilters}
+          onkeydown={event => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              if (!columnMenuOpen) void toggleColumnMenu(event.key === 'ArrowUp');
+            } else if (event.key === 'Escape' && columnMenuOpen) closeColumnMenu(true);
+          }}
+          onclick={() => toggleColumnMenu()}><Icon name="view_column" size={24}/></Button>
+        {#if columnMenuOpen}
+          <div class="browse-column-menu" id="browse-column-menu" role="menu" aria-label="Visible columns" tabindex="-1"
+            bind:this={columnMenu} onkeydown={columnMenuKey}>
+            <Menu>
+              {#each columns as column (column.key)}
+                {@const enabled = enabledColumns.includes(column.key)}
+                <button type="button" class="browse-column-option m3-layer" role="menuitemcheckbox" aria-checked={enabled} tabindex="-1"
+                  disabled={enabled && enabledColumns.length === 1} onclick={() => toggleColumn(column.key)}>
+                  <Icon name={enabled ? 'check_box' : 'check_box_outline_blank'} size={22}/>
+                  {column.label}
+                </button>
+              {/each}
+            </Menu>
+          </div>
+        {/if}
+      </div>
+    </div>
   </div>
 </div>
 <div class="browse-layout" class:mobile-detail={mobileDetail && selectionCount === 1} class:filters-visible={showFilters}
   style:--browse-header-height={headerHeight + 'px'}>
   <aside class="browse-filters" class:filters-open={showFilters} aria-label="Card filters">
-    <h2 class="filter-title">Filters</h2>
+    <h2 class="filter-title"><Icon name="filter_list" size={24}/> Filters</h2>
     <div class="browse-search"><TextFieldOutlined label="Search cards" disabled leadingIcon={materialIcon('search')} /></div>
     <ul class="filter-list">
       <ListItem headline="All Cards" aria-current={filter.kind === 'all' ? 'true' : undefined} onclick={() => setFilter('all')}>
@@ -528,27 +715,52 @@
   </aside>
   <div class="browse-main">
     <section class="browse-list" class:expanded={selectionCount !== 1} aria-label="Cards">
-      <div class="browse-table-scroll" bind:this={listScroll} onscroll={checkLoadMore}>
-        <table aria-label="Card list" aria-busy={loading}>
+      <div class="browse-table-scroll" bind:this={listScroll} bind:clientWidth={tableViewportWidth} onscroll={checkLoadMore}>
+        <table aria-label="Card list" aria-busy={loading} style:width={Math.max(tableWidth, tableViewportWidth) + 'px'}>
+          <colgroup>
+            <col style:width={selectionWidth + 'px'}/>
+            {#each visibleColumns as column (column.key)}
+              <col style:width={columnWidth(column) + 'px'}/>
+            {/each}
+            {#if tableFillWidth > 0}<col style:width={tableFillWidth + 'px'}/>{/if}
+          </colgroup>
           <thead><tr>
             <th class="selection-cell" scope="col">
               <label><Checkbox><input type="checkbox" aria-label="Select all matching cards" checked={allChecked}
                 {@attach (node: HTMLInputElement) => { $effect(() => { node.indeterminate = selectionCount > 0 && !allChecked; }); }}
                 disabled={!rows.length || loading || busy || total === 1} onchange={e => checkAll(e.currentTarget)}/></Checkbox></label>
             </th>
-            {#each [{label:'Sort Field',key:'sortField'}, {label:'Answer',key:''}, {label:'Due date',key:'dueDate'}, {label:'Date modified',key:'dateModified'}] as col}
-              <th scope="col" aria-sort={sort === col.key ? direction === 'asc' ? 'ascending' : 'descending' : undefined}>
-                {#if col.key}<button class="m3-layer" onclick={() => sortBy(col.key)}>{col.label}{#if sort === col.key}<Icon name={direction === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={20}/>{/if}</button>{:else}{col.label}{/if}
+            {#each visibleColumns as column (column.key)}
+              <th class="browse-data-header" scope="col" aria-sort={sort === column.key ? direction === 'asc' ? 'ascending' : 'descending' : undefined}>
+                {#if column.sortable !== false}
+                  <button class="browse-sort-button m3-layer" title={column.label} onclick={() => sortBy(column.key)}>
+                    <span>{column.label}</span>
+                    {#if sort === column.key}<Icon name={direction === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={20}/>{/if}
+                  </button>
+                {:else}
+                  <span class="browse-column-heading" title={column.label}>{column.label}</span>
+                {/if}
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The focusable separator doubles as the keyboard resize control.) -->
+                <div class="browse-column-resizer" role="separator" tabindex="0" aria-orientation="vertical"
+                  aria-label={'Resize ' + column.label} aria-valuemin={minimumColumnWidth} aria-valuemax={maximumColumnWidth}
+                  aria-valuenow={columnWidth(column)} aria-valuetext={columnWidth(column) + ' pixels'}
+                  onpointerdown={event => startResize(event, column)} onpointermove={moveResize}
+                  onpointerup={endResize} onpointercancel={endResize} onlostpointercapture={endResize}
+                  onkeydown={event => keyboardResize(event, column)}></div>
               </th>
             {/each}
+            {#if tableFillWidth > 0}<th class="browse-table-fill" aria-hidden="true"></th>{/if}
           </tr></thead>
           <tbody>{#each rows as row,index (row.id)}
             <tr tabindex={tabStop === row.id ? 0 : -1} aria-selected={isSelected(row.id)} data-current={singleId === row.id}
               class:checked={isSelected(row.id)} onclick={event => rowClick(event, index)}
               onkeydown={e => rowKey(e,index)}>
               <td class="selection-cell"><label><Checkbox><input type="checkbox" aria-label={'Select ' + (row.sortField || 'untitled card')} checked={isSelected(row.id)} disabled={busy || loading} onchange={e => checkRow(row.id, e.currentTarget)}/></Checkbox></label></td>
-              <td><bdi>{row.sortField || '—'}</bdi></td><td><bdi>{row.answer || '—'}</bdi></td>
-              <td>{row.dueDate === null ? 'New' : new Date(row.dueDate * 1000).toLocaleDateString()}</td><td title={new Date(row.dateModified * 1000).toLocaleString()}>{date(row.dateModified)}</td>
+              {#each visibleColumns as column (column.key)}
+                {@const text = columnText(row, column.key)}
+                <td title={text}><bdi>{text}</bdi></td>
+              {/each}
+              {#if tableFillWidth > 0}<td class="browse-table-fill" aria-hidden="true"></td>{/if}
             </tr>
           {/each}</tbody>
         </table>
