@@ -49,6 +49,13 @@ CREATE TABLE cards (
   CHECK ((memory_state IS NULL) = (last_review_date IS NULL))
 );
 
+CREATE TABLE card_browse_text (
+  card_id TEXT PRIMARY KEY NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  answer TEXT NOT NULL,
+  search_sort_field TEXT NOT NULL,
+  search_answer TEXT NOT NULL
+);
+
 CREATE TABLE review_history (
   id TEXT PRIMARY KEY NOT NULL,
   card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
@@ -69,4 +76,4 @@ CREATE INDEX review_history_card_id ON review_history(card_id, review_date, id);
 
 CREATE INDEX review_history_review_date ON review_history(review_date);
 
-PRAGMA user_version = 10;
+PRAGMA user_version = 11;

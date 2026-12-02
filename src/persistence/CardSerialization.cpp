@@ -36,6 +36,8 @@ void appendText(const xmlNode* node, std::string& text) {
   }
 }
 
+}
+
 std::string normalizeWhitespace(std::string_view text) {
   std::string result;
   bool space = false;
@@ -62,8 +64,6 @@ std::string normalizeWhitespace(std::string_view text) {
     }
   }
   return result;
-}
-
 }
 
 Json::Value parse(std::string_view text) {

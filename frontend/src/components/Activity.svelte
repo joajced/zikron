@@ -3,5 +3,5 @@
   import Heatmap from './Heatmap.svelte';
 </script>
 
-<div class="page-header"><h1>Activity</h1></div>
+<h1 class="sr-only">Activity</h1>
 <Card variant="outlined"><Heatmap /></Card>

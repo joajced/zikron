@@ -10,7 +10,7 @@ if(BUILD_TESTING)
   list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
 
-project(zikron VERSION 0.1.1 LANGUAGES CXX)
+project(zikron VERSION 0.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,7 @@ endif()
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
 find_package(jsoncpp CONFIG REQUIRED)
 find_package(LibXml2 REQUIRED)
+find_package(utf8proc CONFIG REQUIRED)
 find_package(Drogon CONFIG REQUIRED)
 find_package(Trantor CONFIG REQUIRED)
 
@@ -54,10 +55,11 @@ set(zikron_sources
   src/persistence/ReviewHistoryRepository.cpp
   src/persistence/SqliteDatabase.cpp
   src/persistence/CardSerialization.cpp
+  src/persistence/BrowseSearch.cpp
 )
 
 add_library(zikron_objects OBJECT ${zikron_sources})
-target_link_libraries(zikron_objects PUBLIC unofficial::sqlite3::sqlite3 JsonCpp::JsonCpp LibXml2::LibXml2)
+target_link_libraries(zikron_objects PUBLIC unofficial::sqlite3::sqlite3 JsonCpp::JsonCpp LibXml2::LibXml2 utf8proc::utf8proc)
 add_executable(zikron src/main.cpp src/ApiController.cpp)
 target_compile_definitions(zikron PRIVATE ZIKRON_VERSION="${PROJECT_VERSION}")
 target_link_libraries(zikron PRIVATE zikron_objects Drogon::Drogon Trantor::Trantor)

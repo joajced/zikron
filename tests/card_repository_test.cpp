@@ -503,12 +503,14 @@ TEST_F(CardRepositoryTest, CardServiceValidatesContentAndExposesCompleteCollecti
 
 TEST_F(CardRepositoryTest, SchemaHasOnlyTheAgreedTablesAndColumns) {
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM sqlite_master WHERE type='table' ORDER BY name)"),
-            "card_type_fields,card_types,cards,deck_options_groups,decks,review_history");
+            "card_browse_text,card_type_fields,card_types,cards,deck_options_groups,decks,review_history");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('cards')"),
             "id,deck_id,date_created,date_modified,card_type_id,fields,tags,sort_field,review_phase,learning_step,memory_state,due_date,last_review_date");
+  EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('card_browse_text')"),
+            "card_id,answer,search_sort_field,search_answer");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM pragma_table_info('review_history')"),
             "id,card_id,review_date,grade,previous_phase,completed_phase");
-  EXPECT_EQ(query("PRAGMA user_version"), "10");
+  EXPECT_EQ(query("PRAGMA user_version"), "11");
   EXPECT_EQ(query("SELECT group_concat(name, ',') FROM (SELECT name FROM card_type_fields WHERE card_type_id=1 ORDER BY position)"),
             "Front,Back");
   EXPECT_EQ(query("SELECT f.name FROM card_types t JOIN card_type_fields f ON f.id=t.sort_field_id WHERE t.id=1"),
@@ -726,6 +728,93 @@ TEST_F(CardRepositoryTest, BrowseSortsMemoryValuesAcrossPagesWithMissingValuesLa
       EXPECT_FALSE(second.items[2].memoryState);
     }
   }
+}
+
+TEST_F(CardRepositoryTest, BrowseSearchMatchesLiteralUnicodePhrasesInFullPlainText) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  const auto type = typeService.getCardTypeById(1);
+  const auto front = type.getFieldDefinitions()[0].id;
+  const auto back = type.getFieldDefinitions()[1].id;
+  const auto id = service.createCard(1, 1, {
+    {front, "SCHÖN green"},
+    {back, "<p title=hidden>apple</p>" + std::string(260, 'x') + " <b>20%_</b> tag:French café רִ"}
+  }, {"metadata-only"}).getId();
+  service.createCard(1, 1, {{front, "schon red"}, {back, "pear"}}, {});
+
+  for (const auto* phrase : {"schön", "schön", "GREEN", "20%_", "tag:French", "CAFÉ", "רִ"}) {
+    zikron::cards::BrowseQuery query{.search = phrase};
+    const auto page = service.browseCards(query);
+    ASSERT_EQ(page.total, 1) << phrase;
+    EXPECT_EQ(page.items.front().id, id) << phrase;
+    EXPECT_EQ(page.items.front().answer.find("20%_"), std::string::npos);
+  }
+  for (const auto* phrase : {"green apple", "metadata-only", "hidden", "cafe", "ר", "20%X"}) {
+    EXPECT_EQ(service.browseCards({.search = phrase}).total, 0) << phrase;
+  }
+  const auto unaccented = service.browseCards({.search = "schon"});
+  ASSERT_EQ(unaccented.total, 1);
+  EXPECT_NE(unaccented.items.front().id, id);
+}
+
+TEST_F(CardRepositoryTest, BrowseSearchSharesFilteredPaginationAndBulkSelection) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  const auto type = typeService.getCardTypeById(1);
+  const auto front = type.getFieldDefinitions()[0].id;
+  std::set<zikron::Uuid> expected;
+  for (int i = 0; i < 53; ++i) {
+    expected.insert(service.createCard(1, 1, {{front, "green apple"}}, {"fruit"}).getId());
+  }
+  service.createCard(1, 1, {{front, "green apple"}}, {"other"});
+  service.createCard(1, 1, {{front, "green pear"}}, {"fruit"});
+
+  zikron::cards::BrowseQuery query{.tag = "fruit", .search = "green apple"};
+  const auto first = service.browseCards(query);
+  ASSERT_EQ(first.total, 53);
+  ASSERT_EQ(first.items.size(), 50);
+  query.page = 1;
+  const auto second = service.browseCards(query);
+  ASSERT_EQ(second.items.size(), 3);
+  const auto omitted = second.items.back().id;
+  expected.erase(omitted);
+  const auto selected = service.getMatchingCardIds(query, {omitted});
+  EXPECT_EQ(std::set(selected.begin(), selected.end()), expected);
+}
+
+TEST_F(CardRepositoryTest, BrowseSearchBackfillsAndRefreshesAfterContentAndFieldOrderChanges) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  const auto type = typeService.createCardType("Vocabulary", {"Question", "Answer", "Hint"});
+  const auto first = type.getFieldDefinitions()[0].id;
+  const auto second = type.getFieldDefinitions()[1].id;
+  const auto third = type.getFieldDefinitions()[2].id;
+  auto card = service.createCard(1, type.getId(), {
+    {first, "question"}, {second, "original answer"}, {third, "hint"}
+  }, {});
+  const auto id = card.getId();
+
+  ASSERT_EQ(sqlite3_exec(inspection_, "DROP TABLE card_browse_text; PRAGMA user_version=10",
+                        nullptr, nullptr, nullptr), SQLITE_OK);
+  reopenDatabase();
+  EXPECT_EQ(query("PRAGMA user_version"), "11");
+  const auto backfilled = repository_->browseCards({.search = "original answer"});
+  ASSERT_EQ(backfilled.items.size(), 1);
+  EXPECT_EQ(backfilled.items.front().id, id);
+
+  zikron::persistence::CardTypeRepository reopenedTypes{*database_};
+  zikron::cards::CardTypeService reopenedTypeService{reopenedTypes};
+  zikron::cards::CardService reopenedService{*repository_, reopenedTypes};
+  reopenedService.updateCardContent(id, {{first, "question"}, {second, "new answer"}, {third, "hint"}}, {});
+  EXPECT_EQ(repository_->browseCards({.search = "original answer"}).total, 0);
+  EXPECT_EQ(repository_->browseCards({.search = "new answer"}).total, 1);
+  reopenedTypeService.reorderFields(type.getId(), {second, first, third});
+  EXPECT_EQ(repository_->browseCards({.search = "new answer"}).total, 0);
+  reopenedTypeService.setSortField(type.getId(), second);
+  EXPECT_EQ(repository_->browseCards({.search = "new answer"}).total, 1);
 }
 
 TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {

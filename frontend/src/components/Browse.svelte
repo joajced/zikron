@@ -45,7 +45,8 @@
   const visibleColumns = $derived(columns.filter(column => enabledColumns.includes(column.key)));
   const extraDefaultWidth = $derived(Math.max(0, tableViewportWidth - defaultTableWidth) / defaultColumns.length);
   const tableWidth = $derived(selectionWidth + visibleColumns.reduce((sum, column) => sum + columnWidth(column), 0));
-  const tableFillWidth = $derived(Math.max(0, tableViewportWidth - tableWidth));
+  const overlayScrollbarClearance = 20;
+  const tableFillWidth = $derived(tableWidth > tableViewportWidth ? overlayScrollbarClearance : tableViewportWidth - tableWidth);
   let columnPicker = $state<HTMLDivElement>();
   let columnMenu = $state<HTMLDivElement>();
   let columnMenuOpen = $state(false);
@@ -58,6 +59,7 @@
     { id: '2', name: 'Review', icon: 'calendar_clock' }
   ];
   let filter = $state<Filter>({ kind: 'all', value: '' });
+  let searchInput = $state(''), appliedSearch = $state('');
   const batchSize = 50;
   let rows = $state<Row[]>([]), total = $state(0), nextPage = $state(0);
   let loadingMore = $state(false), loadMoreFailed = $state(false);
@@ -135,7 +137,7 @@
     await syncEditor(false);
   }
   function selectionBody() {
-    return allMatching ? { filter: Object.fromEntries(filterParams()), except: [...excluded] } : { ids: [...checked] };
+    return allMatching ? { filter: Object.fromEntries(resultParams()), except: [...excluded] } : { ids: [...checked] };
   }
   let mobileDetail = $state(false), showFilters = $state(false);
   let modal = $state<'preview' | 'delete' | 'add' | 'bulk-delete' | 'bulk-tags' | null>(null), revealed = $state(false);
@@ -282,7 +284,7 @@
   }
   function date(value: number | null) { return value === null ? 'New' : new Date(value * 1000).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }); }
   function canLeave() {
-    if (busy || dirty) { snackbar('Save or cancel your changes before selecting another card or filter.'); return false; }
+    if (busy || dirty) { snackbar('Save or cancel your changes before changing the results or selection.'); return false; }
     return true;
   }
   async function choices() {
@@ -337,14 +339,15 @@
     }
     finally { if (version === detailVersion) detailLoading = false; }
   }
-  function filterParams() {
+  function resultParams() {
     const query = new URLSearchParams();
     if (filter.kind === 'untagged') query.set('untagged', 'true');
     else if (filter.kind !== 'all') query.set(filter.kind, filter.value);
+    if (appliedSearch) query.set('search', appliedSearch);
     return query;
   }
   function fetchRows(page: number, signal?: AbortSignal) {
-    const query = filterParams();
+    const query = resultParams();
     query.set('page', String(page));
     query.set('sort', sort);
     query.set('direction', direction);
@@ -367,7 +370,7 @@
         refreshed.push(...result.items); matchCount = result.total; loadedPages++;
         found ||= result.items.some(row => row.id === prefer);
         if (!result.items.length || loadedPages * batchSize >= matchCount
-          || (loadedPages * batchSize >= targetCount && found)) break;
+          || (loadedPages * batchSize >= targetCount && (found || appliedSearch))) break;
       }
       rows = refreshed;
       const loadedIds = new Set(rows.map(row => row.id));
@@ -422,9 +425,25 @@
     await tick();
     listScroll?.querySelector<HTMLTableRowElement>('tr[data-current="true"]')?.scrollIntoView({block:'nearest'});
   }
+  async function resetResults() {
+    selectOnly();
+    clearEditor();
+    rows = [];
+    total = 0;
+    nextPage = 0;
+    showFilters = false;
+    await load('', 0, false, true);
+  }
   async function setFilter(kind: Filter['kind'], value = '') {
     if (!canLeave()) return;
-    selectOnly(); filter = { kind, value }; mobileDetail = false; showFilters = false; await load('', 0, false, true);
+    filter = { kind, value };
+    await resetResults();
+  }
+  async function submitSearch(event: SubmitEvent) {
+    event.preventDefault();
+    if (!canLeave()) return;
+    appliedSearch = searchInput.trim();
+    await resetResults();
   }
   function matchesFilter(card: Card) {
     switch (filter.kind) {
@@ -452,7 +471,7 @@
       const card = await request<Card>('/api/cards/' + selected.id, { fields, tags: draftTags }, 'PUT');
       selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
-      if (!matchesFilter(card)) {
+      if (!appliedSearch && !matchesFilter(card)) {
         selectOnly(); filter = {kind:'all', value:''};
       }
       snackbar('Card saved.', undefined, true);
@@ -557,7 +576,7 @@
       const card = await createCard(addDeck, addType, addFields, addTags.split(',').map(x => x.trim()).filter(Boolean));
       window.dispatchEvent(new CustomEvent('zikron-card-added', { detail: card }));
       dialogOpen = false;
-      if (!matchesFilter(card)) { selectOnly(); filter = {kind:'all', value:''}; }
+      if (!appliedSearch && !matchesFilter(card)) { selectOnly(); filter = {kind:'all', value:''}; }
       snackbar('Card added.', undefined, true);
       await refreshBrowse(card.id, 0, false); await revealSelected(); mobileDetail = true;
     } catch(e) { error = message(e); } finally { busy = false; }
@@ -628,17 +647,20 @@
 <svelte:window onresize={checkLoadMore} onkeydown={previewKey}
   onpointerdown={closeOutsideColumnMenu} onfocusin={closeOutsideColumnMenu} />
 <div class="page-header browse-header" bind:clientHeight={headerHeight}>
-  <h1>Browse</h1>
-  <div class="page-actions">
-    <div class="mobile-filters"><Button variant="outlined" iconType="left" aria-expanded={showFilters} onclick={() => showFilters = !showFilters}><Icon name="manage_search" size={20}/> Filters</Button></div>
-    <Button iconType="left" onclick={() => open('add')} disabled={busy || !decks.length || !types.length}><Icon name="add" size={20}/> Add card</Button>
-  </div>
+  <h1 class="sr-only">Browse</h1>
+  <form class="browse-search-bar" role="search" aria-label="Card search" onsubmit={submitSearch}>
+    <input type="search" aria-label="Search cards" placeholder="Search cards" enterkeyhint="search"
+      bind:value={searchInput} dir="auto"/>
+    <Button type="submit" variant="text" iconType="full" aria-label="Search" title="Search" disabled={busy}>
+      <Icon name="search" size={24}/>
+    </Button>
+  </form>
   <div class="browse-summary">
-    <p class="browse-result-count" role="status">{loading && !rows.length ? 'Loading cards…'
-      : listFailed && !rows.length ? 'Results unavailable'
-      : `${selectionCount.toLocaleString()} of ${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'} selected`}</p>
-    <div class="browse-summary-actions">
-    {#if selectionCount > 1}
+    <div class="browse-summary-status">
+      <p class="browse-result-count" role="status">{loading && !rows.length ? 'Loading cards…'
+        : listFailed && !rows.length ? 'Results unavailable'
+        : `${selectionCount.toLocaleString()} of ${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'} selected`}</p>
+      {#if selectionCount > 1}
       <div class="browse-bulk-actions" role="group" aria-label="Actions for selected cards">
         <Button variant="text" iconType="left" title="Add tags to selected cards" aria-label="Add tags to selected cards"
           disabled={busy || loading || showFilters}
@@ -646,9 +668,16 @@
         <Button variant="text" iconType="left" style="--m3c-primary: var(--m3c-error)" title="Delete selected cards" aria-label="Delete selected cards"
           disabled={busy || loading || showFilters} onclick={prepareBulkDeletion}><Icon name="delete" size={20}/><span class="browse-bulk-label">Delete</span></Button>
       </div>
-    {/if}
+      {/if}
+    </div>
+    <div class="browse-summary-actions">
+      <div class="mobile-filters">
+        <Button variant="outlined" iconType="left" aria-expanded={showFilters} onclick={() => showFilters = !showFilters}>
+          <Icon name="filter_list" size={20}/> Filters
+        </Button>
+      </div>
       <div class="browse-column-picker" bind:this={columnPicker}>
-        <Button variant="text" iconType="full" aria-label="View Column" title="View Column" aria-haspopup="menu"
+        <Button variant="text" iconType="left" aria-label="Choose columns" title="Choose columns" aria-haspopup="menu"
           aria-expanded={columnMenuOpen} aria-controls={columnMenuOpen ? 'browse-column-menu' : undefined}
           disabled={showFilters}
           onkeydown={event => {
@@ -657,7 +686,7 @@
               if (!columnMenuOpen) void toggleColumnMenu(event.key === 'ArrowUp');
             } else if (event.key === 'Escape' && columnMenuOpen) closeColumnMenu(true);
           }}
-          onclick={() => toggleColumnMenu()}><Icon name="view_column" size={24}/></Button>
+          onclick={() => toggleColumnMenu()}><Icon name="view_column" size={20}/> Columns</Button>
         {#if columnMenuOpen}
           <div class="browse-column-menu" id="browse-column-menu" role="menu" aria-label="Visible columns" tabindex="-1"
             bind:this={columnMenu} onkeydown={columnMenuKey}>
@@ -674,6 +703,9 @@
           </div>
         {/if}
       </div>
+      <Button iconType="left" onclick={() => open('add')} disabled={busy || !decks.length || !types.length}>
+        <Icon name="add" size={20}/> Add card
+      </Button>
     </div>
   </div>
 </div>
@@ -681,7 +713,6 @@
   style:--browse-header-height={headerHeight + 'px'}>
   <aside class="browse-filters" class:filters-open={showFilters} aria-label="Card filters">
     <h2 class="filter-title"><Icon name="filter_list" size={24}/> Filters</h2>
-    <div class="browse-search"><TextFieldOutlined label="Search cards" disabled leadingIcon={materialIcon('search')} /></div>
     <ul class="filter-list">
       <ListItem headline="All Cards" aria-current={filter.kind === 'all' ? 'true' : undefined} onclick={() => setFilter('all')}>
         {#snippet leading()}<Icon name="cards_stack" />{/snippet}
@@ -716,7 +747,7 @@
   <div class="browse-main">
     <section class="browse-list" class:expanded={selectionCount !== 1} aria-label="Cards">
       <div class="browse-table-scroll" bind:this={listScroll} bind:clientWidth={tableViewportWidth} onscroll={checkLoadMore}>
-        <table aria-label="Card list" aria-busy={loading} style:width={Math.max(tableWidth, tableViewportWidth) + 'px'}>
+        <table aria-label="Card list" aria-busy={loading} style:width={tableWidth + tableFillWidth + 'px'}>
           <colgroup>
             <col style:width={selectionWidth + 'px'}/>
             {#each visibleColumns as column (column.key)}

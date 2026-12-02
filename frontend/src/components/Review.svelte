@@ -527,8 +527,8 @@
 
 <svelte:window onpointerdown={outsideMenu} onkeydown={keydown} />
 {#if view === 'decks'}
-  <div class="page-header">
-    <h1>Review</h1>
+  <h1 class="sr-only">Review</h1>
+  <div class="page-header review-page-actions">
     <div class="page-actions overview-actions">
       <Button variant="outlined" iconType="left" disabled title="File import is not available yet"><Icon name="download" size={20} /> Import file</Button>
       <Button iconType="left" onclick={() => openDialog('deck')}><Icon name="add" size={20} /> Create deck</Button>

@@ -13,6 +13,7 @@ struct BrowseQuery {
   std::string sort{"sortField"};
   bool descending{false};
   std::int64_t page{0};
+  std::string search;
 };
 
 struct CardSummary {
