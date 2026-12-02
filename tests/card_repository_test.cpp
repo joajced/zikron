@@ -817,6 +817,30 @@ TEST_F(CardRepositoryTest, BrowseSearchBackfillsAndRefreshesAfterContentAndField
   EXPECT_EQ(repository_->browseCards({.search = "new answer"}).total, 1);
 }
 
+TEST_F(CardRepositoryTest, BrowseQuestionUsesFrontFieldsIndependentlyOfSortField) {
+  zikron::persistence::CardTypeRepository types{*database_};
+  zikron::cards::CardTypeService typeService{types};
+  zikron::cards::CardService service{*repository_, types};
+  const auto type = typeService.createCardType("Vocabulary", {"Term", "Hint", "Translation"});
+  const auto term = type.getFieldDefinitions()[0].id;
+  const auto hint = type.getFieldDefinitions()[1].id;
+  const auto translation = type.getFieldDefinitions()[2].id;
+  typeService.setSortField(type.getId(), translation);
+  service.createCard(1, type.getId(), {{term, "<b>rimon</b>"}, {hint, "Hebrew"}, {translation, "pomegranate"}}, {});
+
+  const auto original = service.browseCards({});
+  ASSERT_EQ(original.items.size(), 1);
+  EXPECT_EQ(original.items.front().question, "rimon");
+  EXPECT_EQ(original.items.front().sortField, "pomegranate");
+
+  typeService.setFrontFields(type.getId(), {hint, term});
+  const auto updated = service.browseCards({});
+  ASSERT_EQ(updated.items.size(), 1);
+  EXPECT_EQ(updated.items.front().question, "rimon · Hebrew");
+  EXPECT_EQ(updated.items.front().answer, original.items.front().answer);
+  EXPECT_EQ(updated.items.front().sortField, "pomegranate");
+}
+
 TEST_F(CardRepositoryTest, BrowsePagesFiltersAndDeletion) {
   zikron::persistence::CardTypeRepository types{*database_};
   zikron::cards::CardTypeService typeService{types};

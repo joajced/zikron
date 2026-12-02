@@ -20,6 +20,7 @@ struct CardSummary {
   Uuid id;
   std::string sortField;
   std::string answer;
+  std::string question;
   std::optional<TimestampSecs> dueDate;
   TimestampSecs dateModified;
   TimestampSecs dateCreated;
