@@ -12,6 +12,7 @@ std::vector<Uuid> orderedFields(SqliteDatabase& database, std::int64_t cardTypeI
 void store(SqliteDatabase& database, std::string_view id, std::string_view sortField,
            const std::map<Uuid, std::string>& fields, std::span<const Uuid> orderedFields);
 void refresh(SqliteDatabase& database, std::optional<std::int64_t> cardTypeId = std::nullopt);
-std::string preview(std::string answer);
+std::string summarizeFields(const std::map<Uuid, std::string>& fields, std::span<const Uuid> fieldOrder);
+std::string preview(std::string text);
 
 }

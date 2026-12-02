@@ -269,6 +269,7 @@ void ApiController::getAllCards(const drogon::HttpRequestPtr& request, Callback&
       row["id"] = card.id.toString();
       row["sortField"] = card.sortField;
       row["answer"] = card.answer;
+      row["question"] = card.question;
       row["dueDate"] = card.dueDate ? Json::Value{Json::Int64{card.dueDate->time_since_epoch().count()}} : Json::Value{};
       row["dateModified"] = Json::Int64{card.dateModified.time_since_epoch().count()};
       row["dateCreated"] = Json::Int64{card.dateCreated.time_since_epoch().count()};

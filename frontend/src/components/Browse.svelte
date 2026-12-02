@@ -9,29 +9,34 @@
   import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
   type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified' | 'dateCreated'
-    | 'tags' | 'reviewPhase' | 'learningStep' | 'lastReviewDate'> & {
-    answer: string; deckName: string; cardTypeName: string;
+    | 'tags' | 'reviewPhase' | 'lastReviewDate'> & {
+    answer: string; question: string; deckName: string; cardTypeName: string;
     longStability: number | null; shortStability: number | null; difficulty: number | null;
   };
   type Column = { key: Exclude<keyof Row, 'id'>; label: string; width: number; sortable?: false };
   type ColumnKey = Column['key'];
   const columns: Column[] = [
-    { key: 'sortField', label: 'Sort Field', width: 220 },
-    { key: 'answer', label: 'Answer', width: 232, sortable: false },
-    { key: 'dueDate', label: 'Due date', width: 144 },
-    { key: 'dateModified', label: 'Date modified', width: 184 },
     { key: 'deckName', label: 'Deck', width: 160 },
-    { key: 'cardTypeName', label: 'Card type', width: 160 },
     { key: 'dateCreated', label: 'Date created', width: 184 },
+    { key: 'dateModified', label: 'Date modified', width: 184 },
+    { key: 'cardTypeName', label: 'Card type', width: 160 },
+    { key: 'question', label: 'Question', width: 232, sortable: false },
+    { key: 'answer', label: 'Answer', width: 232, sortable: false },
     { key: 'tags', label: 'Tags', width: 204, sortable: false },
+    { key: 'sortField', label: 'Sort Field', width: 220 },
     { key: 'reviewPhase', label: 'Review phase', width: 148 },
-    { key: 'learningStep', label: 'Learning step', width: 148 },
-    { key: 'lastReviewDate', label: 'Last review date', width: 184 },
     { key: 'longStability', label: 'Long stability', width: 156 },
     { key: 'shortStability', label: 'Short stability', width: 160 },
     { key: 'difficulty', label: 'Difficulty', width: 128 },
+    { key: 'dueDate', label: 'Due date', width: 144 },
+    { key: 'lastReviewDate', label: 'Last review date', width: 184 },
   ];
+  const pickerColumns = [...columns].sort((a, b) => a.label.localeCompare(b.label, 'en'));
   const defaultColumns: ColumnKey[] = ['sortField', 'answer', 'dueDate', 'dateModified'];
+  const tableColumns = [
+    ...defaultColumns.map(key => columns.find(column => column.key === key)!),
+    ...columns.filter(column => !defaultColumns.includes(column.key)),
+  ];
   const selectionWidth = 56;
   const minimumColumnWidth = 88;
   const maximumColumnWidth = 1200;
@@ -42,7 +47,7 @@
   let customWidths = $state<Partial<Record<ColumnKey, number>>>({});
   let columnPreferencesReady = $state(false);
   let tableViewportWidth = $state(0);
-  const visibleColumns = $derived(columns.filter(column => enabledColumns.includes(column.key)));
+  const visibleColumns = $derived(tableColumns.filter(column => enabledColumns.includes(column.key)));
   const extraDefaultWidth = $derived(Math.max(0, tableViewportWidth - defaultTableWidth) / defaultColumns.length);
   const tableWidth = $derived(selectionWidth + visibleColumns.reduce((sum, column) => sum + columnWidth(column), 0));
   const overlayScrollbarClearance = 20;
@@ -192,8 +197,6 @@
       }
       case 'reviewPhase':
         return phases[row.reviewPhase]?.name ?? '—';
-      case 'learningStep':
-        return row.learningStep == null ? '—' : String(row.learningStep + 1);
       case 'longStability':
       case 'shortStability':
       case 'difficulty': {
@@ -691,7 +694,7 @@
           <div class="browse-column-menu" id="browse-column-menu" role="menu" aria-label="Visible columns" tabindex="-1"
             bind:this={columnMenu} onkeydown={columnMenuKey}>
             <Menu>
-              {#each columns as column (column.key)}
+              {#each pickerColumns as column (column.key)}
                 {@const enabled = enabledColumns.includes(column.key)}
                 <button type="button" class="browse-column-option m3-layer" role="menuitemcheckbox" aria-checked={enabled} tabindex="-1"
                   disabled={enabled && enabledColumns.length === 1} onclick={() => toggleColumn(column.key)}>
@@ -811,8 +814,8 @@
         <div class="mobile-back"><Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={() => {mobileDetail=false;}}><Icon name="arrow_back"/></Button></div>
         <span class="muted">{selected ? types.find(t => t.id === selected.cardTypeId)?.name : detailLoading ? 'Loading…' : 'Select a card'}</span>
         <div class="browse-tools">
-          <Button variant="text" iconType="full" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility"/></Button>
-          <Button variant="text" iconType="full" style="--m3c-primary: var(--m3c-error)" title="Delete card" aria-label="Delete card" disabled={!selected || busy || dirty} onclick={() => open('delete')}><Icon name="delete"/></Button>
+          <Button variant="text" iconType="left" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/> Preview</Button>
+          <Button variant="text" iconType="left" style="--m3c-primary: var(--m3c-error)" title="Delete card" aria-label="Delete card" disabled={!selected || busy || dirty} onclick={() => open('delete')}><Icon name="delete" size={20}/> Delete</Button>
           {#if editing}<Button variant="text" disabled={busy} onclick={cancel}>Cancel</Button>{/if}
           <Button variant={editing ? 'filled' : 'tonal'} iconType="left" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}</Button>
         </div>

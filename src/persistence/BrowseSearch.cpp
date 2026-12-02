@@ -67,16 +67,20 @@ std::vector<Uuid> orderedFields(SqliteDatabase& database, std::int64_t cardTypeI
   return ids;
 }
 
-void store(SqliteDatabase& database, std::string_view id, std::string_view sortField,
-           const std::map<Uuid, std::string>& fields, std::span<const Uuid> fieldOrder) {
-  std::string answer;
-  for (const auto& fieldId : fieldOrder | std::views::drop(1)) {
+std::string summarizeFields(const std::map<Uuid, std::string>& fields, std::span<const Uuid> fieldOrder) {
+  std::string summary;
+  for (const auto& fieldId : fieldOrder) {
     const auto text = serialization::sortField(fields, fieldId);
     if (text.empty()) continue;
-    if (!answer.empty()) answer += " · ";
-    answer += text;
+    if (!summary.empty()) summary += " · ";
+    summary += text;
   }
+  return summary;
+}
 
+void store(SqliteDatabase& database, std::string_view id, std::string_view sortField,
+           const std::map<Uuid, std::string>& fields, std::span<const Uuid> fieldOrder) {
+  const auto answer = summarizeFields(fields, fieldOrder.empty() ? fieldOrder : fieldOrder.subspan(1));
   auto statement = database.prepare(R"sql(
     INSERT INTO card_browse_text (card_id, answer, search_sort_field, search_answer)
     VALUES (?1, ?2, ?3, ?4)

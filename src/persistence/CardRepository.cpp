@@ -330,7 +330,8 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   const auto sql = R"sql(
     SELECT cards.id, cards.sort_field, cards.due_date, cards.date_modified, COALESCE(card_browse_text.answer, ''),
       cards.date_created, decks.name, card_types.name, cards.tags,
-      cards.review_phase, cards.learning_step, cards.last_review_date, cards.memory_state
+      cards.review_phase, cards.learning_step, cards.last_review_date, cards.memory_state,
+      cards.fields, cards.card_type_id, card_types.front_field_ids
     FROM cards
     JOIN decks ON decks.id = cards.deck_id
     JOIN card_types ON card_types.id = cards.card_type_id
@@ -341,7 +342,23 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   auto rows = database_.prepare(sql.c_str());
   bindBrowseFilter(rows, query, search);
   rows.bindInt64(2, query.page * 50);
+  std::map<std::int64_t, std::vector<Uuid>> questionFieldsByType;
   while (rows.step()) {
+    const auto typeId = rows.columnInt64(14);
+    auto [questionFields, newType] = questionFieldsByType.try_emplace(typeId);
+    if (newType) {
+      auto orderedFields = browse_search::orderedFields(database_, typeId);
+      const auto configuredFront = serialization::parse(rows.columnText(15));
+      if (configuredFront.empty()) {
+        if (!orderedFields.empty()) orderedFields.resize(1, orderedFields.front());
+      } else {
+        std::set<Uuid> frontIds;
+        for (const auto& id : configuredFront) frontIds.insert(Uuid::fromString(id.asString()));
+        std::erase_if(orderedFields, [&](const auto& id) { return !frontIds.contains(id); });
+      }
+      questionFields->second = std::move(orderedFields);
+    }
+    const auto fields = serialization::fieldsFromJson(serialization::parse(rows.columnText(13)));
     const auto timestamp = [&](int index) { return TimestampSecs{std::chrono::seconds{rows.columnInt64(index)}}; };
     const auto optionalTimestamp = [&](int index) -> std::optional<TimestampSecs> {
       if (rows.isNull(index)) return std::nullopt;
@@ -351,6 +368,7 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
       .id = Uuid::fromString(rows.columnText(0)),
       .sortField = rows.columnText(1),
       .answer = browse_search::preview(rows.columnText(4)),
+      .question = browse_search::preview(browse_search::summarizeFields(fields, questionFields->second)),
       .dueDate = optionalTimestamp(2),
       .dateModified = timestamp(3),
       .dateCreated = timestamp(5),
