@@ -1,11 +1,13 @@
 import iconAdd from '@ktibow/iconset-material-symbols/add';
 import iconArchive from '@ktibow/iconset-material-symbols/archive-outline';
 import iconListAlt from '@ktibow/iconset-material-symbols/list-alt-outline';
+import iconListAltFilled from '@ktibow/iconset-material-symbols/list-alt';
 import iconArrowBack from '@ktibow/iconset-material-symbols/arrow-back';
 import iconArrowDownward from '@ktibow/iconset-material-symbols/arrow-downward';
 import iconArrowUpward from '@ktibow/iconset-material-symbols/arrow-upward';
 import iconCalendarClock from '@ktibow/iconset-material-symbols/calendar-clock-outline';
 import iconCardsStack from '@ktibow/iconset-material-symbols/cards-stack-outline';
+import iconCardsStackFilled from '@ktibow/iconset-material-symbols/cards-stack';
 import iconCheck from '@ktibow/iconset-material-symbols/check';
 import iconCheckBox from '@ktibow/iconset-material-symbols/check-box';
 import iconCheckBoxOutlineBlank from '@ktibow/iconset-material-symbols/check-box-outline-blank';
@@ -13,6 +15,7 @@ import iconChevronRight from '@ktibow/iconset-material-symbols/chevron-right';
 import iconClose from '@ktibow/iconset-material-symbols/close';
 import iconDarkMode from '@ktibow/iconset-material-symbols/dark-mode-outline';
 import iconDatabaseSearch from '@ktibow/iconset-material-symbols/database-search-outline';
+import iconDatabaseSearchFilled from '@ktibow/iconset-material-symbols/database-search';
 import iconDelete from '@ktibow/iconset-material-symbols/delete-outline';
 import iconDragIndicator from '@ktibow/iconset-material-symbols/drag-indicator';
 import iconDownload from '@ktibow/iconset-material-symbols/download';
@@ -21,6 +24,7 @@ import iconExpandMore from '@ktibow/iconset-material-symbols/expand-more';
 import iconFiberNew from '@ktibow/iconset-material-symbols/fiber-new';
 import iconFilterList from '@ktibow/iconset-material-symbols/filter-list';
 import iconHelp from '@ktibow/iconset-material-symbols/help-outline';
+import iconHelpFilled from '@ktibow/iconset-material-symbols/help';
 import iconHistory from '@ktibow/iconset-material-symbols/history';
 import iconInfo from '@ktibow/iconset-material-symbols/info-outline';
 import iconLabel from '@ktibow/iconset-material-symbols/label-outline';
@@ -34,6 +38,7 @@ import iconSave from '@ktibow/iconset-material-symbols/save-outline';
 import iconSchool from '@ktibow/iconset-material-symbols/school-outline';
 import iconSearch from '@ktibow/iconset-material-symbols/search';
 import iconSettings from '@ktibow/iconset-material-symbols/settings-outline';
+import iconSettingsFilled from '@ktibow/iconset-material-symbols/settings';
 import iconViewColumn from '@ktibow/iconset-material-symbols/view-column-outline';
 import iconVisibility from '@ktibow/iconset-material-symbols/visibility-outline';
 
@@ -78,6 +83,14 @@ const icons: Record<string, typeof iconAdd> = {
   visibility: iconVisibility,
 };
 
-export function materialIcon(name: string) {
-  return icons[name] ?? iconHelp;
+const filledIcons: Record<string, typeof iconAdd> = {
+  cards_stack: iconCardsStackFilled,
+  database_search: iconDatabaseSearchFilled,
+  help: iconHelpFilled,
+  list_alt: iconListAltFilled,
+  settings: iconSettingsFilled,
+};
+
+export function materialIcon(name: string, filled = false) {
+  return (filled ? filledIcons[name] : undefined) ?? icons[name] ?? iconHelp;
 }
