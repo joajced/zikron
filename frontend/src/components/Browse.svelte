@@ -1,10 +1,9 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Checkbox, Chip, Dialog, ListItem, Menu, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
+  import { Button, Checkbox, Chip, Dialog, Menu, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
-  import Emoji from './Emoji.svelte';
   import { readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
   import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
@@ -886,32 +885,23 @@
   style:--browse-header-height={headerHeight + 'px'}>
   <aside class="workspace-side-panel browse-filters" class:filters-open={showFilters} aria-label="Card filters">
     <h2 class="filter-title"><Icon name="filter_list" size={24}/> Filters</h2>
-    <ul class="filter-list">
-      <ListItem headline="All Cards" aria-current={filter.kind === 'all' ? 'true' : undefined} onclick={() => setFilter('all')}>
-        {#snippet leading()}<Icon name="cards_stack" />{/snippet}
-      </ListItem>
+    <ul class="filter-grid" role="list">
+      <li><Chip variant="general" selected={filter.kind === 'all'} aria-pressed={filter.kind === 'all'}
+        onclick={() => setFilter('all')}>All Cards</Chip></li>
     </ul>
     {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Templates',kind:'templateId',icon:'list_alt'}, {title:'Card State',kind:'reviewPhase',icon:'school'}, {title:'Tags',kind:'tag',icon:'label'}] as group}
       <details open>
         <summary class="m3-layer"><Icon name={group.icon} />{group.title}<span class="filter-expand"><Icon name="expand_more" /></span></summary>
-        <ul class="filter-list nested">
+        <ul class="filter-grid" role="list">
           {#if group.kind === 'tag'}
-            <ListItem headline="Untagged" aria-current={filter.kind === 'untagged' ? 'true' : undefined}
-              onclick={() => setFilter('untagged')}>
-              {#snippet leading()}<span class="filter-item-icon"><Icon name="label_off" size={20}/></span>{/snippet}
-            </ListItem>
+            <li><Chip variant="general" icon={materialIcon('label_off')} selected={filter.kind === 'untagged'}
+              aria-pressed={filter.kind === 'untagged'} onclick={() => setFilter('untagged')}>Untagged</Chip></li>
           {/if}
           {#each (group.kind === 'deckId' ? decks : group.kind === 'templateId' ? types : group.kind === 'reviewPhase' ? phases : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
-            <ListItem headline={item.name || '(empty tag)'} aria-current={filter.kind === group.kind && filter.value === item.id ? 'true' : undefined}
-              onclick={() => setFilter(group.kind as Filter['kind'],item.id)}>
-              {#snippet leading()}
-                {#if group.kind === 'deckId' && 'icon' in item && item.icon}
-                  <Emoji value={item.icon}/>
-                {:else}
-                  <span class="filter-item-icon"><Icon name={group.kind === 'reviewPhase' ? phases.find(phase => phase.id === item.id)!.icon : group.icon} size={20}/></span>
-                {/if}
-              {/snippet}
-            </ListItem>
+            {@const chosen = filter.kind === group.kind && filter.value === item.id}
+            {@const icon = group.kind === 'tag' ? 'label' : group.kind === 'reviewPhase' ? phases.find(phase => phase.id === item.id)?.icon : undefined}
+            <li><Chip variant="general" icon={icon ? materialIcon(icon) : undefined} selected={chosen} aria-pressed={chosen}
+              onclick={() => setFilter(group.kind as Filter['kind'], item.id)}>{item.name || '(empty tag)'}</Chip></li>
           {/each}
         </ul>
       </details>
