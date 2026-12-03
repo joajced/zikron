@@ -4,6 +4,8 @@ Better flashcards.
 
 Zikron is a self-hosted flashcard application with a bundled Svelte frontend and a REST API over HTTP.
 
+image::https://github.com/user-attachments/assets/8cbd8f3a-0ebc-44ae-a21e-fb9a3d917a71[Review tab]
+
 == Run locally
 
 With the WSL toolchain, vcpkg, and Node.js 24 installed, run from the project directory:
