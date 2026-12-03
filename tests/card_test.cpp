@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <zikron/cards/Card.hpp>
-#include <zikron/cards/CardType.hpp>
-#include <zikron/cards/CardTypeService.hpp>
+#include <zikron/cards/Template.hpp>
+#include <zikron/cards/TemplateService.hpp>
 
 namespace {
 
@@ -37,8 +37,8 @@ TEST(Card, IdIsPreservedWhenEditedOrCopied) {
   EXPECT_EQ(copy.getId(), originalId);
 }
 
-TEST(CardTypeService, RenamingFieldPreservesItsUuidAndCardValues) {
-  zikron::cards::CardType type{"Basic"};
+TEST(TemplateService, RenamingFieldPreservesItsUuidAndCardValues) {
+  zikron::cards::Template type{"Basic"};
   const auto frontId = zikron::Uuid::generateV4();
   const auto backId = zikron::Uuid::generateV4();
   type.setFieldDefinitions({{frontId, "Front"}, {backId, "Back"}});
@@ -46,14 +46,14 @@ TEST(CardTypeService, RenamingFieldPreservesItsUuidAndCardValues) {
   zikron::cards::Card card{1, 1};
   card.setFields({{frontId, "<b>Bonjour</b>"}, {backId, "Hello"}});
 
-  zikron::cards::CardTypeService::renameField(type, frontId, "Question");
+  zikron::cards::TemplateService::renameField(type, frontId, "Question");
 
   EXPECT_EQ(type.getFieldDefinitions().at(0).name, "Question");
   EXPECT_EQ(type.getFieldDefinitions().at(1).name, "Back");
   EXPECT_EQ(card.getFields().at(frontId), "<b>Bonjour</b>");
   EXPECT_EQ(card.getFields().at(backId), "Hello");
 
-  zikron::cards::CardType otherType{"Vocabulary"};
+  zikron::cards::Template otherType{"Vocabulary"};
   const auto wordId = zikron::Uuid::generateV4();
   otherType.setFieldDefinitions({{wordId, "Word"}});
   otherType.setSortFieldId(wordId);
@@ -63,8 +63,8 @@ TEST(CardTypeService, RenamingFieldPreservesItsUuidAndCardValues) {
   EXPECT_EQ(type.getFieldDefinitions().at(0).name, "Question");
 }
 
-TEST(CardTypeService, DuplicateNamesAndUnknownUuidsLeaveDefinitionsUnchanged) {
-  zikron::cards::CardType type{"Basic"};
+TEST(TemplateService, DuplicateNamesAndUnknownUuidsLeaveDefinitionsUnchanged) {
+  zikron::cards::Template type{"Basic"};
   const auto frontId = zikron::Uuid::generateV4();
   const auto backId = zikron::Uuid::generateV4();
   const auto missingId = zikron::Uuid::generateV4();
@@ -72,12 +72,12 @@ TEST(CardTypeService, DuplicateNamesAndUnknownUuidsLeaveDefinitionsUnchanged) {
   type.setSortFieldId(frontId);
   const auto original = type.getFieldDefinitions();
 
-  EXPECT_THROW(zikron::cards::CardTypeService::renameField(type, frontId, "Back"), std::invalid_argument);
+  EXPECT_THROW(zikron::cards::TemplateService::renameField(type, frontId, "Back"), std::invalid_argument);
   EXPECT_EQ(type.getFieldDefinitions(), original);
-  EXPECT_THROW(zikron::cards::CardTypeService::renameField(type, missingId, "Question"), std::out_of_range);
+  EXPECT_THROW(zikron::cards::TemplateService::renameField(type, missingId, "Question"), std::out_of_range);
   EXPECT_EQ(type.getFieldDefinitions(), original);
 
-  EXPECT_NO_THROW(zikron::cards::CardTypeService::renameField(type, frontId, "Front"));
+  EXPECT_NO_THROW(zikron::cards::TemplateService::renameField(type, frontId, "Front"));
   EXPECT_EQ(type.getFieldDefinitions(), original);
 }
 

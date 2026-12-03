@@ -4,12 +4,14 @@
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
   import Browse from './components/Browse.svelte';
+  import Templates from './components/Templates.svelte';
   import Activity from './components/Activity.svelte';
   import Icon from './components/Icon.svelte';
   import { readStored, writeStored } from './lib/api';
   const version = import.meta.env.VITE_ZIKRON_VERSION ?? 'development';
   const tabs: Record<string, { title: string; icon: string; description?: string }> = {
     browse: { title: 'Browse', icon: 'database_search', description: 'Your card browser will live here.' },
+    'templates': { title: 'Templates', icon: 'list_alt' },
     settings: { title: 'Settings', icon: 'settings', description: 'Your app and scheduling preferences will live here.' },
     help: { title: 'Help', icon: 'help' }
   };
@@ -42,6 +44,7 @@
     <!-- Keep Review mounted: tab navigation must not discard the current session. -->
     <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} /></div>
     <div hidden={active !== 'browse'}><Browse active={active === 'browse'} /></div>
+    <div hidden={active !== 'templates'}><Templates active={active === 'templates'}/></div>
     {#if active === 'activity'}
       <Activity />
     {:else if active === 'help'}
@@ -52,7 +55,7 @@
           <p class="muted">Version {version}</p>
         </Card>
       </section>
-    {:else if active !== 'browse' && tabs[active]}
+    {:else if active === 'settings'}
       <h1 class="sr-only">{tabs[active].title}</h1>
       <section class="placeholder-panel">
         <Card variant="outlined">

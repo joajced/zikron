@@ -1,6 +1,6 @@
 import iconAdd from '@ktibow/iconset-material-symbols/add';
 import iconArchive from '@ktibow/iconset-material-symbols/archive-outline';
-import iconArticle from '@ktibow/iconset-material-symbols/article-outline';
+import iconListAlt from '@ktibow/iconset-material-symbols/list-alt-outline';
 import iconArrowBack from '@ktibow/iconset-material-symbols/arrow-back';
 import iconArrowDownward from '@ktibow/iconset-material-symbols/arrow-downward';
 import iconArrowUpward from '@ktibow/iconset-material-symbols/arrow-upward';
@@ -14,6 +14,7 @@ import iconClose from '@ktibow/iconset-material-symbols/close';
 import iconDarkMode from '@ktibow/iconset-material-symbols/dark-mode-outline';
 import iconDatabaseSearch from '@ktibow/iconset-material-symbols/database-search-outline';
 import iconDelete from '@ktibow/iconset-material-symbols/delete-outline';
+import iconDragIndicator from '@ktibow/iconset-material-symbols/drag-indicator';
 import iconDownload from '@ktibow/iconset-material-symbols/download';
 import iconEdit from '@ktibow/iconset-material-symbols/edit-outline';
 import iconExpandMore from '@ktibow/iconset-material-symbols/expand-more';
@@ -39,7 +40,7 @@ import iconVisibility from '@ktibow/iconset-material-symbols/visibility-outline'
 const icons: Record<string, typeof iconAdd> = {
   add: iconAdd,
   archive: iconArchive,
-  article: iconArticle,
+  list_alt: iconListAlt,
   arrow_back: iconArrowBack,
   arrow_downward: iconArrowDownward,
   arrow_upward: iconArrowUpward,
@@ -54,6 +55,7 @@ const icons: Record<string, typeof iconAdd> = {
   database_search: iconDatabaseSearch,
   delete: iconDelete,
   download: iconDownload,
+  drag_indicator: iconDragIndicator,
   edit: iconEdit,
   expand_more: iconExpandMore,
   fiber_new: iconFiberNew,

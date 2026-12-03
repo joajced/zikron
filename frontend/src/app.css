@@ -44,6 +44,7 @@ input, textarea, [contenteditable='true'], .card-html, .card-html * { -webkit-us
 .sidebar .rail { padding-block: 24px 72px; height: 100%; background: transparent; }
 .sidebar .rail:not(.open):not(.icon) > .items { align-items: center; }
 .sidebar .rail:not(.open):not(.icon) > .items > a.m3-container { margin-inline: 0; width: 56px; min-width: 56px; }
+.sidebar .items a[href="#/templates"] { white-space: nowrap; }
 .sidebar .items a[aria-current="page"] { --m3c-secondary-container: var(--m3c-primary-container); --m3c-on-secondary-container: var(--m3c-on-primary-container); }
 .theme-toggle { position: absolute; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
 .mobile-nav { display: none; }
@@ -196,6 +197,7 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .mobile-nav > nav { flex: 1; min-width: 0; align-items: center; }
   .mobile-nav > nav > a { flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; }
   .mobile-nav > nav > a .content { max-width: 100%; }
+  .mobile-nav > nav > a[href="#/templates"] .content { font-size: 11px; white-space: nowrap; }
   .mobile-nav > nav > a .icon { max-width: 100%; }
   .mobile-nav > nav > a[aria-current="page"] { --m3c-secondary-container: var(--m3c-primary-container); --m3c-on-secondary-container: var(--m3c-on-primary-container); --m3c-secondary: var(--m3c-primary); }
   .mobile-theme { flex: none; display: flex; align-items: center; padding-inline: 2px; }

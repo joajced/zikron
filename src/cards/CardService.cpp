@@ -2,18 +2,18 @@
 
 namespace zikron::cards {
 
-CardService::CardService(persistence::CardRepository& repository, persistence::CardTypeRepository& cardTypes) noexcept
+CardService::CardService(persistence::CardRepository& repository, persistence::TemplateRepository& templates) noexcept
   : repository_{repository}
-  , cardTypes_{cardTypes}
+  , templates_{templates}
 {}
 
-void CardService::validateFields(std::int64_t cardTypeId,
+void CardService::validateFields(std::int64_t templateId,
                                  const std::map<Uuid, std::string>& fields) {
-  const auto type = cardTypes_.findCardTypeById(cardTypeId);
-  if (!type) throw std::out_of_range{"Card type does not exist"};
+  const auto type = templates_.findTemplateById(templateId);
+  if (!type) throw std::out_of_range{"Template does not exist"};
   for (const auto& [fieldId, value] : fields) {
     if (std::ranges::none_of(type->getFieldDefinitions(), [&](const auto& field) { return field.id == fieldId; })) {
-      throw std::invalid_argument{"Field does not belong to the card type"};
+      throw std::invalid_argument{"Field does not belong to the template"};
     }
   }
 }
@@ -31,23 +31,23 @@ void CardService::checkSaveResult(bool saved) const {
     switch (repository_.getLastSaveError()) {
       case persistence::CardRepository::SaveError::MissingDeck:
         throw std::out_of_range{"Deck does not exist"};
-      case persistence::CardRepository::SaveError::MissingCardType:
-        throw std::out_of_range{"Card type does not exist"};
+      case persistence::CardRepository::SaveError::MissingTemplate:
+        throw std::out_of_range{"Template does not exist"};
       case persistence::CardRepository::SaveError::InvalidField:
-        throw std::invalid_argument{"Field does not belong to the card type"};
+        throw std::invalid_argument{"Field does not belong to the template"};
       default:
         throw std::runtime_error{repository_.getLastError()};
     }
   }
 }
 
-Card CardService::createCard(std::int64_t deckId, std::int64_t cardTypeId,
+Card CardService::createCard(std::int64_t deckId, std::int64_t templateId,
                              std::map<Uuid, std::string> fields, std::set<std::string> tags) {
-  if (deckId <= 0 || cardTypeId <= 0) {
-    throw std::invalid_argument{"Deck ID and card type ID must be positive"};
+  if (deckId <= 0 || templateId <= 0) {
+    throw std::invalid_argument{"Deck ID and template ID must be positive"};
   }
-  validateFields(cardTypeId, fields);
-  Card card{deckId, cardTypeId};
+  validateFields(templateId, fields);
+  Card card{deckId, templateId};
   card.setFields(std::move(fields));
   card.setTags(std::move(tags));
   saveCard(card);
@@ -82,15 +82,15 @@ std::vector<Card> CardService::getCardsByDeckId(std::int64_t deckId) {
   return repository_.findCardsByDeckId(deckId);
 }
 
-std::vector<Card> CardService::getCardsByCardTypeId(std::int64_t cardTypeId) {
-  if (cardTypeId <= 0) throw std::invalid_argument{"Card type ID must be positive"};
-  return repository_.findCardsByCardTypeId(cardTypeId);
+std::vector<Card> CardService::getCardsByTemplateId(std::int64_t templateId) {
+  if (templateId <= 0) throw std::invalid_argument{"Template ID must be positive"};
+  return repository_.findCardsByTemplateId(templateId);
 }
 
 Card CardService::updateCardContent(const Uuid& cardId, std::map<Uuid, std::string> fields,
                                     std::set<std::string> tags) {
   auto card = getCardById(cardId);
-  validateFields(card.getCardTypeId(), fields);
+  validateFields(card.getTemplateId(), fields);
   card.setFields(std::move(fields));
   card.setTags(std::move(tags));
   card.setDateModified(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));

@@ -92,6 +92,7 @@ private:
   };
 
   void initializeSchema();
+  void seedBasicTemplate(std::int64_t typeId);
   void execute(const char* sql);
 
   std::unique_ptr<sqlite3, ConnectionDeleter> connection_;

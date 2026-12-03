@@ -8,6 +8,7 @@
   const tabs = [
     { id: 'review', label: 'Review', icon: 'cards_stack' },
     { id: 'browse', label: 'Browse', icon: 'database_search' },
+    { id: 'templates', label: 'Templates', icon: 'list_alt' },
     { id: 'activity', label: 'Activity', icon: 'history' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
     { id: 'help', label: 'Help', icon: 'help' }
@@ -33,7 +34,7 @@
 <header class="mobile-nav" aria-label="Main navigation">
   <NavCMLX variant="compact">
     {#each tabs as tab}
-      <NavCMLXItem variant="compact" href="#/{tab.id}" draggable={false} text={tab.label}
+      <NavCMLXItem variant="compact" href="#/{tab.id}" draggable={false} text={tab.label} aria-label={tab.label}
         icon={materialIcon(tab.icon)} selected={active === tab.id}
         aria-current={active === tab.id ? 'page' : undefined} />
     {/each}

@@ -268,10 +268,10 @@ TEST_F(DeckRepositoryTest, UpgradingVersionFourPreservesExistingDecksAndCards) {
   database_->prepare("DROP INDEX review_history_review_date").execute();
   database_->prepare("ALTER TABLE review_history DROP COLUMN previous_phase").execute();
   database_->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
-  database_->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
+  database_->prepare("ALTER TABLE templates DROP COLUMN front_field_ids").execute();
   database_->prepare("PRAGMA user_version=4").execute();
   reopenDatabase();
-  EXPECT_EQ(query("PRAGMA user_version"), "11");
+  EXPECT_EQ(query("PRAGMA user_version"), "13");
   const auto loaded = repository_->findDeckById(deck.getId());
   ASSERT_TRUE(loaded);
   EXPECT_EQ(loaded->getName(), deck.getName());

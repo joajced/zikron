@@ -7,7 +7,7 @@ The API uses HTTP with JSON request and response bodies. Zikron serves the front
 Follow the build instructions in link:../README.adoc[the README].
 The optional port argument is `zikron [port]`.
 The database is stored at `data/zikron.sqlite3` relative to the working directory.
-On first use, Zikron creates the schema, Default deck, and Basic card type.
+On first use, Zikron creates the schema, Default deck, and Basic template.
 Application paths are defined in link:../src/main.cpp[main.cpp].
 
 == Deck review counts
@@ -59,7 +59,7 @@ Send JSON bodies with `Content-Type: application/json`.
 
 |POST
 |/api/cards
-|Create a card with `deckId`, `cardTypeId`, optional `fields` and `tags`
+|Create a card with `deckId`, `templateId`, optional `fields` and `tags`
 
 |GET
 |/api/cards/{id}
@@ -78,55 +78,67 @@ Send JSON bodies with `Content-Type: application/json`.
 |Get the four possible review outcomes without saving
 
 |GET
-|/api/card-types
-|List card types and field definitions
+|/api/templates
+|List templates, field definitions, and card counts
 
 |POST
-|/api/card-types
-|Create a card type with `name` and ordered field names in `fields`
+|/api/templates
+|Create a template with ordered fields and optional front and sort selections
 
 |GET
-|/api/card-types/{id}
-|Get a card type
-
-|PATCH
-|/api/card-types/{id}
-|Rename a card type with `name`
-
-|DELETE
-|/api/card-types/{id}
-|Delete an unused card type and its field definitions
+|/api/templates/{id}
+|Get a template
 
 |PUT
-|/api/card-types/{id}/field-order
+|/api/templates/{id}
+|Save the name, definitions, order, and field selections together
+
+|PATCH
+|/api/templates/{id}
+|Rename a template with `name`
+
+|DELETE
+|/api/templates/{id}
+|Delete a custom template and its cards after confirmation
+
+|POST
+|/api/templates/{id}/duplicate
+|Create a custom copy of the layout with a new `name`
+
+|POST
+|/api/templates/{id}/field-removal-preview
+|Count cards with content in the specified fields
+
+|PUT
+|/api/templates/{id}/field-order
 |Reorder definitions with `fieldIds`
 
 |PUT
-|/api/card-types/{id}/front-fields
+|/api/templates/{id}/front-fields
 |Choose fields visible before revealing the answer with `fieldIds`. Empty array restores the first-field default. Fields display in definition order; Browse summaries and sorting are unchanged.
 
 |PUT
-|/api/card-types/{id}/sort-field
+|/api/templates/{id}/sort-field
 |Choose the sort field with `fieldId`
 
 |GET
-|/api/card-types/{id}/cards
+|/api/templates/{id}/cards
 |Get complete cards of a type
 
 |GET
-|/api/card-types/{id}/fields
+|/api/templates/{id}/fields
 |Get ordered field definitions
 
 |POST
-|/api/card-types/{id}/fields
+|/api/templates/{id}/fields
 |Append a field with `name`
 
 |PATCH
-|/api/card-types/{id}/fields/{fieldId}
+|/api/templates/{id}/fields/{fieldId}
 |Rename a field with `name`
 
 |DELETE
-|/api/card-types/{id}/fields/{fieldId}
+|/api/templates/{id}/fields/{fieldId}
 |Delete an unreferenced field
 
 |GET
@@ -188,15 +200,15 @@ The icon is an empty string for the default deck glyph or a single emoji of up t
 On creation, omitting `icon` selects the default glyph. On `PATCH /api/decks/{id}`, omitted properties retain their current values; send `icon: ""` to remove an icon.
 Invalid emoji sequences, non-string properties, and edits without a name or icon return HTTP 400.
 
-Deck and card-type IDs are positive database-assigned integers. Card and field IDs are UUID strings.
+Deck and template IDs are positive database-assigned integers. Card and field IDs are UUID strings.
 Field contents are HTML values in an object keyed by field UUID.
 Tags are an array of strings.
 
 Browse accepts a zero-based `page` and returns up to 50 `items` plus the total match count.
 The optional `search` parameter matches a literal, case-insensitive phrase in the full Sort Field or Answer text, preserving accent distinctions.
 Combine it with one sidebar filter. Bulk selections expressed as filters use the same `search` parameter in the filter object.
-Use one optional filter: `deckId`, `cardTypeId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 2).
-The `sort` parameter accepts `sortField`, `dueDate`, `dateModified`, `id`, `deckName`, `cardTypeName`, `dateCreated`, `reviewPhase`, `learningStep`, `lastReviewDate`, `longStability`, `shortStability`, or `difficulty`.
+Use one optional filter: `deckId`, `templateId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 2).
+The `sort` parameter accepts `sortField`, `dueDate`, `dateModified`, `id`, `deckName`, `templateName`, `dateCreated`, `reviewPhase`, `learningStep`, `lastReviewDate`, `longStability`, `shortStability`, or `difficulty`.
 The `direction` parameter accepts `asc` or `desc`. Sorting applies to the full result set before pagination. Missing stability and difficulty values appear last in either direction.
 
 Rows include every sortable property plus `question`, `answer`, and `tags`. Question summarizes the configured front fields in definition order, or the first field when the front is unspecified. The three FSRS values are numbers or null. Full card fields are available from the individual card endpoint.
@@ -206,14 +218,26 @@ The path parameter `id` identifies the resource named by the first path segment.
 Additional IDs such as `fieldId` are named explicitly.
 Card editing replaces both the `fields` object and the `tags` array. Scheduling values are managed through reviews.
 
-Creating a card type takes `name` and a `fields` array of field names.
+Creating a template takes `name` and a `fields` array of field names.
 Listing its fields returns an ordered array of objects containing `id` and `name`.
-Creating or renaming a field returns the updated card type.
+Creating or renaming a field returns the updated template.
 Field names must be unique within a type. New fields are appended.
 Reordering takes `fieldIds`, and choosing the sort field takes `fieldId`.
 Deleting a selected sort field chooses the first remaining field, or clears the selection if none remain.
-Field deletion is rejected when saved cards contain a value for that field, including an explicitly empty value.
-Card-type deletion is rejected while cards reference the type.
+The individual field DELETE endpoint rejects any saved value, including an explicitly empty value.
+Built-in templates are read-only and cannot be deleted. Template responses include `builtIn` and `revision`.
+The list also includes `cardCount`. Duplication copies the layout and settings, gives the fields new UUIDs, and starts with zero cards.
+
+The combined save accepts an ordered `fields` array of objects with `name` and an optional existing `id`.
+Pass `sortFieldPosition` and `frontFieldPositions` as zero-based positions in that array. An empty front array selects the first field by default.
+This format works with POST to create a type. Existing clients can still create with an array of names.
+For PUT, also send the current `revision` and an `expectedFieldLoss` object.
+Omitting a saved field from the definitions removes its values from cards of that type. First POST the revision and the removed `fieldIds` to the removal preview endpoint. Use its result as `expectedFieldLoss`, or send an empty object when keeping all definitions.
+The operation returns 409 if the definition revision or removal counts changed before the transaction.
+
+To delete a custom type with all its cards, pass `revision` and `expectedCardCount` in the DELETE body.
+The server returns 409 if either changed. The cards and their review history are deleted atomically, and their decks remain.
+A bodyless DELETE is permitted for an unused custom type.
 Deleting a deck removes the deck and all its cards in one transaction.
 
 The next-card endpoint returns a complete card from the specified deck, subject to daily limits.
@@ -242,16 +266,16 @@ curl -X POST http://127.0.0.1:8080/api/decks \
   -H 'Content-Type: application/json' \
   -d '{"name":"Japanese"}'
 
-curl http://127.0.0.1:8080/api/card-types
+curl http://127.0.0.1:8080/api/templates
 
 curl -X POST http://127.0.0.1:8080/api/cards \
   -H 'Content-Type: application/json' \
-  -d '{"deckId":1,"cardTypeId":1}'
+  -d '{"deckId":1,"templateId":1}'
 
 curl http://127.0.0.1:8080/api/cards
 ----
 
-Use the IDs returned by the deck and card-type endpoints.
+Use the IDs returned by the deck and template endpoints.
 
 == Errors
 

@@ -5,12 +5,12 @@
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { readStored, request, writeStored, type Card, type CardType, type Deck } from '../lib/api';
+  import { readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
   import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false }: { active?: boolean } = $props();
   type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified' | 'dateCreated'
     | 'tags' | 'reviewPhase' | 'lastReviewDate'> & {
-    answer: string; question: string; deckName: string; cardTypeName: string;
+    answer: string; question: string; deckName: string; templateName: string;
     longStability: number | null; shortStability: number | null; difficulty: number | null;
   };
   type Column = { key: Exclude<keyof Row, 'id'>; label: string; width: number; sortable?: false };
@@ -19,7 +19,7 @@
     { key: 'deckName', label: 'Deck', width: 160 },
     { key: 'dateCreated', label: 'Date created', width: 184 },
     { key: 'dateModified', label: 'Date modified', width: 184 },
-    { key: 'cardTypeName', label: 'Card type', width: 160 },
+    { key: 'templateName', label: 'Template', width: 160 },
     { key: 'question', label: 'Question', width: 232, sortable: false },
     { key: 'answer', label: 'Answer', width: 232, sortable: false },
     { key: 'tags', label: 'Tags', width: 204, sortable: false },
@@ -69,12 +69,13 @@
   let columnMoveFrame = 0;
   let suppressSortClick = false;
   const numberFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 });
-  type Filter = { kind: 'all' | 'deckId' | 'cardTypeId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
-  let decks = $state<Deck[]>([]), types = $state<CardType[]>([]), tags = $state<string[]>([]);
+  type Filter = { kind: 'all' | 'deckId' | 'templateId' | 'tag' | 'untagged' | 'reviewPhase'; value: string };
+  let decks = $state<Deck[]>([]), types = $state<Template[]>([]), tags = $state<string[]>([]);
   const phases = [
     { id: '0', name: 'New', icon: 'fiber_new' }, { id: '1', name: 'Learning', icon: 'school' },
     { id: '2', name: 'Review', icon: 'calendar_clock' }
   ];
+  let pendingTemplateFilter = '';
   let filter = $state<Filter>({ kind: 'all', value: '' });
   let searchInput = $state(''), appliedSearch = $state('');
   const batchSize = 50;
@@ -168,7 +169,7 @@
   let listVersion = 0, detailVersion = 0;
   let listController: AbortController | undefined, detailController: AbortController | undefined;
   let listScroll = $state<HTMLDivElement>();
-  const definitions = $derived(types.find(type => type.id === selected?.cardTypeId)?.fieldDefinitions ?? []);
+  const definitions = $derived(types.find(type => type.id === selected?.templateId)?.fieldDefinitions ?? []);
   const addDefinitions = $derived(types.find(type => type.id === addType)?.fieldDefinitions ?? []);
   const dirty = $derived(!!selected && (
     JSON.stringify(fields) !== JSON.stringify(selected.fields)
@@ -183,19 +184,20 @@
   }
   function loadColumnPreferences() {
     const saved = readStored<{ enabled?: unknown; widths?: unknown; order?: unknown } | null>(localStorage, preferenceKey, null);
+    const currentKey = (key: unknown) => key === 'cardTypeName' ? 'templateName' : key;
     if (Array.isArray(saved?.enabled)) {
-      const keys = saved.enabled;
+      const keys = saved.enabled.map(currentKey);
       const available = columns.filter(column => keys.includes(column.key)).map(column => column.key);
       if (available.length) enabledColumns = available;
     }
     if (Array.isArray(saved?.order)) {
-      const known = saved.order.filter((key): key is ColumnKey => columnsByKey.has(key));
+      const known = saved.order.map(currentKey).filter((key): key is ColumnKey => typeof key === 'string' && columnsByKey.has(key as ColumnKey));
       columnOrder = [...new Set([...known, ...initialColumnOrder])];
     }
     if (saved?.widths && typeof saved.widths === 'object') {
       const widths = saved.widths as Record<string, unknown>;
       for (const column of columns) {
-        const width = widths[column.key];
+        const width = widths[column.key] ?? (column.key === 'templateName' ? widths.cardTypeName : undefined);
         if (typeof width === 'number' && Number.isFinite(width)) customWidths[column.key] = limitWidth(width);
       }
     }
@@ -409,6 +411,18 @@
     loading = true; listFailed = false;
     try {
       await choices();
+      if (pendingTemplateFilter && !dirty) {
+        const requested = pendingTemplateFilter;
+        pendingTemplateFilter = '';
+        if (types.some(type => type.id === requested)) {
+          filter = { kind: 'templateId', value: requested };
+          appliedSearch = ''; searchInput = '';
+          await resetResults();
+          return;
+        }
+      } else if (pendingTemplateFilter) {
+        snackbar('Save or cancel your card edits before changing the filter.');
+      }
       await load(prefer, nearest, preserveEditor);
     } catch (e) {
       listFailed = true;
@@ -423,8 +437,9 @@
   }
   async function choices() {
     [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks?includeEmptyDefault=false'),
-      request<CardType[]>('/api/card-types'), request<string[]>('/api/tags')]);
-    if (filter.kind === 'deckId' && !decks.some(deck => deck.id === filter.value)) {
+      request<Template[]>('/api/templates'), request<string[]>('/api/tags')]);
+    if ((filter.kind === 'deckId' && !decks.some(deck => deck.id === filter.value))
+        || (filter.kind === 'templateId' && !types.some(type => type.id === filter.value))) {
       filter = { kind: 'all', value: '' };
       selectOnly();
     }
@@ -583,7 +598,7 @@
     switch (filter.kind) {
       case 'all': return true;
       case 'deckId': return card.deckId === filter.value;
-      case 'cardTypeId': return card.cardTypeId === filter.value;
+      case 'templateId': return card.templateId === filter.value;
       case 'tag': return card.tags.includes(filter.value);
       case 'untagged': return card.tags.length === 0;
       case 'reviewPhase': return String(card.reviewPhase) === filter.value;
@@ -625,7 +640,7 @@
     error = ''; modal = kind; revealed = false;
     if (kind === 'add') {
       addDeck = filter.kind === 'deckId' ? filter.value : decks.find(deck => deck.id === '1')?.id ?? decks[0]?.id ?? '';
-      addType = filter.kind === 'cardTypeId' ? filter.value : types.find(type => type.id === '1')?.id ?? types[0]?.id ?? '';
+      addType = filter.kind === 'templateId' ? filter.value : types.find(type => type.builtIn)?.id ?? types[0]?.id ?? '';
       addFields = {}; addTags = '';
     }
     dialogOpen = true;
@@ -758,8 +773,23 @@
         mobileDetail = false;
       }
     };
+    const browseType = (event: Event) => { pendingTemplateFilter = (event as CustomEvent<string>).detail; };
+    const templateChanged = (event: Event) => {
+      const {id, deleted: removed} = (event as CustomEvent<{id: string; deleted: boolean}>).detail;
+      if (removed && selected?.templateId === id) {
+        selectOnly();
+        clearEditor();
+        snackbar('The card you were editing was deleted with its template.');
+      }
+    };
     window.addEventListener('zikron-deck-deleted', deleted);
-    return () => window.removeEventListener('zikron-deck-deleted', deleted);
+    window.addEventListener('zikron-browse-template', browseType);
+    window.addEventListener('zikron-template-changed', templateChanged);
+    return () => {
+      window.removeEventListener('zikron-deck-deleted', deleted);
+      window.removeEventListener('zikron-browse-template', browseType);
+      window.removeEventListener('zikron-template-changed', templateChanged);
+    };
   });
 
   $effect(() => {
@@ -861,7 +891,7 @@
         {#snippet leading()}<Icon name="cards_stack" />{/snippet}
       </ListItem>
     </ul>
-    {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Card Types',kind:'cardTypeId',icon:'article'}, {title:'Card State',kind:'reviewPhase',icon:'school'}, {title:'Tags',kind:'tag',icon:'label'}] as group}
+    {#each [{title:'Decks',kind:'deckId',icon:'cards_stack'}, {title:'Templates',kind:'templateId',icon:'list_alt'}, {title:'Card State',kind:'reviewPhase',icon:'school'}, {title:'Tags',kind:'tag',icon:'label'}] as group}
       <details open>
         <summary class="m3-layer"><Icon name={group.icon} />{group.title}<span class="filter-expand"><Icon name="expand_more" /></span></summary>
         <ul class="filter-list nested">
@@ -871,7 +901,7 @@
               {#snippet leading()}<span class="filter-item-icon"><Icon name="label_off" size={20}/></span>{/snippet}
             </ListItem>
           {/if}
-          {#each (group.kind === 'deckId' ? decks : group.kind === 'cardTypeId' ? types : group.kind === 'reviewPhase' ? phases : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
+          {#each (group.kind === 'deckId' ? decks : group.kind === 'templateId' ? types : group.kind === 'reviewPhase' ? phases : tags.map(tag => ({id:tag,name:tag}))) as item (item.id)}
             <ListItem headline={item.name || '(empty tag)'} aria-current={filter.kind === group.kind && filter.value === item.id ? 'true' : undefined}
               onclick={() => setFilter(group.kind as Filter['kind'],item.id)}>
               {#snippet leading()}
@@ -959,7 +989,7 @@
     <section class="browse-editor" aria-label="Card fields" aria-busy={detailLoading}>
       <header class="browse-toolbar">
         <div class="mobile-back"><Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={() => {mobileDetail=false;}}><Icon name="arrow_back"/></Button></div>
-        <span class="muted">{selected ? types.find(t => t.id === selected.cardTypeId)?.name : detailLoading ? 'Loading…' : 'Select a card'}</span>
+        <span class="muted">{selected ? types.find(t => t.id === selected.templateId)?.name : detailLoading ? 'Loading…' : 'Select a card'}</span>
         <div class="browse-tools">
           <Button variant="text" iconType="left" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/> Preview</Button>
           <Button variant="text" iconType="left" style="--m3c-primary: var(--m3c-error)" title="Delete card" aria-label="Delete card" disabled={!selected || busy || dirty} onclick={() => open('delete')}><Icon name="delete" size={20}/> Delete</Button>
@@ -1021,7 +1051,7 @@
     </form>
   {:else if modal === 'preview' && selected}
     <div class="preview-content">
-      {#each cardPresentation(types.find(type => type.id === selected?.cardTypeId)) as field (field.id)}
+      {#each cardPresentation(types.find(type => type.id === selected?.templateId)) as field (field.id)}
         <div class="card-field" class:answer={field.separator} class:preview-concealed={field.answer && !revealed}>
           <div class="card-html" dir="auto">{@html sanitize(fields[field.id] ?? '')}</div>
         </div>
@@ -1030,7 +1060,7 @@
   {:else if modal === 'add'}
     <form id="browse-add-form" class="form-stack" onsubmit={e => {e.preventDefault();void add();}}>
       <SelectOutlined label="Deck" width="100%" options={decks.map(deck => ({text:deck.name,value:deck.id}))} bind:value={addDeck} disabled={busy}/>
-      <SelectOutlined label="Card type" width="100%" options={types.map(type => ({text:type.name,value:type.id}))} bind:value={addType} disabled={busy} onchange={() => addFields={}}/>
+      <SelectOutlined label="Template" width="100%" options={types.map(type => ({text:type.name,value:type.id}))} bind:value={addType} disabled={busy} onchange={() => addFields={}}/>
       {#each addDefinitions as field (field.id)}
         <TextFieldOutlinedMultiline label={field.name} dir="auto" value={addFields[field.id] ?? ''} oninput={e => addFields[field.id]=e.currentTarget.value} disabled={busy} rows={3}/>
       {/each}

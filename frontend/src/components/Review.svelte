@@ -6,7 +6,7 @@
   import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
+  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
   type SessionEnd = 'finished' | 'manual';
@@ -24,7 +24,8 @@
   let decks = $state<Deck[]>([]);
   let counts = $state<Record<string, ReviewCounts> | null>(null);
   let countsVersion = 0;
-  let types = $state<Record<string, CardType>>({});
+  let types = $state<Record<string, Template>>({});
+  let presentedType = $state<Template | undefined>(undefined);
   let loading = $state(true);
   let loadFailed = $state(false);
   let view = $state<'decks' | 'study'>('decks');
@@ -69,7 +70,7 @@
   const card = $derived(session?.card ?? null);
   const entries = $derived.by(() => {
     if (!card) return [];
-    return cardPresentation(types[card.cardTypeId]).map(field => ({ ...field, html: card.fields[field.id] ?? '' }));
+    return cardPresentation(presentedType).map(field => ({ ...field, html: card.fields[field.id] ?? '' }));
   });
 
   function remainingNew(progress: ReviewCounts | null) {
@@ -214,13 +215,14 @@
     try {
       const next = await request<Card | null>('/api/decks/' + currentSession.deck.id + '/next-card');
       if (version !== cardVersion) return;
-      if (next && !types[next.cardTypeId]) {
-        const type = await request<CardType>('/api/card-types/' + next.cardTypeId);
+      if (next && !types[next.templateId]) {
+        const type = await request<Template>('/api/templates/' + next.templateId);
         if (version !== cardVersion) return;
-        types[next.cardTypeId] = type;
+        types[next.templateId] = type;
       }
       await loadSessionProgress(currentSession, version);
       if (version !== cardVersion) return;
+      presentedType = next ? types[next.templateId] : undefined;
       currentSession.card = next;
       currentSession.revealed = !!next && position?.revealed === true
         && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
@@ -284,9 +286,11 @@
       currentSession.revealed = false;
       intervals = [];
     } catch (error) {
-      reviewFailure = 'submission';
-      if (active) snackbar(message(error), { Refresh: () => { if (session === currentSession && reviewFailure === 'submission') refreshCard(); } }, true, 8000);
-      return;
+      if (currentSession.card) {
+        reviewFailure = 'submission';
+        if (active) snackbar(message(error), { Refresh: () => { if (session === currentSession && reviewFailure === 'submission') refreshCard(); } }, true, 8000);
+        return;
+      }
     } finally {
       submittingReview = false;
     }
@@ -478,11 +482,32 @@
         session.card = changed;
       }
     };
+    const templateChanged = (event: Event) => {
+      const {id, deleted} = (event as CustomEvent<{id: string; deleted: boolean}>).detail;
+      delete types[id];
+      if (!session || session.endReason !== null) return;
+      const removedCurrentCard = deleted && card?.templateId === id;
+      if (submittingReview) {
+        if (removedCurrentCard) {
+          session.card = null;
+          session.revealed = false;
+        }
+        return;
+      }
+      if (loadingCard || removedCurrentCard) {
+        resetReviewRequests();
+        void loadNextCard();
+      } else if (deleted) {
+        void loadSessionProgress(session, cardVersion);
+      }
+    };
+    window.addEventListener('zikron-template-changed', templateChanged);
     window.addEventListener('zikron-card-deleted', deleted);
     window.addEventListener('zikron-card-updated', updated);
     savedSession = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
     void loadDecks();
     return () => {
+      window.removeEventListener('zikron-template-changed', templateChanged);
       window.removeEventListener('zikron-card-deleted', deleted);
       window.removeEventListener('zikron-card-updated', updated);
     };

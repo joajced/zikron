@@ -7,7 +7,7 @@ namespace zikron::persistence {
 namespace {
 
 constexpr auto selectCard = R"sql(
-  SELECT id, deck_id, date_created, date_modified, card_type_id,
+  SELECT id, deck_id, date_created, date_modified, template_id,
          fields, tags, sort_field, review_phase, memory_state, due_date, last_review_date, learning_step
   FROM cards
 )sql";
@@ -18,15 +18,15 @@ void bindDate(SqliteStatement& statement, const int parameter, const std::option
 }
 
 std::string browseWhere(const cards::BrowseQuery& query, std::string_view search) {
-  if ((query.deckId && *query.deckId <= 0) || (query.cardTypeId && *query.cardTypeId <= 0)
-      || (query.deckId.has_value() + query.cardTypeId.has_value() + query.tag.has_value() + query.untagged + query.reviewPhase.has_value()) > 1
+  if ((query.deckId && *query.deckId <= 0) || (query.templateId && *query.templateId <= 0)
+      || (query.deckId.has_value() + query.templateId.has_value() + query.tag.has_value() + query.untagged + query.reviewPhase.has_value()) > 1
       || (query.reviewPhase && (*query.reviewPhase < review::ReviewPhase::New
                             || *query.reviewPhase > review::ReviewPhase::Review))) {
     throw std::invalid_argument{"Invalid Browse filter"};
   }
   std::string where;
   if (query.deckId) where = " WHERE deck_id=?1";
-  if (query.cardTypeId) where = " WHERE card_type_id=?1";
+  if (query.templateId) where = " WHERE template_id=?1";
   if (query.tag) where = " WHERE EXISTS (SELECT 1 FROM json_each(cards.tags) WHERE value=?1)";
   if (query.untagged) where = " WHERE json_array_length(cards.tags)=0";
   if (query.reviewPhase) where = " WHERE review_phase=?1";
@@ -42,7 +42,7 @@ std::string browseWhere(const cards::BrowseQuery& query, std::string_view search
 
 void bindBrowseFilter(SqliteStatement& statement, const cards::BrowseQuery& query, std::string_view search) {
   if (query.deckId) statement.bindInt64(1, *query.deckId);
-  if (query.cardTypeId) statement.bindInt64(1, *query.cardTypeId);
+  if (query.templateId) statement.bindInt64(1, *query.templateId);
   if (query.tag) statement.bindText(1, *query.tag);
   if (query.reviewPhase) statement.bindInt64(1, static_cast<std::int32_t>(*query.reviewPhase));
   if (!search.empty()) statement.bindText(3, search);
@@ -88,20 +88,20 @@ bool CardRepository::saveCard(cards::Card& card, const SqliteTransaction& transa
       lastError_ = "Deck does not exist";
       return false;
     }
-    auto type = database_.prepare("SELECT sort_field_id FROM card_types WHERE id=?1");
-    type.bindInt64(1, card.getCardTypeId());
+    auto type = database_.prepare("SELECT sort_field_id FROM templates WHERE id=?1");
+    type.bindInt64(1, card.getTemplateId());
     if (!type.step()) {
-      lastSaveError_ = SaveError::MissingCardType;
-      lastError_ = "Card type does not exist";
+      lastSaveError_ = SaveError::MissingTemplate;
+      lastError_ = "Template does not exist";
       return false;
     }
     const auto sortId = type.isNull(0) ? std::optional<Uuid>{}
       : Uuid::fromString(type.columnText(0));
-    const auto definitions = browse_search::orderedFields(database_, card.getCardTypeId());
+    const auto definitions = browse_search::orderedFields(database_, card.getTemplateId());
     for (const auto& id : card.getFields() | std::views::keys) {
       if (std::ranges::find(definitions, id) == definitions.end()) {
         lastSaveError_ = SaveError::InvalidField;
-        lastError_ = "Field does not belong to the card type";
+        lastError_ = "Field does not belong to the template";
         return false;
       }
     }
@@ -114,21 +114,21 @@ bool CardRepository::saveCard(cards::Card& card, const SqliteTransaction& transa
     {
       auto previous = database_.prepare(R"sql(
         SELECT sort_field FROM cards JOIN card_browse_text ON card_browse_text.card_id=cards.id
-        WHERE id=?1 AND card_type_id=?2 AND fields=?3
+        WHERE id=?1 AND template_id=?2 AND fields=?3
       )sql");
       previous.bindText(1, id);
-      previous.bindInt64(2, card.getCardTypeId());
+      previous.bindInt64(2, card.getTemplateId());
       previous.bindText(3, fields);
       if (previous.step()) cachedSortValue = previous.columnText(0);
     }
     auto sortValue = cachedSortValue ? *cachedSortValue : serialization::sortField(card.getFields(), sortId);
     auto statement = database_.prepare(R"sql(
-      INSERT INTO cards (id, deck_id, date_created, date_modified, card_type_id,
+      INSERT INTO cards (id, deck_id, date_created, date_modified, template_id,
                          fields, tags, sort_field, review_phase, memory_state, due_date, last_review_date, learning_step)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
       ON CONFLICT(id) DO UPDATE SET
         deck_id=excluded.deck_id, date_modified=excluded.date_modified,
-        card_type_id=excluded.card_type_id, fields=excluded.fields,
+        template_id=excluded.template_id, fields=excluded.fields,
         tags=excluded.tags, sort_field=excluded.sort_field, review_phase=excluded.review_phase,
         memory_state=excluded.memory_state, due_date=excluded.due_date,
         last_review_date=excluded.last_review_date, learning_step=excluded.learning_step
@@ -137,7 +137,7 @@ bool CardRepository::saveCard(cards::Card& card, const SqliteTransaction& transa
     statement.bindInt64(2, card.getDeckId());
     statement.bindInt64(3, card.getDateCreated().time_since_epoch().count());
     statement.bindInt64(4, card.getDateModified().time_since_epoch().count());
-    statement.bindInt64(5, card.getCardTypeId());
+    statement.bindInt64(5, card.getTemplateId());
     statement.bindText(6, fields);
     statement.bindText(7, serialization::write(serialization::tagsToJson(card.getTags())));
     statement.bindText(8, sortValue);
@@ -259,9 +259,9 @@ std::vector<cards::Card> CardRepository::findCardsByDeckId(std::int64_t deckId) 
   return findCards(sql.c_str(), deckId);
 }
 
-std::vector<cards::Card> CardRepository::findCardsByCardTypeId(std::int64_t cardTypeId) {
-  const auto sql = std::string{selectCard} + " WHERE card_type_id=?1 ORDER BY date_created, id";
-  return findCards(sql.c_str(), cardTypeId);
+std::vector<cards::Card> CardRepository::findCardsByTemplateId(std::int64_t templateId) {
+  const auto sql = std::string{selectCard} + " WHERE template_id=?1 ORDER BY date_created, id";
+  return findCards(sql.c_str(), templateId);
 }
 
 const std::string& CardRepository::getLastError() const noexcept {
@@ -310,7 +310,7 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
     {"dateModified", {"cards.date_modified"}},
     {"id", {"cards.id"}},
     {"deckName", {"decks.name COLLATE NOCASE"}},
-    {"cardTypeName", {"card_types.name COLLATE NOCASE"}},
+    {"templateName", {"templates.name COLLATE NOCASE"}},
     {"dateCreated", {"cards.date_created"}},
     {"reviewPhase", {"cards.review_phase"}},
     {"learningStep", {"cards.learning_step", true}},
@@ -329,12 +329,12 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   const auto& [expression, missingLast] = column->second;
   const auto sql = R"sql(
     SELECT cards.id, cards.sort_field, cards.due_date, cards.date_modified, COALESCE(card_browse_text.answer, ''),
-      cards.date_created, decks.name, card_types.name, cards.tags,
+      cards.date_created, decks.name, templates.name, cards.tags,
       cards.review_phase, cards.learning_step, cards.last_review_date, cards.memory_state,
-      cards.fields, cards.card_type_id, card_types.front_field_ids
+      cards.fields, cards.template_id, templates.front_field_ids
     FROM cards
     JOIN decks ON decks.id = cards.deck_id
-    JOIN card_types ON card_types.id = cards.card_type_id
+    JOIN templates ON templates.id = cards.template_id
     LEFT JOIN card_browse_text ON card_browse_text.card_id = cards.id
   )sql" + where + " ORDER BY " + std::string{expression}
     + (query.descending ? " DESC" : " ASC") + (missingLast ? " NULLS LAST" : "")
@@ -373,7 +373,7 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
       .dateModified = timestamp(3),
       .dateCreated = timestamp(5),
       .deckName = rows.columnText(6),
-      .cardTypeName = rows.columnText(7),
+      .templateName = rows.columnText(7),
       .tags = serialization::tagsFromJson(serialization::parse(rows.columnText(8))),
       .reviewPhase = static_cast<review::ReviewPhase>(rows.columnInt64(9)),
       .learningStep = rows.isNull(10) ? std::nullopt : std::optional{static_cast<std::int32_t>(rows.columnInt64(10))},

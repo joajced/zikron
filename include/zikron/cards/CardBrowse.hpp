@@ -6,7 +6,7 @@ namespace zikron::cards {
 
 struct BrowseQuery {
   std::optional<std::int64_t> deckId;
-  std::optional<std::int64_t> cardTypeId;
+  std::optional<std::int64_t> templateId;
   std::optional<std::string> tag;
   bool untagged{false};
   std::optional<review::ReviewPhase> reviewPhase;
@@ -25,7 +25,7 @@ struct CardSummary {
   TimestampSecs dateModified;
   TimestampSecs dateCreated;
   std::string deckName;
-  std::string cardTypeName;
+  std::string templateName;
   std::set<std::string> tags;
   review::ReviewPhase reviewPhase;
   std::optional<std::int32_t> learningStep;

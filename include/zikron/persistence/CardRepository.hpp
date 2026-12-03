@@ -12,7 +12,7 @@ class SqliteTransaction;
 
 class CardRepository {
 public:
-  enum class SaveError { None, MissingDeck, MissingCardType, InvalidField, Database };
+  enum class SaveError { None, MissingDeck, MissingTemplate, InvalidField, Database };
 
   // The database must outlive this repository.
   explicit CardRepository(SqliteDatabase& database) noexcept;
@@ -31,7 +31,7 @@ public:
   std::optional<cards::Card> findNextNewCard(std::int64_t deckId);
   // Ordered by creation timestamp, then UUID. Empty when no cards match.
   std::vector<cards::Card> findCardsByDeckId(std::int64_t deckId);
-  std::vector<cards::Card> findCardsByCardTypeId(std::int64_t cardTypeId);
+  std::vector<cards::Card> findCardsByTemplateId(std::int64_t templateId);
 
   std::map<std::int64_t, review::ReviewCounts> countCardsForReview(TimestampSecs dueBefore, std::optional<std::int64_t> deckId = std::nullopt);
   cards::CardPage browseCards(const cards::BrowseQuery& query);
