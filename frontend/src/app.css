@@ -90,6 +90,10 @@ main:focus { outline: none; }
 .deck-count { text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
 .deck-count.zero { color: var(--m3c-on-surface-variant); }
 .study-action, .custom-action { display: flex; justify-content: center; }
+.deck-done {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px;
+  color: var(--status-success); font-size: 14px; font-weight: 500;
+}
 .deck-menu { position: relative; display: flex; justify-content: center; }
 .context-menu { position: absolute; z-index: 10; right: 0; top: 48px; min-width: 200px; }
 .context-menu.opens-up { top: auto; bottom: 48px; }

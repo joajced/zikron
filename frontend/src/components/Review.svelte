@@ -591,9 +591,11 @@
                 </span>
               {/each}
               <div role="cell" class="study-action">
-                <Button variant="tonal" onclick={() => startSession(deck)}>
-                  Study now
-                </Button>
+                {#if remainingTotal(counts?.[deck.id] ?? null) === 0}
+                  <span class="deck-done"><Icon name="check" size={18} /> All done</span>
+                {:else}
+                  <Button variant="tonal" onclick={() => startSession(deck)}>Study now</Button>
+                {/if}
               </div>
               <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
               <div role="cell" class="deck-menu">

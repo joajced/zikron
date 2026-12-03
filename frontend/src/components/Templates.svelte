@@ -495,7 +495,7 @@
                           <Menu>
                             <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
                               onclick={() => fieldAction(() => nameField(field))}>
-                              <Icon name="edit" size={20}/> Rename
+                              <Icon name="text_fields_alt" size={20}/> Rename
                             </button>
                             <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
                               disabled={fields.length <= 1} onclick={() => fieldAction(() => removeField(field))}>
