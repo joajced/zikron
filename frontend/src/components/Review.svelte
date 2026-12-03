@@ -22,6 +22,8 @@
   };
   type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
   let decks = $state<Deck[]>([]);
+  const deckNameOrder = new Intl.Collator(undefined, { sensitivity: 'accent' });
+  const orderedDecks = $derived([...decks].sort((a, b) => deckNameOrder.compare(a.name, b.name)));
   let counts = $state<Record<string, ReviewCounts> | null>(null);
   let countsVersion = 0;
   let types = $state<Record<string, Template>>({});
@@ -577,7 +579,7 @@
         {:else if !decks.length}
           <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div>
         {:else}
-          {#each decks as deck (deck.id)}
+          {#each orderedDecks as deck (deck.id)}
             <div class="deck-grid deck-row" role="row">
               <div class="deck-name" role="cell">
                 <span class="deck-icon">
