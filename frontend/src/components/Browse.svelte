@@ -884,7 +884,7 @@
 </div>
 <div class="browse-layout" class:mobile-detail={mobileDetail && selectionCount === 1} class:filters-visible={showFilters}
   style:--browse-header-height={headerHeight + 'px'}>
-  <aside class="browse-filters" class:filters-open={showFilters} aria-label="Card filters">
+  <aside class="workspace-side-panel browse-filters" class:filters-open={showFilters} aria-label="Card filters">
     <h2 class="filter-title"><Icon name="filter_list" size={24}/> Filters</h2>
     <ul class="filter-list">
       <ListItem headline="All Cards" aria-current={filter.kind === 'all' ? 'true' : undefined} onclick={() => setFilter('all')}>

@@ -1,4 +1,3 @@
-.browse-workspace { --filter-width: clamp(264px, 20vw, 304px); margin-left: calc(var(--sidebar-width) + var(--filter-width)); }
 main.browse-active { max-width: var(--content-width); }
 main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; }
 .browse-summary { flex: 0 0 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 40px; }
@@ -19,12 +18,7 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 }
 .browse-search-bar input::placeholder { color: var(--m3c-on-surface-variant); opacity: 1; }
 .browse-layout { min-width: 0; }
-.browse-filters, .browse-list, .browse-editor { background: var(--m3c-surface-container-low); border: 1px solid var(--m3c-outline-variant); border-radius: 12px; min-width: 0; min-height: 0; }
-.browse-filters {
-  position: fixed; inset: 0 auto 0 var(--sidebar-width); width: var(--filter-width);
-  padding: 24px 8px 16px; overflow: auto; border: 0; border-right: 1px solid var(--m3c-outline-variant);
-  border-radius: 0; z-index: 19;
-}
+.browse-list, .browse-editor { background: var(--m3c-surface-container-low); border: 1px solid var(--m3c-outline-variant); border-radius: 12px; min-width: 0; min-height: 0; }
 .filter-title { display: flex; align-items: center; gap: 12px; font-size: 20px; line-height: 28px; margin: 0 16px 20px; }
 .filter-list { list-style: none; margin: 0; padding: 0; }
 .filter-list button { width: 100%; text-align: start; border-radius: 28px; min-height: 56px; }
@@ -126,12 +120,11 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .preview-concealed { visibility: hidden; }
 .mobile-filters, .mobile-back { display: none; }
 @media (max-width: 1000px) {
-  .browse-workspace { margin-left: var(--sidebar-width); }
   .browse-layout, .browse-main { display: block; }
   .browse-editor { display: none; }
   .mobile-detail .browse-editor { display: flex; }
   .mobile-detail .browse-list { display: none; }
-  .browse-filters { display: none; position: static; width: auto; padding: 16px 8px; border: 1px solid var(--m3c-outline-variant); border-radius: 12px; }
+  .browse-filters { display: none; }
   .browse-filters.filters-open { display: block; }
   .browse-layout.filters-visible .browse-main { display: none; }
   .browse-list { height: clamp(240px, calc(100dvh - var(--navigation-height) - var(--workspace-top) - var(--browse-header-height) - 24px), 640px); }

@@ -13,6 +13,7 @@ import iconCheckBox from '@ktibow/iconset-material-symbols/check-box';
 import iconCheckBoxOutlineBlank from '@ktibow/iconset-material-symbols/check-box-outline-blank';
 import iconChevronRight from '@ktibow/iconset-material-symbols/chevron-right';
 import iconClose from '@ktibow/iconset-material-symbols/close';
+import iconContentCopy from '@ktibow/iconset-material-symbols/content-copy-outline';
 import iconDarkMode from '@ktibow/iconset-material-symbols/dark-mode-outline';
 import iconDatabaseSearch from '@ktibow/iconset-material-symbols/database-search-outline';
 import iconDatabaseSearchFilled from '@ktibow/iconset-material-symbols/database-search';
@@ -39,6 +40,7 @@ import iconSchool from '@ktibow/iconset-material-symbols/school-outline';
 import iconSearch from '@ktibow/iconset-material-symbols/search';
 import iconSettings from '@ktibow/iconset-material-symbols/settings-outline';
 import iconSettingsFilled from '@ktibow/iconset-material-symbols/settings';
+import iconTextFieldsAlt from '@ktibow/iconset-material-symbols/text-fields-alt';
 import iconViewColumn from '@ktibow/iconset-material-symbols/view-column-outline';
 import iconVisibility from '@ktibow/iconset-material-symbols/visibility-outline';
 
@@ -56,6 +58,7 @@ const icons: Record<string, typeof iconAdd> = {
   check_box_outline_blank: iconCheckBoxOutlineBlank,
   chevron_right: iconChevronRight,
   close: iconClose,
+  content_copy: iconContentCopy,
   dark_mode: iconDarkMode,
   database_search: iconDatabaseSearch,
   delete: iconDelete,
@@ -79,6 +82,7 @@ const icons: Record<string, typeof iconAdd> = {
   school: iconSchool,
   search: iconSearch,
   settings: iconSettings,
+  text_fields_alt: iconTextFieldsAlt,
   view_column: iconViewColumn,
   visibility: iconVisibility,
 };

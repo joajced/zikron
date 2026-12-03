@@ -41,7 +41,7 @@
 <a class="skip-link" href="#main-content">Skip to content</a>
 <div class="app-shell" style:--measured-navigation-height={navigationHeight ? navigationHeight + "px" : null}>
   <Sidebar {active} {theme} bind:height={navigationHeight} toggleTheme={() => { theme = theme === 'dark' ? 'light' : 'dark'; }} />
-  <div class="workspace" class:browse-workspace={active === 'browse'}>
+  <div class="workspace" class:has-side-panel={active === 'browse' || active === 'templates'}>
     <main class:browse-active={active === 'browse'} id="main-content" tabindex="-1">
       <!-- Keep Review mounted: tab navigation must not discard the current session. -->
       <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} /></div>
