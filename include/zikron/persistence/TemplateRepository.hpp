@@ -5,6 +5,7 @@
 namespace zikron::persistence {
 
 class SqliteDatabase;
+class SqliteTransaction;
 
 class TemplateRepository {
 public:
@@ -21,6 +22,7 @@ public:
   FieldCounts countFieldContent(std::int64_t id, const std::vector<Uuid>& fields);
   std::map<std::int64_t, std::int64_t> countCardsByTemplate();
   std::optional<cards::Template> findTemplateById(std::int64_t id);
+  std::optional<cards::Template> findTemplateById(std::int64_t id, const SqliteTransaction& transaction);
   std::vector<cards::Template> findAllTemplates();
   bool deleteTemplate(std::int64_t id, std::optional<std::int64_t> expectedCardCount = {},
                       std::string_view revision = {});

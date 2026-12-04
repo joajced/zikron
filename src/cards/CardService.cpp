@@ -1,6 +1,19 @@
 #include <zikron/cards/CardService.hpp>
+#include <zikron/persistence/SqliteDatabase.hpp>
 
 namespace zikron::cards {
+
+namespace {
+
+void validateFieldsFor(const Template& type, const std::map<Uuid, std::string>& fields) {
+  for (const auto& [fieldId, value] : fields) {
+    if (std::ranges::none_of(type.getFieldDefinitions(), [&](const auto& field) { return field.id == fieldId; })) {
+      throw std::invalid_argument{"Field does not belong to the template"};
+    }
+  }
+}
+
+}
 
 CardService::CardService(persistence::CardRepository& repository, persistence::TemplateRepository& templates) noexcept
   : repository_{repository}
@@ -11,11 +24,7 @@ void CardService::validateFields(std::int64_t templateId,
                                  const std::map<Uuid, std::string>& fields) {
   const auto type = templates_.findTemplateById(templateId);
   if (!type) throw std::out_of_range{"Template does not exist"};
-  for (const auto& [fieldId, value] : fields) {
-    if (std::ranges::none_of(type->getFieldDefinitions(), [&](const auto& field) { return field.id == fieldId; })) {
-      throw std::invalid_argument{"Field does not belong to the template"};
-    }
-  }
+  validateFieldsFor(*type, fields);
 }
 
 void CardService::saveCard(Card& card) {
@@ -52,6 +61,55 @@ Card CardService::createCard(std::int64_t deckId, std::int64_t templateId,
   card.setTags(std::move(tags));
   saveCard(card);
   return card;
+}
+
+std::vector<std::size_t> CardService::previewImport(const CardImport& batch) {
+  return findImportDuplicates(batch, templates_.findTemplateById(batch.templateId));
+}
+
+std::vector<std::size_t> CardService::findImportDuplicates(const CardImport& batch,
+                                                           const std::optional<Template>& type) {
+  if (batch.rows.empty()) throw std::invalid_argument{"There are no cards to import."};
+  if (!type) throw std::out_of_range{"Template does not exist"};
+  if (type->getRevision() != batch.templateRevision) {
+    throw TemplateConflict{"The template changed. Reopen the import dialog and check the mapping."};
+  }
+  const auto& definitions = type->getFieldDefinitions();
+  if (definitions.empty()) throw std::invalid_argument{"The template needs at least one field."};
+  const auto& firstId = definitions.front().id;
+  std::vector<std::string_view> values;
+  values.reserve(batch.rows.size());
+  for (const auto& row : batch.rows) {
+    validateFieldsFor(*type, row.fields);
+    const auto first = row.fields.find(firstId);
+    values.push_back(first == row.fields.end() ? std::string_view{} : std::string_view{first->second});
+    if (row.tags.contains("")) throw std::invalid_argument{"Tags must be nonempty."};
+  }
+  return repository_.findImportDuplicates(batch.deckId, batch.templateId, firstId, values);
+}
+
+std::size_t CardService::importCards(const CardImport& batch, const std::vector<std::size_t>& duplicates,
+                                    const std::set<std::size_t>& allowedDuplicates) {
+  if (!std::ranges::includes(duplicates, allowedDuplicates)) {
+    throw std::invalid_argument{"Only flagged rows can be included as duplicates."};
+  }
+  auto transaction = repository_.beginTransaction();
+  if (findImportDuplicates(batch, templates_.findTemplateById(batch.templateId, transaction)) != duplicates) {
+    throw TemplateConflict{"The matching cards changed. Preview the import again."};
+  }
+
+  std::size_t created{};
+  for (std::size_t i = 0; i < batch.rows.size(); ++i) {
+    if (std::ranges::binary_search(duplicates, i) && !allowedDuplicates.contains(i)) continue;
+    const auto& row = batch.rows[i];
+    Card card{batch.deckId, batch.templateId};
+    card.setFields(row.fields);
+    card.setTags(row.tags);
+    saveCard(card, transaction);
+    ++created;
+  }
+  transaction.commit();
+  return created;
 }
 
 Card CardService::getCardById(const Uuid& cardId) {

@@ -38,6 +38,9 @@ public:
   ADD_METHOD_TO(ApiController::confirmCardDeletion, "/api/cards/bulk-delete", drogon::Post);
   ADD_METHOD_TO(ApiController::addTagsToCards,      "/api/cards/bulk-tags", drogon::Post);
 
+  ADD_METHOD_TO(ApiController::previewCardImport, "/api/cards/import/preview", drogon::Post);
+  ADD_METHOD_TO(ApiController::confirmCardImport, "/api/cards/import", drogon::Post);
+
   /* Templates */
 
   ADD_METHOD_TO(ApiController::getAllTemplates,       "/api/templates", drogon::Get);
@@ -103,6 +106,8 @@ public:
   void prepareCardDeletion(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void confirmCardDeletion(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void addTagsToCards(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void previewCardImport(const drogon::HttpRequestPtr& request, Callback&& callback) const;
+  void confirmCardImport(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getAllTemplates(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void createTemplate(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getTemplate(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
@@ -144,6 +149,16 @@ private:
 
   // Accessed only by operations on the API worker.
   mutable std::deque<PendingCardDeletion> pendingCardDeletions_;
+
+  struct PendingCardImport {
+    std::string token;
+    cards::CardImport batch;
+    std::vector<std::size_t> duplicates;
+    std::chrono::steady_clock::time_point expiresAt;
+    std::optional<Json::Value> result;
+  };
+
+  mutable std::deque<PendingCardImport> pendingCardImports_;
 
   cards::CardService& cardService_;
   decks::DeckService& deckService_;

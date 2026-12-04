@@ -61,6 +61,46 @@ CardRepository::CardRepository(SqliteDatabase& database) noexcept
   , lastSaveError_{SaveError::None}
 {}
 
+SqliteTransaction CardRepository::beginTransaction() {
+  return database_.beginTransaction();
+}
+
+std::vector<std::size_t> CardRepository::findImportDuplicates(
+    std::int64_t deckId, std::int64_t templateId, const Uuid& fieldId,
+    std::span<const std::string_view> values) {
+  std::vector<std::string> keys;
+  keys.reserve(values.size());
+  for (const auto value : values) {
+    auto key = serialization::plainFieldText(value);
+    if (key.empty()) throw std::invalid_argument{"Each imported card needs text in the template's first field."};
+    keys.push_back(std::move(key));
+  }
+  std::unordered_set<std::string_view> remaining{keys.begin(), keys.end()};
+  std::unordered_set<std::string_view> seen;
+  auto stored = database_.prepare(R"sql(
+    SELECT json_extract(fields, ?3) FROM cards
+    WHERE deck_id=?1 AND template_id=?2
+  )sql");
+  stored.bindInt64(1, deckId);
+  stored.bindInt64(2, templateId);
+  stored.bindText(3, "$." + fieldId.toString());
+  while (!remaining.empty() && stored.step()) {
+    if (stored.isNull(0)) continue;
+    const auto key = serialization::plainFieldText(stored.columnText(0));
+    const auto match = remaining.find(key);
+    if (match != remaining.end()) {
+      seen.insert(*match);
+      remaining.erase(match);
+    }
+  }
+
+  std::vector<std::size_t> duplicates;
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    if (!seen.insert(keys[i]).second) duplicates.push_back(i);
+  }
+  return duplicates;
+}
+
 bool CardRepository::saveCard(cards::Card& card) {
   auto previousSortField = card.getSortField();
   try {

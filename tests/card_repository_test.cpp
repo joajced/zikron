@@ -90,6 +90,35 @@ TEST_F(CardRepositoryTest, SavePersistsIdentityAndUpdatesWithoutDuplicates) {
   EXPECT_EQ(query("SELECT date_modified FROM cards"), "123");
 }
 
+TEST_F(CardRepositoryTest, ImportRechecksDuplicatesAndRollsBackTheWholeBatch) {
+  zikron::persistence::TemplateRepository templates{*database_};
+  zikron::cards::CardService service{*repository_, templates};
+  const auto basic = templates.findTemplateById(1);
+  ASSERT_TRUE(basic);
+  const auto front = basic->getFieldDefinitions().front().id;
+  const zikron::cards::CardImport batch{1, 1, basic->getRevision(), {
+    {{{front, "<b>Morgen</b>"}}, {"vocabulary"}},
+    {{{front, "Abend"}}, {}},
+    {{{front, "Morgen"}}, {}}
+  }};
+
+  const auto duplicates = service.previewImport(batch);
+  EXPECT_EQ(duplicates, (std::vector<std::size_t>{2}));
+  EXPECT_EQ(query("SELECT count(*) FROM cards"), "0");
+
+  ASSERT_EQ(sqlite3_exec(inspection_,
+    "CREATE TRIGGER reject_import BEFORE INSERT ON cards WHEN NEW.sort_field='Abend' "
+    "BEGIN SELECT RAISE(ABORT, 'forced import failure'); END", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_THROW(service.importCards(batch, duplicates, {}), std::runtime_error);
+  EXPECT_EQ(query("SELECT count(*) FROM cards"), "0");
+
+  ASSERT_EQ(sqlite3_exec(inspection_, "DROP TRIGGER reject_import", nullptr, nullptr, nullptr), SQLITE_OK);
+  EXPECT_EQ(service.importCards(batch, duplicates, {}), 2u);
+  EXPECT_EQ(query("SELECT count(*) FROM cards WHERE review_phase=0 AND due_date IS NULL"), "2");
+  EXPECT_EQ(query("SELECT count(*) FROM cards WHERE tags='[\"vocabulary\"]'"), "1");
+  EXPECT_THROW(service.importCards(batch, duplicates, {}), zikron::cards::TemplateConflict);
+}
+
 TEST_F(CardRepositoryTest, ReviewPhasesSurviveReopeningAndContentEdits) {
   using zikron::review::ReviewPhase;
   zikron::cards::Card card{1, 1};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <zikron/cards/CardImport.hpp>
 #include <zikron/persistence/CardRepository.hpp>
 #include <zikron/persistence/TemplateRepository.hpp>
 
@@ -14,6 +15,9 @@ public:
    */
   Card createCard(std::int64_t deckId, std::int64_t templateId,
                   std::map<Uuid, std::string> fields, std::set<std::string> tags);
+  std::vector<std::size_t> previewImport(const CardImport& batch);
+  std::size_t importCards(const CardImport& batch, const std::vector<std::size_t>& duplicates,
+                          const std::set<std::size_t>& allowedDuplicates);
   std::map<std::int64_t, review::ReviewCounts> getReviewCounts(TimestampSecs dueBefore, std::optional<std::int64_t> deckId = std::nullopt);
   CardPage browseCards(const BrowseQuery& query);
   void deleteCard(const Uuid& id);
@@ -36,6 +40,7 @@ public:
                          std::set<std::string> tags);
 
 private:
+  std::vector<std::size_t> findImportDuplicates(const CardImport& batch, const std::optional<Template>& type);
   void checkSaveResult(bool saved) const;
   void validateFields(std::int64_t templateId, const std::map<Uuid, std::string>& fields);
 

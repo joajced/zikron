@@ -377,6 +377,72 @@ void ApiController::addTagsToCards(const drogon::HttpRequestPtr& request, Callba
   });
 }
 
+void ApiController::previewCardImport(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["rows"].isArray() || !body["templateRevision"].isString()) {
+      throw std::invalid_argument{"Expected import rows and a template revision."};
+    }
+    cards::CardImport batch{
+      readId(body, "deckId"), readId(body, "templateId"), body["templateRevision"].asString(), {}
+    };
+    deckService_.getDeckById(batch.deckId);
+    batch.rows.reserve(body["rows"].size());
+    for (const auto& row : body["rows"]) {
+      requireObject(row);
+      batch.rows.push_back({readFields(row["fields"]), readTags(row["tags"])});
+    }
+    auto duplicates = cardService_.previewImport(batch);
+    Json::Value result;
+    result["duplicates"] = Json::Value{Json::arrayValue};
+    for (const auto row : duplicates) result["duplicates"].append(Json::UInt64{row});
+    const auto token = Uuid::generateV4().toString();
+    result["token"] = token;
+
+    const auto now = std::chrono::steady_clock::now();
+    std::erase_if(pendingCardImports_, [now](const auto& entry) { return entry.expiresAt <= now; });
+    constexpr std::size_t maximumPendingImports{16};
+    if (pendingCardImports_.size() == maximumPendingImports) pendingCardImports_.pop_front();
+    pendingCardImports_.push_back({token, std::move(batch), std::move(duplicates), now + std::chrono::minutes{10}, {}});
+    return result;
+  });
+}
+
+void ApiController::confirmCardImport(const drogon::HttpRequestPtr& request, Callback&& callback) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
+    requireObject(body);
+    if (!body["token"].isString() || !body["allowDuplicates"].isArray()) {
+      throw std::invalid_argument{"Expected an import token and duplicate selections."};
+    }
+    const auto now = std::chrono::steady_clock::now();
+    std::erase_if(pendingCardImports_, [now](const auto& entry) { return entry.expiresAt <= now; });
+    const auto pending = std::ranges::find(pendingCardImports_, body["token"].asString(), &PendingCardImport::token);
+    if (pending == pendingCardImports_.end()) {
+      throw std::out_of_range{"This import preview expired. Preview the import again."};
+    }
+    if (pending->result) return *pending->result;
+
+    std::set<std::size_t> allowed;
+    for (const auto& row : body["allowDuplicates"]) {
+      if (!row.isUInt64() || row.asUInt64() >= pending->batch.rows.size()) {
+        throw std::invalid_argument{"Invalid duplicate row index."};
+      }
+      allowed.insert(static_cast<std::size_t>(row.asUInt64()));
+    }
+    Json::Value result;
+    result["created"] = Json::UInt64{0};
+    result["skipped"] = Json::UInt64{0};
+    deckService_.getDeckById(pending->batch.deckId);
+    const auto created = cardService_.importCards(pending->batch, pending->duplicates, allowed);
+    result["created"] = Json::UInt64{created};
+    result["skipped"] = Json::UInt64{pending->batch.rows.size() - created};
+    pending->result.emplace(result);
+    pending->batch.rows.clear();
+    pending->duplicates.clear();
+    return result;
+  });
+}
+
 void ApiController::getCardIntervals(const drogon::HttpRequestPtr&, Callback&& callback, std::string id) const {
   enqueue(std::move(callback), drogon::k200OK, [this, id = std::move(id)] {
     const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());

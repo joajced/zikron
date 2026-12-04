@@ -160,15 +160,20 @@ bool TemplateRepository::saveTemplate(cards::Template& definition, const FieldCo
 
 std::optional<cards::Template> TemplateRepository::findTemplateById(std::int64_t id) {
   auto transaction = database_.beginTransaction();
+  auto result = findTemplateById(id, transaction);
+  transaction.commit();
+  return result;
+}
+
+std::optional<cards::Template> TemplateRepository::findTemplateById(std::int64_t id,
+                                                                   const SqliteTransaction& transaction) {
+  transaction.requireActiveFor(database_);
   auto type = database_.prepare(R"sql(
     SELECT t.id, t.name, t.sort_field_id, t.front_field_ids, m.built_in_key IS NOT NULL, COALESCE(m.revision, '')
     FROM templates t LEFT JOIN template_metadata m ON m.template_id=t.id WHERE t.id=?1
   )sql");
   type.bindInt64(1, id);
-  if (!type.step()) {
-    transaction.commit();
-    return std::nullopt;
-  }
+  if (!type.step()) return std::nullopt;
   const auto sortId = type.isNull(2) ? std::optional<Uuid>{} : Uuid::fromString(type.columnText(2));
   std::vector<cards::FieldDefinition> definitions;
   auto fields = database_.prepare(
@@ -178,10 +183,8 @@ std::optional<cards::Template> TemplateRepository::findTemplateById(std::int64_t
   std::vector<Uuid> frontFields;
   const auto frontJson = serialization::parse(type.columnText(3));
   for (const auto& id : frontJson) frontFields.push_back(Uuid::fromString(id.asString()));
-  cards::Template result{type.columnInt64(0), type.columnText(1), std::move(definitions), sortId, std::move(frontFields),
-                         type.columnInt64(4) != 0, type.columnText(5)};
-  transaction.commit();
-  return result;
+  return cards::Template{type.columnInt64(0), type.columnText(1), std::move(definitions), sortId,
+                         std::move(frontFields), type.columnInt64(4) != 0, type.columnText(5)};
 }
 
 TemplateRepository::FieldCounts TemplateRepository::countFieldContent(std::int64_t id, const std::vector<Uuid>& fields) {

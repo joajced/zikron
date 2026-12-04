@@ -6,6 +6,7 @@
   import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
+  import CsvImportDialog from './CsvImportDialog.svelte';
   import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
@@ -56,6 +57,7 @@
   let loadingOptions = $state(false);
   let optionsVersion = 0;
   let dialogOpen = $state(false);
+  let importOpen = $state(false);
   const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'options' ? 'Deck options' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
   const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learning', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
   const cardPhases = [
@@ -557,7 +559,7 @@
   <h1 class="sr-only">Review</h1>
   <div class="page-header review-page-actions">
     <div class="page-actions overview-actions">
-      <Button variant="outlined" iconType="left" disabled title="File import is not available yet"><Icon name="download" size={20} /> Import file</Button>
+      <Button variant="outlined" iconType="left" onclick={() => { importOpen = true; }}><Icon name="download" size={20} /> Import file</Button>
       <Button iconType="left" onclick={() => openDialog('deck')}><Icon name="add" size={20} /> Create deck</Button>
     </div>
   </div>
@@ -713,6 +715,10 @@
       </footer>
     {/if}
   </section>
+{/if}
+
+{#if importOpen}
+  <CsvImportDialog onClose={() => { importOpen = false; }} onImported={loadCounts} />
 {/if}
 
 <Dialog id="review-dialog" headline={dialogTitle} aria-label={dialogTitle} bind:open={dialogOpen} closedby="closerequest"

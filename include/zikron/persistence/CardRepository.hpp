@@ -23,6 +23,9 @@ public:
   // Inserts or updates by UUID. Returns false on a SQLite or serialization error.
   bool saveCard(zikron::cards::Card& card);
   bool saveCard(zikron::cards::Card& card, const SqliteTransaction& transaction);
+  SqliteTransaction beginTransaction();
+  std::vector<std::size_t> findImportDuplicates(std::int64_t deckId, std::int64_t templateId,
+                                                const Uuid& fieldId, std::span<const std::string_view> values);
   std::optional<cards::Card> findCardById(const Uuid& id);
   std::optional<cards::Card> findNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
                                                 TimestampSecs dueThrough, bool allowReviews);

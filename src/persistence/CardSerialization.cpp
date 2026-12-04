@@ -142,12 +142,10 @@ review::MemoryState memoryFromJson(const Json::Value& value) {
   return state;
 }
 
-std::string sortField(const std::map<Uuid, std::string>& fields, std::optional<Uuid> fieldId) {
-  if (!fieldId) return {};
-  const auto field = fields.find(*fieldId);
-  if (field == fields.end() || field->second.empty()) return {};
+std::string plainFieldText(std::string_view value) {
+  if (value.empty()) return {};
   std::string html;
-  for (const char ch : field->second) {
+  for (const char ch : value) {
     if (ch == '\0') html += "\xEF\xBF\xBD";
     else html += ch;
   }
@@ -161,6 +159,12 @@ std::string sortField(const std::map<Uuid, std::string>& fields, std::optional<U
   std::string text;
   appendText(xmlDocGetRootElement(document.get()), text);
   return normalizeWhitespace(text);
+}
+
+std::string sortField(const std::map<Uuid, std::string>& fields, std::optional<Uuid> fieldId) {
+  if (!fieldId) return {};
+  const auto field = fields.find(*fieldId);
+  return field == fields.end() ? std::string{} : plainFieldText(field->second);
 }
 
 }
