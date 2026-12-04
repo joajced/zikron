@@ -85,14 +85,14 @@
     return progress ? (remainingNew(progress) ?? 0) + (remainingDue(progress) ?? 0) : null;
   }
   function countText(value: number | null) { return value === null ? '–' : value.toLocaleString(); }
-  function fraction(completed: number, total: number | null) {
-    return completed.toLocaleString() + '/' + countText(total);
+  function fraction(completed: number, total: number) {
+    return total === 0 ? countText(null) : completed.toLocaleString() + '/' + countText(total);
   }
   function dailyCount(progress: ReviewCounts | undefined, key: 'newCards' | 'learning' | 'due') {
-    if (!progress) return '–';
+    if (!progress) return countText(null);
     if (key === 'newCards') return fraction(progress.newCompleted, progress.newTotal);
     if (key === 'due') return fraction(progress.dueCompleted, progress.dueTotal);
-    return countText(progress.learning);
+    return countText(progress.learning || null);
   }
   function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong.'; }
 
