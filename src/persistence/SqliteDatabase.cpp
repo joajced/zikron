@@ -181,7 +181,7 @@ SqliteTransaction SqliteDatabase::beginTransaction() {
 
 void SqliteDatabase::initializeSchema() {
   auto transaction = beginTransaction();
-  constexpr std::int64_t schemaVersion = 11;
+  constexpr std::int64_t schemaVersion = 13;
   const auto verifyAndCommit = [&] {
     auto check = prepare("PRAGMA foreign_key_check");
     if (check.step()) throw std::runtime_error{"Database schema contains invalid foreign keys"};
@@ -196,6 +196,27 @@ void SqliteDatabase::initializeSchema() {
   if (version == schemaVersion) {
     transaction.commit();
     return;
+  }
+  // Use the current table names for all subsequent data backfills.
+  if (version > 0 && version < schemaVersion) {
+    const bool usesLegacyNames = prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='card_types'").step();
+    if (usesLegacyNames) {
+      execute(R"sql(
+        ALTER TABLE card_types RENAME TO templates;
+        ALTER TABLE card_type_fields RENAME TO template_fields;
+        ALTER TABLE template_fields RENAME COLUMN card_type_id TO template_id;
+        ALTER TABLE cards RENAME COLUMN card_type_id TO template_id;
+        DROP INDEX cards_card_type_id;
+        CREATE INDEX cards_template_id ON cards(template_id, date_created, id);
+      )sql");
+      if (version == 12) {
+        execute(R"sql(
+          ALTER TABLE card_type_metadata RENAME TO template_metadata;
+          ALTER TABLE template_metadata RENAME COLUMN card_type_id TO template_id;
+        )sql");
+      }
+    }
   }
   if (version == 1) {
     execute(R"sql(
@@ -237,7 +258,7 @@ void SqliteDatabase::initializeSchema() {
   }
   if (version == 5) {
     execute(R"sql(
-      ALTER TABLE card_types ADD COLUMN front_field_ids TEXT NOT NULL DEFAULT '[]'
+      ALTER TABLE templates ADD COLUMN front_field_ids TEXT NOT NULL DEFAULT '[]'
         CHECK (json_valid(front_field_ids) AND json_type(front_field_ids) = 'array');
       PRAGMA user_version = 6;
     )sql");
@@ -335,12 +356,46 @@ void SqliteDatabase::initializeSchema() {
       PRAGMA user_version = 11;
     )sql");
     browse_search::refresh(*this);
+    version = 11;
+  }
+  if (version == 11) {
+    execute(R"sql(
+      CREATE TABLE IF NOT EXISTS template_metadata (
+        template_id INTEGER PRIMARY KEY REFERENCES templates(id) ON DELETE CASCADE,
+        built_in_key TEXT UNIQUE,
+        revision TEXT NOT NULL DEFAULT ''
+      );
+    )sql");
+    auto builtIn = prepare("SELECT 1 FROM template_metadata WHERE built_in_key='basic'");
+    if (!builtIn.step()) {
+      // Only adopt the original starter layout. Preserve edited types as custom types.
+      auto adopted = prepare(R"sql(
+        INSERT INTO template_metadata (template_id, built_in_key)
+        SELECT t.id, 'basic' FROM templates t
+        JOIN template_fields f ON f.template_id=t.id AND f.position=0 AND f.name='Front'
+        JOIN template_fields b ON b.template_id=t.id AND b.position=1 AND b.name='Back'
+        WHERE t.id=1 AND t.name='Basic' AND t.sort_field_id=f.id
+          AND t.front_field_ids IN ('[]', json_array(f.id))
+          AND (SELECT COUNT(*) FROM template_fields WHERE template_id=t.id)=2
+        ON CONFLICT(template_id) DO UPDATE SET built_in_key=excluded.built_in_key
+      )sql");
+      adopted.execute();
+      if (!changedRows()) {
+        auto starter = prepare("INSERT INTO templates (name) VALUES ('Basic')");
+        starter.execute();
+        seedBasicTemplate(lastInsertId());
+      }
+    }
+    version = 12;
+  }
+  if (version == 12) {
+    execute("PRAGMA user_version = 13");
     verifyAndCommit();
     return;
   }
   auto existing = prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
   if (version != 0 || existing.step()) {
-    throw std::runtime_error{"Incompatible database schema; expected version 11"};
+    throw std::runtime_error{"Incompatible database schema; expected version 13"};
   }
   execute(schemaSql);
   {
@@ -351,24 +406,33 @@ void SqliteDatabase::initializeSchema() {
   execute(R"sql(
     INSERT INTO decks (id, name, date_created, date_modified, deck_options_group_id)
     VALUES (1, 'Default', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER), 1);
-    INSERT INTO card_types (id, name) VALUES (1, 'Basic');
+    INSERT INTO templates (id, name) VALUES (1, 'Basic');
   )sql");
+  seedBasicTemplate(1);
+  verifyAndCommit();
+}
+
+void SqliteDatabase::seedBasicTemplate(std::int64_t typeId) {
   std::optional<Uuid> frontId;
   std::int64_t position = 0;
   for (const auto name : {"Front", "Back"}) {
     const auto id = Uuid::generateV4();
     if (!frontId) frontId = id;
     auto field = prepare(
-      "INSERT INTO card_type_fields (id, card_type_id, name, position) VALUES (?1, 1, ?2, ?3)");
+      "INSERT INTO template_fields (id, template_id, name, position) VALUES (?1, ?2, ?3, ?4)");
     field.bindText(1, id.toString());
-    field.bindText(2, name);
-    field.bindInt64(3, position++);
+    field.bindInt64(2, typeId);
+    field.bindText(3, name);
+    field.bindInt64(4, position++);
     field.execute();
   }
-  auto selectFront = prepare("UPDATE card_types SET sort_field_id=?1 WHERE id=1");
+  auto selectFront = prepare("UPDATE templates SET sort_field_id=?1 WHERE id=?2");
   selectFront.bindText(1, frontId->toString());
+  selectFront.bindInt64(2, typeId);
   selectFront.execute();
-  verifyAndCommit();
+  auto mark = prepare("INSERT INTO template_metadata (template_id, built_in_key) VALUES (?1, 'basic')");
+  mark.bindInt64(1, typeId);
+  mark.execute();
 }
 void SqliteDatabase::execute(const char* sql) {
   if (sqlite3_exec(connection_.get(), sql, nullptr, nullptr, nullptr) != SQLITE_OK) {

@@ -4,22 +4,22 @@ using Clock = std::chrono::system_clock;
 
 namespace zikron::cards {
 
-Card::Card(std::int64_t deckId, std::int64_t cardTypeId)
+Card::Card(std::int64_t deckId, std::int64_t templateId)
   : id_{Uuid::generateV4()}
   , deckId_{deckId}
   , dateCreated_{std::chrono::floor<std::chrono::seconds>(Clock::now())}
   , dateModified_{dateCreated_}
-  , cardTypeId_{cardTypeId}
+  , templateId_{templateId}
   , reviewPhase_{review::ReviewPhase::New}
 {}
 
-Card::Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
+Card::Card(Uuid id, std::int64_t deckId, std::int64_t templateId,
            TimestampSecs dateCreated, TimestampSecs dateModified)
   : id_{id}
   , deckId_{deckId}
   , dateCreated_{dateCreated}
   , dateModified_{dateModified}
-  , cardTypeId_{cardTypeId}
+  , templateId_{templateId}
   , reviewPhase_{review::ReviewPhase::New}
 {}
 
@@ -39,8 +39,8 @@ TimestampSecs Card::getDateModified() const noexcept {
   return dateModified_;
 }
 
-std::int64_t Card::getCardTypeId() const noexcept {
-  return cardTypeId_;
+std::int64_t Card::getTemplateId() const noexcept {
+  return templateId_;
 }
 
 const std::map<Uuid, std::string>& Card::getFields() const noexcept {
@@ -110,8 +110,8 @@ void Card::setDateModified(const TimestampSecs timestamp) {
   dateModified_ = timestamp;
 }
 
-void Card::setCardTypeId(const std::int64_t cardTypeId) {
-  cardTypeId_ = cardTypeId;
+void Card::setTemplateId(const std::int64_t templateId) {
+  templateId_ = templateId;
 }
 
 void Card::setFields(std::map<Uuid, std::string> fields) {

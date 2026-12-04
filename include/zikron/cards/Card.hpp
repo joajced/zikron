@@ -12,15 +12,15 @@ namespace zikron::cards {
 
 class Card {
 public:
-  Card(std::int64_t deckId, std::int64_t cardTypeId);
-  Card(Uuid id, std::int64_t deckId, std::int64_t cardTypeId,
+  Card(std::int64_t deckId, std::int64_t templateId);
+  Card(Uuid id, std::int64_t deckId, std::int64_t templateId,
        TimestampSecs dateCreated, TimestampSecs dateModified);
 
   Uuid getId() const noexcept;
   std::int64_t getDeckId() const noexcept;
   TimestampSecs getDateCreated() const noexcept;
   TimestampSecs getDateModified() const noexcept;
-  std::int64_t getCardTypeId() const noexcept;
+  std::int64_t getTemplateId() const noexcept;
   const std::map<Uuid, std::string>& getFields() const noexcept;
   const std::set<std::string>& getTags() const noexcept;
   const std::string& getSortField() const noexcept;
@@ -32,7 +32,7 @@ public:
 
   void setDeckId(std::int64_t deckId);
   void setDateModified(TimestampSecs timestamp);
-  void setCardTypeId(std::int64_t cardTypeId);
+  void setTemplateId(std::int64_t templateId);
   void setFields(std::map<Uuid, std::string> fields);
   void setTags(std::set<std::string> tags);
   void setSortField(std::string value);
@@ -48,7 +48,7 @@ private:
   std::int64_t deckId_;
   TimestampSecs dateCreated_;
   TimestampSecs dateModified_;
-  std::int64_t cardTypeId_;
+  std::int64_t templateId_;
 
   /* Content */
   std::map<Uuid, std::string> fields_; // global field UUID -> field content (HTML)

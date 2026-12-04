@@ -1,19 +1,23 @@
 #pragma once
 
+#include <zikron/cards/CardImport.hpp>
 #include <zikron/persistence/CardRepository.hpp>
-#include <zikron/persistence/CardTypeRepository.hpp>
+#include <zikron/persistence/TemplateRepository.hpp>
 
 namespace zikron::cards {
 
 class CardService {
 public:
-  CardService(persistence::CardRepository& repository, persistence::CardTypeRepository& cardTypes) noexcept;
+  CardService(persistence::CardRepository& repository, persistence::TemplateRepository& templates) noexcept;
 
   /**
-   * @brief Create a card in the specified deck with an existing card type.
+   * @brief Create a card in the specified deck with an existing template.
    */
-  Card createCard(std::int64_t deckId, std::int64_t cardTypeId,
+  Card createCard(std::int64_t deckId, std::int64_t templateId,
                   std::map<Uuid, std::string> fields, std::set<std::string> tags);
+  std::vector<std::size_t> previewImport(const CardImport& batch);
+  std::size_t importCards(const CardImport& batch, const std::vector<std::size_t>& duplicates,
+                          const std::set<std::size_t>& allowedDuplicates);
   std::map<std::int64_t, review::ReviewCounts> getReviewCounts(TimestampSecs dueBefore, std::optional<std::int64_t> deckId = std::nullopt);
   CardPage browseCards(const BrowseQuery& query);
   void deleteCard(const Uuid& id);
@@ -30,17 +34,18 @@ public:
   void saveCard(Card& card);
   void saveCard(Card& card, const persistence::SqliteTransaction& transaction);
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);
-  std::vector<Card> getCardsByCardTypeId(std::int64_t cardTypeId);
+  std::vector<Card> getCardsByTemplateId(std::int64_t templateId);
   // Replaces both collections; omitted entries are removed.
   Card updateCardContent(const Uuid& cardId, std::map<Uuid, std::string> fields,
                          std::set<std::string> tags);
 
 private:
+  std::vector<std::size_t> findImportDuplicates(const CardImport& batch, const std::optional<Template>& type);
   void checkSaveResult(bool saved) const;
-  void validateFields(std::int64_t cardTypeId, const std::map<Uuid, std::string>& fields);
+  void validateFields(std::int64_t templateId, const std::map<Uuid, std::string>& fields);
 
   zikron::persistence::CardRepository& repository_;
-  zikron::persistence::CardTypeRepository& cardTypes_;
+  zikron::persistence::TemplateRepository& templates_;
 };
 
 }

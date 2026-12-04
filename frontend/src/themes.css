@@ -36,6 +36,7 @@
   --m3c-on-error: light-dark(#ffffff, #690005);
   --m3c-error-container: light-dark(#ffdad6, #93000a);
   --m3c-on-error-container: light-dark(#93000a, #ffdad6);
+  --status-success: light-dark(#27613d, #91d5a5);
   --m3c-primary-fixed: #d5e3ff;
   --m3c-primary-fixed-dim: #a6c8ff;
   --m3c-on-primary-fixed: #001c3b;

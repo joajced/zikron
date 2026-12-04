@@ -9,7 +9,7 @@ export type ReviewCounts = {
   newCompleted: number; newTotal: number; dueCompleted: number; dueTotal: number;
 };
 export type Card = {
-  id: string; deckId: string; cardTypeId: string;
+  id: string; deckId: string; templateId: string;
   fields: Record<string, string>; tags: string[];
   dateCreated: number; dateModified: number; sortField: string;
   reviewPhase: 0 | 1 | 2;
@@ -23,8 +23,9 @@ export type ScheduledReview = {
   completedPhase?: 0 | 2 | null;
 };
 export type FieldDefinition = { id: string; name: string };
-export type CardType = {
+export type Template = {
   id: string; name: string; fieldDefinitions: FieldDefinition[]; sortFieldId: string | null; frontFieldIds: string[];
+  builtIn: boolean; revision: string;
 };
 
 export async function request<T>(path: string, body?: unknown, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST', signal?: AbortSignal, rawBody?: string): Promise<T> {
@@ -50,7 +51,7 @@ export async function request<T>(path: string, body?: unknown, method: 'GET' | '
   if (response.status === 204) return undefined as T;
   // Preserve SQLite's 64-bit identifiers without rounding in JavaScript.
   return JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) => {
-    if (['id', 'deckId', 'cardTypeId', 'deckOptionsGroupId'].includes(key) && typeof value === 'number') {
+    if (['id', 'deckId', 'templateId', 'deckOptionsGroupId'].includes(key) && typeof value === 'number') {
       if (!context?.source && !Number.isSafeInteger(value)) throw new Error('Unsupported numeric identifier.');
       return context?.source ?? String(value);
     }

@@ -25,13 +25,13 @@ protected:
     cardService.reset();
     deckService.reset();
     deckRepository.reset();
-    cardTypes.reset();
+    templates.reset();
     repository.reset();
     database.reset();
     database = std::make_unique<persistence::SqliteDatabase>(path);
     repository = std::make_unique<persistence::CardRepository>(*database);
-    cardTypes = std::make_unique<persistence::CardTypeRepository>(*database);
-    cardService = std::make_unique<cards::CardService>(*repository, *cardTypes);
+    templates = std::make_unique<persistence::TemplateRepository>(*database);
+    cardService = std::make_unique<cards::CardService>(*repository, *templates);
     historyRepository = std::make_unique<persistence::ReviewHistoryRepository>(*database);
     deckRepository = std::make_unique<persistence::DeckRepository>(*database);
     deckService = std::make_unique<decks::DeckService>(*deckRepository);
@@ -44,7 +44,7 @@ protected:
     cardService.reset();
     deckService.reset();
     deckRepository.reset();
-    cardTypes.reset();
+    templates.reset();
     repository.reset();
     database.reset();
     std::error_code error;
@@ -90,7 +90,7 @@ protected:
   std::filesystem::path path;
   std::unique_ptr<persistence::SqliteDatabase> database;
   std::unique_ptr<persistence::CardRepository> repository;
-  std::unique_ptr<persistence::CardTypeRepository> cardTypes;
+  std::unique_ptr<persistence::TemplateRepository> templates;
   std::unique_ptr<cards::CardService> cardService;
   std::unique_ptr<persistence::DeckRepository> deckRepository;
   std::unique_ptr<decks::DeckService> deckService;
@@ -362,7 +362,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionThreeAssignsPhaseAndPreservesCardsAndH
   downgradeOptionsSchema();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
-  database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
+  database->prepare("ALTER TABLE templates DROP COLUMN front_field_ids").execute();
   database->prepare("PRAGMA user_version = 3").execute();
   reopen();
   EXPECT_EQ(repository->findCardById(card.getId())->getReviewPhase(), ReviewPhase::Review);
@@ -801,7 +801,7 @@ TEST_F(ReviewServiceTest, SubmissionSurvivesReopeningAndPreservesContent) {
   EXPECT_EQ(stored->getDateCreated(), card.getDateCreated());
   EXPECT_EQ(stored->getTags(), card.getTags());
   EXPECT_EQ(repository->findCardsByDeckId(1).at(0).getDueDate(), selected.dueDate);
-  EXPECT_TRUE(repository->findCardsByCardTypeId(1).at(0).getMemoryState());
+  EXPECT_TRUE(repository->findCardsByTemplateId(1).at(0).getMemoryState());
   ASSERT_EQ(historyCount(), 1);
   auto entry = database->prepare("SELECT id, card_id, review_date, grade FROM review_history");
   ASSERT_TRUE(entry.step());
@@ -813,7 +813,7 @@ TEST_F(ReviewServiceTest, SubmissionSurvivesReopeningAndPreservesContent) {
 
 TEST_F(ReviewServiceTest, ContentEditsPreserveScheduleAndHistory) {
   const auto result = service->submitReview(card.getId(), now, Grade::Good);
-  const auto front = cardTypes->findCardTypeById(1)->getFieldDefinitions().front().id;
+  const auto front = templates->findTemplateById(1)->getFieldDefinitions().front().id;
   const auto edited = cardService->updateCardContent(card.getId(), {{front, "<p>Edited</p>"}}, {"edited"});
   EXPECT_EQ(edited.getFields().at(front), "<p>Edited</p>");
   const auto stored = repository->findCardById(card.getId());
@@ -940,7 +940,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
   card.setTags({"existing"});
   ASSERT_TRUE(repository->saveCard(card));
   const auto first = service->submitReview(card.getId(), now, Grade::Good);
-  const auto type = cardTypes->findCardTypeById(1);
+  const auto type = templates->findTemplateById(1);
   ASSERT_TRUE(type);
   const auto definitions = type->getFieldDefinitions();
   downgradeOptionsSchema();
@@ -949,7 +949,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
   database->prepare("DROP INDEX cards_deck_new").execute();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
-  database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
+  database->prepare("ALTER TABLE templates DROP COLUMN front_field_ids").execute();
   database->prepare("PRAGMA user_version = 1").execute();
 
   reopen();
@@ -962,7 +962,7 @@ TEST_F(ReviewServiceTest, UpgradingVersionOnePreservesCardsAndSchedule) {
   EXPECT_DOUBLE_EQ(stored->getMemoryState()->s_long, first.memoryState.s_long);
   EXPECT_DOUBLE_EQ(stored->getMemoryState()->s_short, first.memoryState.s_short);
   EXPECT_DOUBLE_EQ(stored->getMemoryState()->d, first.memoryState.d);
-  EXPECT_EQ(cardTypes->findCardTypeById(1)->getFieldDefinitions(), definitions);
+  EXPECT_EQ(templates->findTemplateById(1)->getFieldDefinitions(), definitions);
   EXPECT_EQ(historyCount(), 0);
   service->submitReview(card.getId(), now + hours{24}, Grade::Easy);
   reopen();
@@ -976,13 +976,13 @@ TEST_F(ReviewServiceTest, UpgradingVersionTwoPreservesReviewHistory) {
   downgradeOptionsSchema();
   database->prepare("ALTER TABLE cards DROP COLUMN review_phase").execute();
   database->prepare("ALTER TABLE decks DROP COLUMN icon").execute();
-  database->prepare("ALTER TABLE card_types DROP COLUMN front_field_ids").execute();
+  database->prepare("ALTER TABLE templates DROP COLUMN front_field_ids").execute();
   database->prepare("PRAGMA user_version = 2").execute();
 
   reopen();
   auto version = database->prepare("PRAGMA user_version");
   ASSERT_TRUE(version.step());
-  EXPECT_EQ(version.columnInt64(0), 11);
+  EXPECT_EQ(version.columnInt64(0), 13);
   EXPECT_EQ(historyCount(), 1);
   EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), first.dueDate);
   EXPECT_FALSE(service->getNextCard(1, now));

@@ -59,9 +59,9 @@ std::string normalize(std::string_view text) {
     {reinterpret_cast<const char*>(allocated.get()), static_cast<std::size_t>(length)});
 }
 
-std::vector<Uuid> orderedFields(SqliteDatabase& database, std::int64_t cardTypeId) {
-  auto statement = database.prepare("SELECT id FROM card_type_fields WHERE card_type_id=?1 ORDER BY position");
-  statement.bindInt64(1, cardTypeId);
+std::vector<Uuid> orderedFields(SqliteDatabase& database, std::int64_t templateId) {
+  auto statement = database.prepare("SELECT id FROM template_fields WHERE template_id=?1 ORDER BY position");
+  statement.bindInt64(1, templateId);
   std::vector<Uuid> ids;
   while (statement.step()) ids.push_back(Uuid::fromString(statement.columnText(0)));
   return ids;
@@ -94,11 +94,11 @@ void store(SqliteDatabase& database, std::string_view id, std::string_view sortF
   statement.execute();
 }
 
-void refresh(SqliteDatabase& database, std::optional<std::int64_t> cardTypeId) {
-  auto cards = database.prepare(cardTypeId
-    ? "SELECT id, card_type_id, sort_field, fields FROM cards WHERE card_type_id=?1 ORDER BY id"
-    : "SELECT id, card_type_id, sort_field, fields FROM cards ORDER BY card_type_id, id");
-  if (cardTypeId) cards.bindInt64(1, *cardTypeId);
+void refresh(SqliteDatabase& database, std::optional<std::int64_t> templateId) {
+  auto cards = database.prepare(templateId
+    ? "SELECT id, template_id, sort_field, fields FROM cards WHERE template_id=?1 ORDER BY id"
+    : "SELECT id, template_id, sort_field, fields FROM cards ORDER BY template_id, id");
+  if (templateId) cards.bindInt64(1, *templateId);
   std::optional<std::int64_t> previousType;
   std::vector<Uuid> fieldOrder;
   while (cards.step()) {

@@ -41,20 +41,20 @@ int main(int argc, char* argv[]) {
     zikron::persistence::SqliteDatabase database{databasePath};
     zikron::persistence::CardRepository cardRepository{database};
     zikron::persistence::DeckRepository deckRepository{database};
-    zikron::persistence::CardTypeRepository cardTypeRepository{database};
+    zikron::persistence::TemplateRepository templateRepository{database};
     zikron::persistence::ReviewHistoryRepository reviewHistoryRepository{database};
 
     /* Services */
-    zikron::cards::CardService cardService{cardRepository, cardTypeRepository};
+    zikron::cards::CardService cardService{cardRepository, templateRepository};
     zikron::decks::DeckService deckService{deckRepository};
-    zikron::cards::CardTypeService cardTypeService{cardTypeRepository};
+    zikron::cards::TemplateService templateService{templateRepository};
     zikron::review::ReviewService reviewService{cardService, deckService, reviewHistoryRepository, database}; // TODO: Instantiate ReviewService once per review session instead
 
     trantor::EventLoopThread worker;
     worker.run();
     auto controller{std::make_shared<zikron::ApiController>(
       cardService,
-      cardTypeService,
+      templateService,
       deckService,
       reviewService,
       *worker.getLoop())

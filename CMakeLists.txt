@@ -10,7 +10,7 @@ if(BUILD_TESTING)
   list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
 
-project(zikron VERSION 0.1.3 LANGUAGES CXX)
+project(zikron VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,16 +41,16 @@ include_directories("${PROJECT_SOURCE_DIR}/include" "${PROJECT_BINARY_DIR}/gener
 set(zikron_sources
   src/Uuid.cpp
   src/cards/Card.cpp
-  src/cards/CardType.cpp
+  src/cards/Template.cpp
   src/cards/CardService.cpp
-  src/cards/CardTypeService.cpp
+  src/cards/TemplateService.cpp
   src/decks/Deck.cpp
   src/decks/DeckService.cpp
   src/review/Fsrs7.cpp
   src/review/ReviewHistoryEntry.cpp
   src/review/ReviewService.cpp
   src/persistence/CardRepository.cpp
-  src/persistence/CardTypeRepository.cpp
+  src/persistence/TemplateRepository.cpp
   src/persistence/DeckRepository.cpp
   src/persistence/ReviewHistoryRepository.cpp
   src/persistence/SqliteDatabase.cpp

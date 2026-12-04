@@ -6,25 +6,28 @@
   import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
-  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type CardType, type ScheduledReview } from '../lib/api';
+  import CsvImportDialog from './CsvImportDialog.svelte';
+  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
-  type SessionEnd = 'finished' | 'manual';
   type Session = {
     deck: Deck; card: Card | null; revealed: boolean;
     completedNew: number; completedDue: number; progress: ReviewCounts | null;
-    endReason: SessionEnd | null;
+    endReason: 'finished' | null;
   };
   type SavedSession = {
     deckId: string; cardId?: string; lastReviewDate?: number | null; revealed: boolean;
     completedNew?: number; completedDue?: number; progress?: ReviewCounts | null;
-    endReason?: SessionEnd | null;
+    endReason?: Session['endReason'] | 'manual';
   };
   type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
   let decks = $state<Deck[]>([]);
+  const deckNameOrder = new Intl.Collator(undefined, { sensitivity: 'accent' });
+  const orderedDecks = $derived([...decks].sort((a, b) => deckNameOrder.compare(a.name, b.name)));
   let counts = $state<Record<string, ReviewCounts> | null>(null);
   let countsVersion = 0;
-  let types = $state<Record<string, CardType>>({});
+  let types = $state<Record<string, Template>>({});
+  let presentedType = $state<Template | undefined>(undefined);
   let loading = $state(true);
   let loadFailed = $state(false);
   let view = $state<'decks' | 'study'>('decks');
@@ -53,6 +56,7 @@
   let loadingOptions = $state(false);
   let optionsVersion = 0;
   let dialogOpen = $state(false);
+  let importOpen = $state(false);
   const dialogTitle = $derived(modal === 'deck' ? 'Create deck' : modal === 'options' ? 'Deck options' : modal === 'delete' ? 'Delete deck' : modal === 'end' ? 'End session?' : 'Edit deck');
   const countColumns = [{ label: 'New', key: 'newCards' }, { label: 'Learning', key: 'learning' }, { label: 'Due', key: 'due' }] as const;
   const cardPhases = [
@@ -69,7 +73,7 @@
   const card = $derived(session?.card ?? null);
   const entries = $derived.by(() => {
     if (!card) return [];
-    return cardPresentation(types[card.cardTypeId]).map(field => ({ ...field, html: card.fields[field.id] ?? '' }));
+    return cardPresentation(presentedType).map(field => ({ ...field, html: card.fields[field.id] ?? '' }));
   });
 
   function remainingNew(progress: ReviewCounts | null) {
@@ -82,14 +86,14 @@
     return progress ? (remainingNew(progress) ?? 0) + (remainingDue(progress) ?? 0) : null;
   }
   function countText(value: number | null) { return value === null ? '–' : value.toLocaleString(); }
-  function fraction(completed: number, total: number | null) {
-    return completed.toLocaleString() + '/' + countText(total);
+  function fraction(completed: number, total: number) {
+    return total === 0 ? countText(null) : completed.toLocaleString() + '/' + countText(total);
   }
   function dailyCount(progress: ReviewCounts | undefined, key: 'newCards' | 'learning' | 'due') {
-    if (!progress) return '–';
+    if (!progress) return countText(null);
     if (key === 'newCards') return fraction(progress.newCompleted, progress.newTotal);
     if (key === 'due') return fraction(progress.dueCompleted, progress.dueTotal);
-    return countText(progress.learning);
+    return countText(progress.learning || null);
   }
   function message(error: unknown) { return error instanceof Error ? error.message : 'Something went wrong.'; }
 
@@ -99,7 +103,7 @@
       decks = await request<Deck[]>('/api/decks?includeEmptyDefault=false');
       const saved = savedSession;
       savedSession = null;
-      if (saved && typeof saved.deckId === 'string') {
+      if (saved && saved.endReason !== 'manual' && typeof saved.deckId === 'string') {
         const deck = decks.find(deck => deck.id === saved.deckId);
         if (deck) void startSession(deck, saved);
       }
@@ -158,7 +162,7 @@
     resetReviewRequests();
     types = {};
     const validCount = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value! : 0;
-    const endReason = saved?.endReason === 'manual' || saved?.endReason === 'finished' ? saved.endReason : null;
+    const endReason = saved?.endReason === 'finished' ? saved.endReason : null;
     session = {
       deck, card: null, revealed: false,
       completedNew: validCount(saved?.completedNew), completedDue: validCount(saved?.completedDue),
@@ -190,9 +194,9 @@
     }
   }
 
-  function finishSession(currentSession: Session, reason: SessionEnd) {
+  function finishSession(currentSession: Session) {
     if (currentSession.endReason !== null) return;
-    currentSession.endReason = reason;
+    currentSession.endReason = 'finished';
     currentSession.card = null;
     currentSession.revealed = false;
   }
@@ -214,17 +218,18 @@
     try {
       const next = await request<Card | null>('/api/decks/' + currentSession.deck.id + '/next-card');
       if (version !== cardVersion) return;
-      if (next && !types[next.cardTypeId]) {
-        const type = await request<CardType>('/api/card-types/' + next.cardTypeId);
+      if (next && !types[next.templateId]) {
+        const type = await request<Template>('/api/templates/' + next.templateId);
         if (version !== cardVersion) return;
-        types[next.cardTypeId] = type;
+        types[next.templateId] = type;
       }
       await loadSessionProgress(currentSession, version);
       if (version !== cardVersion) return;
+      presentedType = next ? types[next.templateId] : undefined;
       currentSession.card = next;
       currentSession.revealed = !!next && position?.revealed === true
         && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
-      if (!next && view === 'study') finishSession(currentSession, 'finished');
+      if (!next && view === 'study') finishSession(currentSession);
     } catch (error) {
       if (version === cardVersion) {
         reviewFailure = 'card';
@@ -284,9 +289,11 @@
       currentSession.revealed = false;
       intervals = [];
     } catch (error) {
-      reviewFailure = 'submission';
-      if (active) snackbar(message(error), { Refresh: () => { if (session === currentSession && reviewFailure === 'submission') refreshCard(); } }, true, 8000);
-      return;
+      if (currentSession.card) {
+        reviewFailure = 'submission';
+        if (active) snackbar(message(error), { Refresh: () => { if (session === currentSession && reviewFailure === 'submission') refreshCard(); } }, true, 8000);
+        return;
+      }
     } finally {
       submittingReview = false;
     }
@@ -349,11 +356,8 @@
     if (saving || (modal === 'options' && (loadingOptions || !options))) return;
     if (modal === 'end') {
       if (submittingReview || !session) return;
-      const currentSession = session;
-      resetReviewRequests();
-      finishSession(currentSession, 'manual');
       dialogOpen = false;
-      await loadSessionProgress(currentSession, cardVersion);
+      backToDecks();
       return;
     }
     saving = true; formError = '';
@@ -478,11 +482,32 @@
         session.card = changed;
       }
     };
+    const templateChanged = (event: Event) => {
+      const {id, deleted} = (event as CustomEvent<{id: string; deleted: boolean}>).detail;
+      delete types[id];
+      if (!session || session.endReason !== null) return;
+      const removedCurrentCard = deleted && card?.templateId === id;
+      if (submittingReview) {
+        if (removedCurrentCard) {
+          session.card = null;
+          session.revealed = false;
+        }
+        return;
+      }
+      if (loadingCard || removedCurrentCard) {
+        resetReviewRequests();
+        void loadNextCard();
+      } else if (deleted) {
+        void loadSessionProgress(session, cardVersion);
+      }
+    };
+    window.addEventListener('zikron-template-changed', templateChanged);
     window.addEventListener('zikron-card-deleted', deleted);
     window.addEventListener('zikron-card-updated', updated);
     savedSession = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
     void loadDecks();
     return () => {
+      window.removeEventListener('zikron-template-changed', templateChanged);
       window.removeEventListener('zikron-card-deleted', deleted);
       window.removeEventListener('zikron-card-updated', updated);
     };
@@ -530,7 +555,7 @@
   <h1 class="sr-only">Review</h1>
   <div class="page-header review-page-actions">
     <div class="page-actions overview-actions">
-      <Button variant="outlined" iconType="left" disabled title="File import is not available yet"><Icon name="download" size={20} /> Import file</Button>
+      <Button variant="outlined" iconType="left" onclick={() => { importOpen = true; }}><Icon name="download" size={20} /> Import file</Button>
       <Button iconType="left" onclick={() => openDialog('deck')}><Icon name="add" size={20} /> Create deck</Button>
     </div>
   </div>
@@ -552,7 +577,7 @@
         {:else if !decks.length}
           <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div>
         {:else}
-          {#each decks as deck (deck.id)}
+          {#each orderedDecks as deck (deck.id)}
             <div class="deck-grid deck-row" role="row">
               <div class="deck-name" role="cell">
                 <span class="deck-icon">
@@ -566,9 +591,11 @@
                 </span>
               {/each}
               <div role="cell" class="study-action">
-                <Button variant="tonal" onclick={() => startSession(deck)}>
-                  Study now
-                </Button>
+                {#if remainingTotal(counts?.[deck.id] ?? null) === 0}
+                  <span class="deck-done"><Icon name="check" size={18} /> All done</span>
+                {:else}
+                  <Button variant="tonal" onclick={() => startSession(deck)}>Study now</Button>
+                {/if}
               </div>
               <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
               <div role="cell" class="deck-menu">
@@ -608,7 +635,24 @@
           {#if card}
             <span class="study-phase-badge"><Icon name={cardPhases[card.reviewPhase].icon} size={18} />{cardPhases[card.reviewPhase].label}</span>
           {/if}
-          <Button variant="outlined" disabled={submittingReview} onclick={() => openDialog('end')}>End session</Button>
+          {#if card && !loadingCard && reviewFailure !== 'card'}
+              <div class="study-more">
+                <Button variant="text" iconType="full" id="study-options-trigger" aria-expanded={studyMenuOpen} aria-label="More review options" title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={22} /></Button>
+                {#if studyMenuOpen}
+                  <div id="study-options-menu" class="context-menu" role="group" aria-label="Review options" tabindex="-1">
+                    <Menu>
+                      <MenuItem icon={materialIcon('edit')} disabled onclick={() => {}}>Edit card</MenuItem>
+                      <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
+                      <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
+                      <Divider />
+                      <MenuItem icon={materialIcon('info')} disabled onclick={() => {}}>Card information</MenuItem>
+                    </Menu>
+                  </div>
+                {/if}
+              </div>
+          {/if}
+          <Button variant="text" iconType="full" aria-label="End session" title="End session"
+            disabled={submittingReview} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
         </div>
       {/if}
     </header>
@@ -627,8 +671,8 @@
       {@const done = remaining === 0}
       <div class="study-empty">
         <Icon name={done ? 'check' : 'calendar_clock'} size={44} />
-        <h2>{done ? "You're done with this deck for today." : session.endReason === 'manual' ? 'Session ended' : 'Session finished for now'}</h2>
-        {#if !done && session.endReason !== 'manual' && remaining !== null}
+        <h2>{done ? "You're done with this deck for today." : 'Session finished for now'}</h2>
+        {#if !done && remaining !== null}
           <p>Remaining cards are scheduled for later today.</p>
         {/if}
         {@render sessionCounts(session)}
@@ -667,23 +711,13 @@
             </div>
           {/if}
         </div>
-        <div class="study-more">
-          <Button variant="text" iconType="left" id="study-options-trigger" aria-expanded={studyMenuOpen} title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={20} /> More</Button>
-          {#if studyMenuOpen}
-            <div id="study-options-menu" class="context-menu opens-up" role="group" aria-label="Review options" tabindex="-1">
-              <Menu>
-                <MenuItem icon={materialIcon('edit')} disabled onclick={() => {}}>Edit card</MenuItem>
-                <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
-                <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
-                <Divider />
-                <MenuItem icon={materialIcon('info')} disabled onclick={() => {}}>Card information</MenuItem>
-              </Menu>
-            </div>
-          {/if}
-        </div>
       </footer>
     {/if}
   </section>
+{/if}
+
+{#if importOpen}
+  <CsvImportDialog onClose={() => { importOpen = false; }} onImported={loadCounts} />
 {/if}
 
 <Dialog id="review-dialog" headline={dialogTitle} aria-label={dialogTitle} bind:open={dialogOpen} closedby="closerequest"
