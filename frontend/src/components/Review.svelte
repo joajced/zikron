@@ -10,16 +10,15 @@
   import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
 
   let { active = true }: { active?: boolean } = $props();
-  type SessionEnd = 'finished' | 'manual';
   type Session = {
     deck: Deck; card: Card | null; revealed: boolean;
     completedNew: number; completedDue: number; progress: ReviewCounts | null;
-    endReason: SessionEnd | null;
+    endReason: 'finished' | null;
   };
   type SavedSession = {
     deckId: string; cardId?: string; lastReviewDate?: number | null; revealed: boolean;
     completedNew?: number; completedDue?: number; progress?: ReviewCounts | null;
-    endReason?: SessionEnd | null;
+    endReason?: Session['endReason'] | 'manual';
   };
   type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
   let decks = $state<Deck[]>([]);
@@ -104,7 +103,7 @@
       decks = await request<Deck[]>('/api/decks?includeEmptyDefault=false');
       const saved = savedSession;
       savedSession = null;
-      if (saved && typeof saved.deckId === 'string') {
+      if (saved && saved.endReason !== 'manual' && typeof saved.deckId === 'string') {
         const deck = decks.find(deck => deck.id === saved.deckId);
         if (deck) void startSession(deck, saved);
       }
@@ -163,7 +162,7 @@
     resetReviewRequests();
     types = {};
     const validCount = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value! : 0;
-    const endReason = saved?.endReason === 'manual' || saved?.endReason === 'finished' ? saved.endReason : null;
+    const endReason = saved?.endReason === 'finished' ? saved.endReason : null;
     session = {
       deck, card: null, revealed: false,
       completedNew: validCount(saved?.completedNew), completedDue: validCount(saved?.completedDue),
@@ -195,9 +194,9 @@
     }
   }
 
-  function finishSession(currentSession: Session, reason: SessionEnd) {
+  function finishSession(currentSession: Session) {
     if (currentSession.endReason !== null) return;
-    currentSession.endReason = reason;
+    currentSession.endReason = 'finished';
     currentSession.card = null;
     currentSession.revealed = false;
   }
@@ -230,7 +229,7 @@
       currentSession.card = next;
       currentSession.revealed = !!next && position?.revealed === true
         && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
-      if (!next && view === 'study') finishSession(currentSession, 'finished');
+      if (!next && view === 'study') finishSession(currentSession);
     } catch (error) {
       if (version === cardVersion) {
         reviewFailure = 'card';
@@ -357,11 +356,8 @@
     if (saving || (modal === 'options' && (loadingOptions || !options))) return;
     if (modal === 'end') {
       if (submittingReview || !session) return;
-      const currentSession = session;
-      resetReviewRequests();
-      finishSession(currentSession, 'manual');
       dialogOpen = false;
-      await loadSessionProgress(currentSession, cardVersion);
+      backToDecks();
       return;
     }
     saving = true; formError = '';
@@ -639,7 +635,24 @@
           {#if card}
             <span class="study-phase-badge"><Icon name={cardPhases[card.reviewPhase].icon} size={18} />{cardPhases[card.reviewPhase].label}</span>
           {/if}
-          <Button variant="outlined" disabled={submittingReview} onclick={() => openDialog('end')}>End session</Button>
+          {#if card && !loadingCard && reviewFailure !== 'card'}
+              <div class="study-more">
+                <Button variant="text" iconType="full" id="study-options-trigger" aria-expanded={studyMenuOpen} aria-label="More review options" title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={22} /></Button>
+                {#if studyMenuOpen}
+                  <div id="study-options-menu" class="context-menu" role="group" aria-label="Review options" tabindex="-1">
+                    <Menu>
+                      <MenuItem icon={materialIcon('edit')} disabled onclick={() => {}}>Edit card</MenuItem>
+                      <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
+                      <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
+                      <Divider />
+                      <MenuItem icon={materialIcon('info')} disabled onclick={() => {}}>Card information</MenuItem>
+                    </Menu>
+                  </div>
+                {/if}
+              </div>
+          {/if}
+          <Button variant="text" iconType="full" aria-label="End session" title="End session"
+            disabled={submittingReview} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
         </div>
       {/if}
     </header>
@@ -658,8 +671,8 @@
       {@const done = remaining === 0}
       <div class="study-empty">
         <Icon name={done ? 'check' : 'calendar_clock'} size={44} />
-        <h2>{done ? "You're done with this deck for today." : session.endReason === 'manual' ? 'Session ended' : 'Session finished for now'}</h2>
-        {#if !done && session.endReason !== 'manual' && remaining !== null}
+        <h2>{done ? "You're done with this deck for today." : 'Session finished for now'}</h2>
+        {#if !done && remaining !== null}
           <p>Remaining cards are scheduled for later today.</p>
         {/if}
         {@render sessionCounts(session)}
@@ -695,20 +708,6 @@
                   <Button variant="tonal" style="width: 100%; min-width: 0; padding-inline: 8px;" aria-label={rating.label + ', ' + interval} title={rating.label + ' (' + rating.key + (rating.key === '3' ? ' or Space' : '') + ')'} aria-keyshortcuts={rating.key + (rating.key === '3' ? ' Space' : '')} disabled={submittingReview} onclick={() => rateAnswer(rating.key)}>{rating.label}</Button>
                 </div>
               {/each}
-            </div>
-          {/if}
-        </div>
-        <div class="study-more">
-          <Button variant="text" iconType="left" id="study-options-trigger" aria-expanded={studyMenuOpen} title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={20} /> More</Button>
-          {#if studyMenuOpen}
-            <div id="study-options-menu" class="context-menu opens-up" role="group" aria-label="Review options" tabindex="-1">
-              <Menu>
-                <MenuItem icon={materialIcon('edit')} disabled onclick={() => {}}>Edit card</MenuItem>
-                <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
-                <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
-                <Divider />
-                <MenuItem icon={materialIcon('info')} disabled onclick={() => {}}>Card information</MenuItem>
-              </Menu>
             </div>
           {/if}
         </div>

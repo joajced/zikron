@@ -129,16 +129,14 @@ main:focus { outline: none; }
 .card-html pre { overflow-x: auto; }
 .study-footer {
   flex: none; border-top: 1px solid var(--m3c-outline-variant); padding: 16px 24px 20px;
-  display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 420px) minmax(96px, 1fr);
-  grid-template-areas: '. controls more'; align-items: center; gap: 12px;
+  display: flex; justify-content: center;
   font-size: 12px; text-align: center;
 }
-.study-rating-controls { grid-area: controls; display: flex; justify-content: center; align-items: center; min-height: 68px; }
+.study-rating-controls { display: flex; justify-content: center; align-items: center; width: min(100%, 420px); min-height: 68px; }
 .study-ratings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
 .study-rating { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
 .rating-interval { font-size: 12px; line-height: 20px; color: var(--m3c-on-surface-variant); white-space: nowrap; }
-.study-more { grid-area: more; justify-self: end; align-self: end; position: relative; }
-.study-more .context-menu { bottom: 48px; top: auto; }
+.study-more { position: relative; }
 .study-empty { flex: 1; min-height: 0; overflow: auto; padding: 48px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
 .study-empty > .material-icon { color: var(--m3c-primary); }
 .study-empty p { color: var(--m3c-on-surface-variant); line-height: 1.5; }
@@ -193,8 +191,6 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .study-header { flex-wrap: wrap; }
   .study-header-actions { margin-left: auto; gap: 12px; flex-wrap: wrap; }
   .session-progress-labels { padding: 10px 16px; }
-  .study-footer { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'controls' 'more'; gap: 8px; }
-  .study-rating-controls { width: 100%; max-width: 420px; justify-self: center; }
 }
 @media (max-width: 600px) {
   :root { --sidebar-width: 0px; }
@@ -203,6 +199,14 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
     --navigation-height: var(--measured-navigation-height, calc(65px + env(safe-area-inset-bottom, 0px)));
   }
   .workspace { padding-inline: 12px; }
+  :root:has(.review-route:not([hidden]) .study-panel) { scrollbar-gutter: auto; }
+  .workspace:has(.review-route:not([hidden]) .study-panel) { padding: 0 0 var(--navigation-height); }
+  .study-panel { height: calc(100dvh - var(--navigation-height)); border: 0; border-radius: 0; }
+  .study-header { flex-wrap: nowrap; gap: 8px; padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px; }
+  .study-header h2 { min-width: 0; font-size: 18px; }
+  .study-header-actions { flex-wrap: nowrap; gap: 4px; }
+  .study-footer { padding-block: 8px; }
+  .study-rating-controls { min-height: 48px; }
   .notification-host { --m3v-bottom-offset: var(--navigation-height); }
   .page-header { min-height: 64px; gap: 8px; padding-block: 8px; }
   .page-actions { flex-wrap: wrap; gap: 8px; }
