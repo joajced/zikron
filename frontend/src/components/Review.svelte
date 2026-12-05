@@ -588,7 +588,7 @@
     </div>
   </div>
   <div class="review-fab">
-    <FAB id="review-add-trigger" color="primary-container"
+    <FAB id="review-add-trigger" color={deckActionsOpen ? 'primary' : 'primary-container'}
       icon={materialIcon(deckActionsOpen ? 'close' : 'add')}
       aria-label={deckActionsOpen ? 'Close deck actions' : 'Add to collection'}
       aria-expanded={deckActionsOpen} aria-controls="mobile-deck-actions" onclick={toggleDeckActions} />

@@ -226,6 +226,12 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
     bottom: calc(var(--navigation-height) + 16px);
     z-index: 20;
   }
+  .review-fab > button { inline-size: 3.5rem; }
+  .review-fab > button[aria-expanded="true"] { --m3-fab-normal-shape: var(--m3-shape-full); }
+  .review-fab > button[aria-expanded="true"] > svg:first-of-type {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
   .review-fab-actions:not([hidden]) {
     position: absolute;
     inset-inline-end: 0;
