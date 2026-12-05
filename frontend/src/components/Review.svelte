@@ -568,7 +568,7 @@
   {@const percent = total > 0 ? 100 * completed / total : 0}
   <div class="session-progress" class:progress-endpoint={percent === 0 || percent === 100}>
     {#if remaining !== null}
-      <LinearProgress percent={percent} height={6} aria-label="Review session progress"
+      <LinearProgress percent={percent} aria-label="Review session progress"
         {...{'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(percent),
              'aria-valuetext': completed + ' reviewed, ' + remaining + ' to go'}} />
     {:else}

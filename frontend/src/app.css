@@ -115,7 +115,7 @@ main:focus { outline: none; }
 .study-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--m3c-outline-variant); }
 .session-progress { flex: none; width: 100%; min-width: 0; }
 .session-progress.progress-endpoint [role="progressbar"] { gap: 0; }
-.session-progress-unavailable { height: 6px; border-radius: var(--m3-shape-full); background: var(--m3c-secondary-container); }
+.session-progress-unavailable { height: 0.25rem; border-radius: var(--m3-shape-full); background: var(--m3c-secondary-container); }
 .session-progress-labels { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 24px; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--m3c-on-surface-variant); }
 .session-progress-labels > span { white-space: nowrap; }
 .session-progress-labels strong { color: var(--m3c-on-surface); font-weight: 500; }
@@ -211,6 +211,7 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   :root:has(.review-route:not([hidden])) { scrollbar-gutter: auto; }
   .workspace:has(.review-route:not([hidden])) { padding: 0 0 var(--navigation-height); }
   .review-page-actions, .empty-deck-action { display: none; }
+  .session-progress :is([role="progressbar"], .session-progress-unavailable) { max-height: 0.125rem; }
   .review-route .deck-panel {
     border: 0;
     border-radius: 0;
