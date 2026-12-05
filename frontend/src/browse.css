@@ -141,7 +141,7 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
   .browse-fields { padding-inline: 16px; padding-block-end: 16px; }
   .browse-toolbar { padding: 8px; flex-wrap: wrap; }
   .browse-list th, .browse-list td { padding-inline: 8px; }
-  .browse-tools { gap: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .browse-tools { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 }
 
 @media (max-width: 680px) {
