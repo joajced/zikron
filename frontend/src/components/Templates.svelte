@@ -96,6 +96,12 @@
     void tick().then(() => document.getElementById(type ? 'fields-heading' : 'template-name')?.focus());
   }
 
+  function cancelEdit() {
+    if (!draft || busy) return;
+    if (!draft.original) mobileDetail = false;
+    draft = null;
+  }
+
   function draftPayload(current: NonNullable<typeof draft>) {
     return {
       name: current.name.trim(),
@@ -460,7 +466,7 @@
             <h2 id="fields-heading" tabindex="-1">Fields</h2>
             <div class="type-actions">
               {#if draft}
-                <Button variant="text" type="button" disabled={busy} onclick={() => { draft = null; }}>Cancel</Button>
+                <Button variant="text" type="button" disabled={busy} onclick={cancelEdit}>Cancel</Button>
                 <Button variant="filled" type="submit" form="template-fields-form" iconType="left"
                   disabled={!valid || !hasChanges || busy}><Icon name="save" size={20}/> Save</Button>
               {:else if selected?.builtIn}
