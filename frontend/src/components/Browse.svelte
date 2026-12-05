@@ -1137,7 +1137,7 @@
             {/if}
             {#if !reviewEditId || selected}
               {@const editLabel = editing ? 'Save card' : 'Edit card'}
-              <Button variant={editing ? 'filled' : 'outlined'} iconType="left"
+              <Button variant={editing ? 'filled' : 'tonal'} iconType="left"
                 title={editLabel} aria-label={editLabel} disabled={!selected || busy || (editing && !dirty)}
                 onclick={editOrSave}>
                 <Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}

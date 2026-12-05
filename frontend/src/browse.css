@@ -3,7 +3,7 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .browse-summary { flex: 0 0 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 40px; }
 .browse-summary-status, .browse-summary-actions, .browse-bulk-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .browse-summary-status { flex: 1; min-width: 0; gap: 12px; }
-.browse-summary-actions { gap: 8px; }
+.browse-summary-actions, .browse-tools { gap: 8px; }
 .browse-result-count { font-size: 14px; line-height: 20px; color: var(--m3c-on-surface-variant); font-variant-numeric: tabular-nums; }
 .browse-header { padding-bottom: 12px; row-gap: 12px; justify-content: center; }
 .browse-search-bar {
@@ -97,7 +97,7 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
   border-bottom: 1px solid var(--m3c-outline-variant); font-size: 14px;
 }
 .browse-template-label { min-width: 0; overflow-wrap: anywhere; }
-.browse-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.browse-tools { margin-left: auto; display: flex; align-items: center; }
 .browse-card-menu {
   position: fixed; inset: auto; margin: 0; border: 0; padding: 0;
   background: transparent; overflow: visible; visibility: hidden;
@@ -161,7 +161,6 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
   .mobile-filters { display: inline-flex; }
   .browse-editor { --browse-editor-inset: 16px; }
   .browse-toolbar { min-block-size: 64px; padding: 8px; border-bottom: 0; }
-  .browse-tools { gap: 8px; }
   .browse-toolbar > button, .browse-tools > button {
     min-inline-size: 48px; min-block-size: 48px;
     --m3c-primary: var(--m3c-on-surface-variant);
