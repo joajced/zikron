@@ -79,6 +79,7 @@
   let pendingTemplateFilter = '';
   let filter = $state<Filter>({ kind: 'all', value: '' });
   let searchInput = $state(''), appliedSearch = $state('');
+  let searchField = $state<HTMLInputElement>();
   const batchSize = 50;
   let rows = $state<Row[]>([]), total = $state(0), nextPage = $state(0);
   let loadingMore = $state(false), loadMoreFailed = $state(false);
@@ -604,6 +605,15 @@
     appliedSearch = searchInput.trim();
     await resetResults();
   }
+  async function clearSearch() {
+    if (busy || (appliedSearch && !canLeave())) return;
+    searchInput = '';
+    searchField?.focus();
+    if (appliedSearch) {
+      appliedSearch = '';
+      await resetResults();
+    }
+  }
   function matchesFilter(card: Card) {
     switch (filter.kind) {
       case 'all': return true;
@@ -873,11 +883,17 @@
 <div class="page-header browse-header" bind:clientHeight={headerHeight}>
   <h1 class="sr-only">Browse</h1>
   <form class="browse-search-bar" role="search" aria-label="Card search" onsubmit={submitSearch}>
-    <input type="search" aria-label="Search cards" placeholder="Search cards" enterkeyhint="search"
-      bind:value={searchInput} dir="auto"/>
     <Button type="submit" variant="text" iconType="full" aria-label="Search" title="Search" disabled={busy}>
       <Icon name="search" size={24}/>
     </Button>
+    <input type="search" aria-label="Search cards" placeholder="Search cards" enterkeyhint="search"
+      bind:this={searchField} bind:value={searchInput} dir="auto"/>
+    {#if searchInput || appliedSearch}
+      <Button type="button" variant="text" iconType="full" aria-label="Clear search" title="Clear search"
+        disabled={busy} onclick={clearSearch}>
+        <Icon name="close" size={24}/>
+      </Button>
+    {/if}
   </form>
   <div class="browse-summary">
     <div class="browse-summary-status">
