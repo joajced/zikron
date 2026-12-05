@@ -56,6 +56,7 @@ main { min-width: 0; width: 100%; max-width: var(--content-width); margin-inline
 main:focus { outline: none; }
 .page-header { flex: none; min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 8px; }
 .review-page-actions { justify-content: flex-end; }
+.review-fab { display: none; }
 .heading-group, .page-actions { display: flex; align-items: center; gap: 12px; }
 .overview-actions { margin-left: auto; min-height: 48px; }
 .heatmap-panel { padding: 8px; }
@@ -199,8 +200,33 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
     --navigation-height: var(--measured-navigation-height, calc(65px + env(safe-area-inset-bottom, 0px)));
   }
   .workspace { padding-inline: 12px; }
-  :root:has(.review-route:not([hidden]) .study-panel) { scrollbar-gutter: auto; }
-  .workspace:has(.review-route:not([hidden]) .study-panel) { padding: 0 0 var(--navigation-height); }
+  :root:has(.review-route:not([hidden])) { scrollbar-gutter: auto; }
+  .workspace:has(.review-route:not([hidden])) { padding: 0 0 var(--navigation-height); }
+  .review-page-actions, .empty-deck-action { display: none; }
+  .review-route .deck-panel {
+    border: 0;
+    border-radius: 0;
+    min-height: calc(100dvh - var(--navigation-height));
+    padding-block: env(safe-area-inset-top, 0px) 84px;
+  }
+  .review-fab {
+    display: block;
+    position: fixed;
+    inset-inline-end: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(var(--navigation-height) + 16px);
+    z-index: 20;
+  }
+  .review-fab-actions:not([hidden]) {
+    position: absolute;
+    inset-inline-end: 0;
+    bottom: calc(100% + 4px);
+    inline-size: max-content;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  .review-fab-actions button { min-height: 48px; white-space: nowrap; }
   .study-panel { height: calc(100dvh - var(--navigation-height)); border: 0; border-radius: 0; }
   .study-header { flex-wrap: nowrap; gap: 8px; padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px; }
   .study-header h2 { min-width: 0; font-size: 18px; }
@@ -210,5 +236,10 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .notification-host { --m3v-bottom-offset: var(--navigation-height); }
   .page-header { min-height: 64px; gap: 8px; padding-block: 8px; }
   .page-actions { flex-wrap: wrap; gap: 8px; }
-  .overview-actions { justify-content: flex-end; }
+}
+
+@media (max-width: 600px), (hover: none) and (pointer: coarse) {
+  main:has(.review-route:not([hidden]) .deck-panel) { -webkit-tap-highlight-color: transparent; }
+  .review-route:has(.deck-panel):focus,
+  .deck-panel:focus, .deck-table:focus, .deck-table-body:focus { outline: none; }
 }

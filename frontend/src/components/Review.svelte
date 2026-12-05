@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Dialog, Divider, LinearProgress, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { Button, Dialog, Divider, FAB, LinearProgress, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
   import { sanitize, cardPresentation } from '../lib/cardContent';
   import { isValidDeckIcon } from '../lib/emoji';
@@ -40,6 +40,7 @@
   let cardVersion = 0;
   let intervalVersion = 0;
   let openMenu = $state<string | null>(null);
+  let deckActionsOpen = $state(false);
   let menuAbove = $state(false);
   let studyMenuOpen = $state(false);
   let ready = $state(false);
@@ -408,12 +409,32 @@
     } catch (error) { formError = message(error); }
     finally { saving = false; }
   }
+  async function toggleDeckActions() {
+    deckActionsOpen = !deckActionsOpen;
+    if (deckActionsOpen) {
+      openMenu = null;
+      await tick();
+      if (deckActionsOpen) document.querySelector<HTMLButtonElement>('#mobile-deck-actions button')?.focus();
+    }
+  }
+
+  function closeDeckActions() {
+    deckActionsOpen = false;
+    document.getElementById('review-add-trigger')?.focus();
+  }
+
   function outsideMenu(event: PointerEvent) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest('.deck-menu')) openMenu = null;
+    if (!target?.closest('.review-fab')) deckActionsOpen = false;
     if (!target?.closest('.study-more')) studyMenuOpen = false;
   }
   function keydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && deckActionsOpen) {
+      closeDeckActions();
+      event.preventDefault();
+      return;
+    }
     if (openMenu && event.target instanceof Element && event.target.closest('.deck-menu .context-menu')) menuKey(event);
     if (event.key === 'Escape' && openMenu) {
       document.getElementById('deck-options-' + openMenu)?.focus(); openMenu = null;
@@ -466,6 +487,7 @@
 
   $effect(() => {
     if (!active) { openMenu = null; studyMenuOpen = false; }
+    if (!active || view !== 'decks') deckActionsOpen = false;
   });
 
   onMount(() => {
@@ -559,6 +581,20 @@
       <Button iconType="left" onclick={() => openDialog('deck')}><Icon name="add" size={20} /> Create deck</Button>
     </div>
   </div>
+  <div class="review-fab">
+    <FAB id="review-add-trigger" color="primary-container"
+      icon={materialIcon(deckActionsOpen ? 'close' : 'add')}
+      aria-label={deckActionsOpen ? 'Close deck actions' : 'Add to collection'}
+      aria-expanded={deckActionsOpen} aria-controls="mobile-deck-actions" onclick={toggleDeckActions} />
+    <div id="mobile-deck-actions" class="review-fab-actions" role="group" aria-label="Deck actions" hidden={!deckActionsOpen}>
+      <Button variant="tonal" iconType="left" onclick={() => { closeDeckActions(); importOpen = true; }}>
+        <Icon name="download" size={20} /> Import file
+      </Button>
+      <Button variant="tonal" iconType="left" onclick={() => { closeDeckActions(); void openDialog('deck'); }}>
+        <Icon name="add" size={20} /> Create deck
+      </Button>
+    </div>
+  </div>
   <section class="deck-panel" aria-label="Decks">
     <div class="deck-table" role="table" aria-label="Your decks">
       <div role="rowgroup">
@@ -575,7 +611,7 @@
         {:else if loadFailed && !decks.length}
           <div class="empty-state"><p>Could not load decks.</p><Button variant="text" iconType="left" onclick={loadDecks}><Icon name="refresh" size={20} /> Try again</Button></div>
         {:else if !decks.length}
-          <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div>
+          <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><div class="empty-deck-action"><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div></div>
         {:else}
           {#each orderedDecks as deck (deck.id)}
             <div class="deck-grid deck-row" role="row">
