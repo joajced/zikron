@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { Button, Card, Snackbar } from 'm3-svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
@@ -16,6 +16,7 @@
     help: { title: 'Help', icon: 'help' }
   };
   let active = $state('review');
+  let reviewEditId = $state<string>();
   let ready = $state(false);
   let navigationHeight = $state(0);
   let theme = $state<'dark' | 'light'>('dark');
@@ -24,6 +25,20 @@
     const value = location.hash.replace(/^#\/?/, '').split('/')[0];
     active = value === 'activity' || value === 'stats' ? 'activity' : Object.hasOwn(tabs, value) ? value : 'review';
     document.title = 'Zikron · ' + (active === 'activity' ? 'Activity' : tabs[active]?.title ?? 'Review');
+  }
+  async function editReviewCard(id: string) {
+    reviewEditId ??= id;
+    location.hash = '#/browse';
+    route();
+    await tick();
+    document.getElementById('cancel-review-edit')?.focus();
+  }
+  async function returnToReview() {
+    reviewEditId = undefined;
+    location.hash = '#/review';
+    route();
+    await tick();
+    document.getElementById('study-options-trigger')?.focus();
   }
   onMount(() => {
     const saved = readStored<string>(localStorage, 'zikron.theme', 'dark');
@@ -41,11 +56,16 @@
 <a class="skip-link" href="#main-content">Skip to content</a>
 <div class="app-shell" style:--measured-navigation-height={navigationHeight ? navigationHeight + "px" : null}>
   <Sidebar {active} {theme} bind:height={navigationHeight} toggleTheme={() => { theme = theme === 'dark' ? 'light' : 'dark'; }} />
-  <div class="workspace" class:has-side-panel={active === 'browse' || active === 'templates'}>
+  <div class="workspace" class:has-side-panel={(active === 'browse' && !reviewEditId) || active === 'templates'}>
     <main class:browse-active={active === 'browse'} id="main-content" tabindex="-1">
       <!-- Keep Review mounted: tab navigation must not discard the current session. -->
-      <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} /></div>
-      <div hidden={active !== 'browse'}><Browse active={active === 'browse'} /></div>
+      <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} onEditCard={editReviewCard} /></div>
+      <div hidden={active !== 'browse' || !!reviewEditId}><Browse active={active === 'browse' && !reviewEditId} /></div>
+      {#if reviewEditId}
+        <div hidden={active !== 'browse'}>
+          <Browse active={active === 'browse'} {reviewEditId} onReviewEditDone={returnToReview} />
+        </div>
+      {/if}
       <div hidden={active !== 'templates'}><Templates active={active === 'templates'}/></div>
       {#if active === 'activity'}
         <Activity />

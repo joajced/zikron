@@ -9,7 +9,7 @@
   import CsvImportDialog from './CsvImportDialog.svelte';
   import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
 
-  let { active = true }: { active?: boolean } = $props();
+  let { active = true, onEditCard }: { active?: boolean; onEditCard: (id: string) => void } = $props();
   type Session = {
     deck: Deck; card: Card | null; revealed: boolean;
     completedNew: number; completedDue: number; progress: ReviewCounts | null;
@@ -314,6 +314,12 @@
     const days = Math.round(seconds / 86400);
     return days + (days === 1 ? ' day' : ' days');
   }
+  function editCurrentCard() {
+    if (!card || submittingReview) return;
+    studyMenuOpen = false;
+    onEditCard(card.id);
+  }
+
   async function toggleStudyMenu() {
     studyMenuOpen = !studyMenuOpen;
     if (studyMenuOpen) {
@@ -677,7 +683,7 @@
                 {#if studyMenuOpen}
                   <div id="study-options-menu" class="context-menu" role="group" aria-label="Review options" tabindex="-1">
                     <Menu>
-                      <MenuItem icon={materialIcon('edit')} disabled onclick={() => {}}>Edit card</MenuItem>
+                      <MenuItem icon={materialIcon('edit')} disabled={submittingReview} onclick={editCurrentCard}>Edit card</MenuItem>
                       <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
                       <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
                       <Divider />
