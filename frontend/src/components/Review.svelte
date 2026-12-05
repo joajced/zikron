@@ -646,7 +646,7 @@
                   <Icon name="more_vert" />
                 </Button>
                 {#if openMenu === deck.id}
-                  <div id={'deck-menu-' + deck.id} class="context-menu" class:opens-up={menuAbove} role="group" aria-label={deck.name + ' options'} tabindex="-1">
+                  <div id={'deck-menu-' + deck.id} class="context-menu action-menu" class:opens-up={menuAbove} role="group" aria-label={deck.name + ' options'} tabindex="-1">
                     <Menu>
                       <MenuItem icon={materialIcon('edit')} onclick={() => openDialog('edit', deck)}>Edit deck</MenuItem>
                       <MenuItem icon={materialIcon('settings')} onclick={() => openDialog('options', deck)}>Deck options</MenuItem>
@@ -681,7 +681,7 @@
               <div class="study-more">
                 <Button variant="text" iconType="full" id="study-options-trigger" aria-expanded={studyMenuOpen} aria-label="More review options" title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={22} /></Button>
                 {#if studyMenuOpen}
-                  <div id="study-options-menu" class="context-menu" role="group" aria-label="Review options" tabindex="-1">
+                  <div id="study-options-menu" class="context-menu action-menu" role="group" aria-label="Review options" tabindex="-1">
                     <Menu>
                       <MenuItem icon={materialIcon('edit')} disabled={submittingReview} onclick={editCurrentCard}>Edit card</MenuItem>
                       <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>

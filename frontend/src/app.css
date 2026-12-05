@@ -96,9 +96,10 @@ main:focus { outline: none; }
   color: var(--status-success); font-size: 14px; font-weight: 500;
 }
 .deck-menu { position: relative; display: flex; justify-content: center; }
-.context-menu { position: absolute; z-index: 10; right: 0; top: 48px; min-width: 200px; }
+.action-menu { min-inline-size: min(200px, calc(100vw - 16px)); }
+.action-menu > .m3-container { width: 100%; }
+.context-menu { position: absolute; z-index: 10; right: 0; top: 48px; }
 .context-menu.opens-up { top: auto; bottom: 48px; }
-.context-menu .m3-container { width: 100%; }
 .danger-menu-item { --m3c-on-surface: var(--m3c-error); --m3c-on-surface-variant: var(--m3c-error); }
 .danger-menu-item button { width: 100%; }
 .preview-note { color: var(--m3c-on-surface-variant); text-align: right; padding: 16px 24px; font-size: 12px; }

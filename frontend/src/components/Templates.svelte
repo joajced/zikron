@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { Button, Card, Checkbox, Dialog, Menu, RadioAnim1, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { Button, Card, Checkbox, Dialog, Divider, Menu, RadioAnim1, TextFieldOutlined, snackbar } from 'm3-svelte';
   import Icon from './Icon.svelte';
   import { request, type Template } from '../lib/api';
 
@@ -397,7 +397,7 @@
               popovertarget={'template-menu-' + type.id}>
               <Icon name="more_vert" size={20}/>
             </Button>
-            <div class="type-menu" id={'template-menu-' + type.id} popover="auto" role="menu"
+            <div class="type-menu action-menu" id={'template-menu-' + type.id} popover="auto" role="menu"
               aria-label={type.name + ' options'} tabindex="-1"
               onbeforetoggle={hideUnpositionedMenu}
               ontoggle={event => positionMenu(event, 'template-options-' + type.id)} onkeydown={menuKeys}>
@@ -405,21 +405,22 @@
                 {#if !type.builtIn}
                   <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
                     onclick={() => templateAction(() => nameTemplate(type, 'rename'))}>
-                    <Icon name="text_fields_alt" size={20}/> Rename
+                    <Icon name="text_fields_alt" size={24}/> Rename
                   </button>
                 {/if}
                 <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
                   onclick={() => templateAction(() => nameTemplate(type, 'duplicate'))}>
-                  <Icon name="content_copy" size={20}/> Duplicate
+                  <Icon name="content_copy" size={24}/> Duplicate
                 </button>
                 <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
                   onclick={() => templateAction(() => browse(type))}>
-                  <Icon name="cards_stack" size={20}/> View cards
+                  <Icon name="cards_stack" size={24}/> View cards
                 </button>
                 {#if !type.builtIn}
+                  <Divider />
                   <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
                     onclick={() => templateAction(() => showDialog({ kind: 'delete', type }))}>
-                    <Icon name="delete" size={20}/> Delete
+                    <Icon name="delete" size={24}/> Delete
                   </button>
                 {/if}
               </Menu>
@@ -488,18 +489,19 @@
                           popovertarget={'field-menu-' + field.key}>
                           <Icon name="more_vert" size={20}/>
                         </Button>
-                        <div class="type-menu" id={'field-menu-' + field.key} popover="auto" role="menu"
+                        <div class="type-menu action-menu" id={'field-menu-' + field.key} popover="auto" role="menu"
                           aria-label={name + ' field actions'} tabindex="-1"
                           onbeforetoggle={hideUnpositionedMenu}
                           ontoggle={event => positionMenu(event, 'field-options-' + field.key)} onkeydown={menuKeys}>
                           <Menu>
                             <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
                               onclick={() => fieldAction(() => nameField(field))}>
-                              <Icon name="text_fields_alt" size={20}/> Rename
+                              <Icon name="text_fields_alt" size={24}/> Rename
                             </button>
+                            <Divider />
                             <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
                               disabled={fields.length <= 1} onclick={() => fieldAction(() => removeField(field))}>
-                              <Icon name="delete" size={20}/> Delete
+                              <Icon name="delete" size={24}/> Delete
                             </button>
                           </Menu>
                         </div>
@@ -614,7 +616,8 @@
     border: 0; background: transparent; color: var(--m3c-on-surface); cursor: pointer; text-align: start;
   }
   .type-menu-item:focus-visible { outline-offset: -2px; }
-  .type-menu-item.destructive { color: var(--m3c-error); }
+  .type-menu-item > :global(svg) { flex-shrink: 0; color: var(--m3c-on-surface-variant); }
+  .type-menu-item.destructive, .type-menu-item.destructive > :global(svg) { color: var(--m3c-error); }
 
   .type-menu-item:disabled { color: var(--m3c-on-surface); opacity: .38; cursor: default; }
   .type-detail {
