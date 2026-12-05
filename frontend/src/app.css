@@ -187,6 +187,9 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
     display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px;
   }
   .study-action, .custom-action { white-space: nowrap; }
+  .study-action { inline-size: 7.5rem; }
+  .study-action > :is(button, .deck-done) { inline-size: 100%; }
+  .study-action .deck-done { justify-content: center; padding-inline: 1rem; }
   .deck-menu { grid-column: 4; grid-row: 1; }
   .preview-note { padding: 16px; text-align: left; }
   .study-header, .study-footer, .study-content { padding: 16px; }
