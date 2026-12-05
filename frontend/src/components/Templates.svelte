@@ -697,6 +697,7 @@
     display: flex; align-items: center; height: 56px; padding-inline: 8px;
     border-radius: 12px; color: var(--m3c-on-surface);
   }
+  .type-field-row > :global(button.text:disabled) { background-color: transparent; }
   .type-field-row + .type-field-row { position: relative; margin-top: 8px; }
   .type-field-row + .type-field-row::before {
     content: ''; position: absolute; inset: -4px 0 auto; border-top: 1px solid var(--m3c-outline-variant);
