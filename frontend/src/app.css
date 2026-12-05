@@ -90,6 +90,7 @@ main:focus { outline: none; }
 .deck-icon, .study-deck-icon { width: 40px; min-height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--m3c-on-surface-variant); }
 .deck-count { text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
 .deck-count.zero { color: var(--m3c-on-surface-variant); }
+.deck-actions { display: contents; }
 .study-action, .custom-action { display: flex; justify-content: center; }
 .deck-done {
   display: inline-flex; align-items: center; gap: 8px; min-height: 40px;
@@ -179,10 +180,13 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .deck-row { grid-template-columns: repeat(3, minmax(0, 1fr)) 40px; gap: 12px 8px; padding: 16px 0; }
   .deck-name { grid-column: 1 / 4; gap: 8px; }
   .deck-title { padding: 0; }
-  .deck-count { grid-row: 2; text-align: left; padding-left: 8px; }
+  .deck-count { grid-row: 2; text-align: left; padding-left: 8px; padding-block-end: 8px; }
   .deck-count::before { content: attr(data-label); color: var(--m3c-on-surface-variant); display: block; margin-bottom: 4px; font-size: 12px; }
-  .study-action { grid-column: 1 / 5; grid-row: 3; justify-content: flex-start; }
-  .custom-action { display: none; }
+  .deck-actions {
+    grid-column: 1 / -1; grid-row: 3;
+    display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px;
+  }
+  .study-action, .custom-action { white-space: nowrap; }
   .deck-menu { grid-column: 4; grid-row: 1; }
   .preview-note { padding: 16px; text-align: left; }
   .study-header, .study-footer, .study-content { padding: 16px; }

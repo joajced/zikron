@@ -632,14 +632,16 @@
                   {dailyCount(counts?.[deck.id], column.key)}
                 </span>
               {/each}
-              <div role="cell" class="study-action">
-                {#if remainingTotal(counts?.[deck.id] ?? null) === 0}
-                  <span class="deck-done"><Icon name="check" size={18} /> All done</span>
-                {:else}
-                  <Button variant="tonal" onclick={() => startSession(deck)}>Study now</Button>
-                {/if}
+              <div class="deck-actions" role="presentation">
+                <div role="cell" class="study-action">
+                  {#if remainingTotal(counts?.[deck.id] ?? null) === 0}
+                    <span class="deck-done"><Icon name="check" size={18} /> All done</span>
+                  {:else}
+                    <Button variant="tonal" onclick={() => startSession(deck)}>Study now</Button>
+                  {/if}
+                </div>
+                <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
               </div>
-              <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
               <div role="cell" class="deck-menu">
                 <Button variant="text" iconType="full" id={'deck-options-' + deck.id} aria-label={deck.name + ' options'}
                   title={deck.name + ' options'} aria-expanded={openMenu === deck.id} onclick={() => toggleMenu(deck.id)}>
