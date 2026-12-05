@@ -679,7 +679,8 @@
           {#if card}
             <span class="study-phase-badge"><Icon name={cardPhases[card.reviewPhase].icon} size={18} />{cardPhases[card.reviewPhase].label}</span>
           {/if}
-          {#if card && !loadingCard && reviewFailure !== 'card'}
+          <div class="study-header-buttons">
+            {#if card && !loadingCard && reviewFailure !== 'card'}
               <div class="study-more">
                 <Button variant="text" iconType="full" id="study-options-trigger" aria-expanded={studyMenuOpen} aria-label="More review options" title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={22} /></Button>
                 {#if studyMenuOpen}
@@ -694,9 +695,10 @@
                   </div>
                 {/if}
               </div>
-          {/if}
-          <Button variant="text" iconType="full" aria-label="End session" title="End session"
-            disabled={submittingReview} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
+            {/if}
+            <Button variant="text" iconType="full" aria-label="End session" title="End session"
+              disabled={submittingReview} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
+          </div>
         </div>
       {/if}
     </header>

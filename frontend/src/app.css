@@ -124,6 +124,7 @@ main:focus { outline: none; }
 .study-header h2 { font-size: 22px; overflow-wrap: anywhere; }
 .study-deck-name .deck-title { padding: 0; }
 .study-header-actions { display: flex; align-items: center; gap: 16px; flex: none; }
+.study-header-buttons { display: flex; align-items: center; gap: 4px; }
 .study-content { flex: 1; min-height: 0; overflow: auto; padding: 24px clamp(24px, 5vw, 72px); }
 .card-field { padding: 24px 0; }
 .card-field.answer { border-top: 1px solid var(--m3c-outline-variant); }
@@ -239,7 +240,7 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .study-panel { height: calc(100dvh - var(--navigation-height)); border: 0; border-radius: 0; }
   .study-header { flex-wrap: nowrap; gap: 8px; padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px; }
   .study-header h2 { min-width: 0; font-size: 18px; }
-  .study-header-actions { flex-wrap: nowrap; gap: 4px; }
+  .study-header-actions { flex-wrap: nowrap; gap: 8px; }
   .study-footer { padding-block: 8px; }
   .study-rating-controls { min-height: 48px; }
   .notification-host { --m3v-bottom-offset: var(--navigation-height); }
