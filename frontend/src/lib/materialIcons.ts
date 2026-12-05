@@ -14,7 +14,6 @@ import iconCheckBoxOutlineBlank from '@ktibow/iconset-material-symbols/check-box
 import iconChevronRight from '@ktibow/iconset-material-symbols/chevron-right';
 import iconClose from '@ktibow/iconset-material-symbols/close';
 import iconContentCopy from '@ktibow/iconset-material-symbols/content-copy-outline';
-import iconDarkMode from '@ktibow/iconset-material-symbols/dark-mode-outline';
 import iconDatabaseSearch from '@ktibow/iconset-material-symbols/database-search-outline';
 import iconDatabaseSearchFilled from '@ktibow/iconset-material-symbols/database-search';
 import iconDelete from '@ktibow/iconset-material-symbols/delete-outline';
@@ -31,7 +30,6 @@ import iconHistory from '@ktibow/iconset-material-symbols/history';
 import iconInfo from '@ktibow/iconset-material-symbols/info-outline';
 import iconLabel from '@ktibow/iconset-material-symbols/label-outline';
 import iconLabelOff from '@ktibow/iconset-material-symbols/label-off-outline';
-import iconLightMode from '@ktibow/iconset-material-symbols/light-mode-outline';
 import iconManageSearch from '@ktibow/iconset-material-symbols/manage-search';
 import iconMoreVert from '@ktibow/iconset-material-symbols/more-vert';
 import iconPauseCircle from '@ktibow/iconset-material-symbols/pause-circle-outline';
@@ -61,7 +59,6 @@ const icons: Record<string, typeof iconAdd> = {
   chevron_right: iconChevronRight,
   close: iconClose,
   content_copy: iconContentCopy,
-  dark_mode: iconDarkMode,
   database_search: iconDatabaseSearch,
   delete: iconDelete,
   download: iconDownload,
@@ -76,7 +73,6 @@ const icons: Record<string, typeof iconAdd> = {
   info: iconInfo,
   label: iconLabel,
   label_off: iconLabelOff,
-  light_mode: iconLightMode,
   manage_search: iconManageSearch,
   more_vert: iconMoreVert,
   pause_circle: iconPauseCircle,

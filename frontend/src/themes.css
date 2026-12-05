@@ -1,6 +1,6 @@
 /* Material 3 tonal spot theme, generated from the fixed blue seed #346fb9. */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   --m3c-surface: light-dark(#f9f9ff, #111318);
   --m3c-surface-dim: light-dark(#d9dae0, #111318);
   --m3c-surface-bright: light-dark(#f9f9ff, #37393e);
@@ -70,6 +70,7 @@
   --activity-4: var(--m3c-primary);
 }
 :root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 
 /* Standard Material component density. */
 @function --m3-density(--size) {

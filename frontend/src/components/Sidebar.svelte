@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { Button } from 'm3-svelte';
   import Icon from './Icon.svelte';
 
-  let { active, theme, toggleTheme, height = $bindable(0) }: {
-    active: string; theme: 'dark' | 'light'; toggleTheme: () => void; height?: number;
+  let { active, height = $bindable(0) }: {
+    active: string; height?: number;
   } = $props();
 
   const tabs = [
@@ -62,12 +61,6 @@
     {/each}
   </nav>
 
-  <div class="theme-toggle">
-    <Button variant="text" iconType="full" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-      title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onclick={toggleTheme}>
-      <Icon name={theme === 'dark' ? 'light_mode' : 'dark_mode'} />
-    </Button>
-  </div>
 </div>
 
 <style>
@@ -163,14 +156,6 @@
   .navigation-destination[aria-current="page"] .navigation-label { color: var(--m3c-primary); font-weight: 600; }
   .strong-icon :global(svg path) { stroke: currentColor; stroke-width: .8; stroke-linejoin: round; }
 
-  .theme-toggle {
-    display: flex;
-    justify-content: center;
-    flex: none;
-    margin-block-start: auto;
-    padding-block: 8px max(16px, env(safe-area-inset-bottom, 0px));
-  }
-
   @media (max-height: 600px) {
     .app-navigation { padding-block-start: 4px; }
   }
@@ -201,7 +186,5 @@
       min-block-size: 64px;
       padding: 6px 0;
     }
-
-    .theme-toggle { margin: 0; padding: 0 2px; }
   }
 </style>
