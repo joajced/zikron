@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Checkbox, Chip, Dialog, Divider, Menu, MenuItem, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
+  import { Button, Checkbox, Chip, Dialog, FAB, Menu, MenuItem, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
@@ -160,6 +160,10 @@
     return allMatching ? { filter: Object.fromEntries(resultParams()), except: [...excluded] } : { ids: [...checked] };
   }
   let mobileDetail = $state(false), showFilters = $state(false);
+  let viewportWidth = $state<number>();
+  const compactEditor = $derived(viewportWidth !== undefined && viewportWidth <= 1000);
+  let keyboardInset = $state(0);
+  let cardListPosition = { top: 0, left: 0 };
   let modal = $state<'preview' | 'delete' | 'add' | 'bulk-delete' | 'bulk-tags' | null>(null), revealed = $state(false);
   let addDeck = $state('1'), addType = $state('1'), addFields = $state<Record<string,string>>({});
   let addTags = $state(''), newTag = $state('');
@@ -175,11 +179,20 @@
   const selectedTemplate = $derived(types.find(type => type.id === selected?.templateId));
   const definitions = $derived(selectedTemplate?.fieldDefinitions ?? []);
   const addDefinitions = $derived(types.find(type => type.id === addType)?.fieldDefinitions ?? []);
-  const dirty = $derived(!!selected && (
-    JSON.stringify(fields) !== JSON.stringify(selected.fields)
-    || JSON.stringify(draftTags) !== JSON.stringify(selected.tags)
-    || !!newTag.trim()
-  ));
+  const tagsToSave = $derived.by(() => {
+    const tag = newTag.trim();
+    return tag && !draftTags.includes(tag) ? [...draftTags, tag] : draftTags;
+  });
+  const dirty = $derived.by(() => {
+    const card = selected;
+    if (!card) return false;
+    const entries = Object.entries(fields);
+    if (entries.length !== Object.keys(card.fields).length
+        || entries.some(([id, value]) => card.fields[id] !== value)) return true;
+    const savedTags = new Set(card.tags);
+    return tagsToSave.length !== savedTags.size || tagsToSave.some(tag => !savedTags.has(tag));
+  });
+  const showCardFab = $derived(compactEditor && !!selected && !busy && (!editing || dirty));
   function columnWidth(column: Column) {
     return customWidths[column.key] ?? Math.floor(column.width + (defaultColumns.includes(column.key) ? extraDefaultWidth : 0));
   }
@@ -471,9 +484,20 @@
       clearEditor();
       return;
     }
+    if (openMobile && !mobileDetail && listScroll?.clientHeight) {
+      cardListPosition = { top: listScroll.scrollTop, left: listScroll.scrollLeft };
+    }
     mobileDetail = openMobile;
     if (id === selectedId && !refresh && (selected || detailLoading)) return;
     await loadDetail(id);
+  }
+  async function backToCardList() {
+    if (!canLeave()) return;
+    closeCardMenu();
+    mobileDetail = false;
+    await tick();
+    listScroll?.scrollTo(cardListPosition);
+    listScroll?.querySelector<HTMLTableRowElement>('tbody tr[tabindex="0"]')?.focus({ preventScroll: true });
   }
   async function loadDetail(id: string) {
     closeCardMenu();
@@ -629,6 +653,11 @@
     if (!canLeave()) return;
     direction = sort === column && direction === 'asc' ? 'desc' : 'asc'; sort = column; await load('', 0, false, true);
   }
+  function editOrSave() {
+    if (!selected || busy) return;
+    if (editing) void save();
+    else editing = true;
+  }
   function cancel() {
     if (busy) return;
     if (reviewEditId) {
@@ -639,12 +668,11 @@
     fields = { ...selected.fields }; draftTags = [...selected.tags]; newTag = ''; editing = false; error = '';
   }
   async function save() {
-    if (!selected || busy || !editing) return;
-    addTag();
+    if (!selected || busy || !editing || !dirty) return;
     busy = true; error = '';
     try {
-      const card = await request<Card>('/api/cards/' + selected.id, { fields, tags: draftTags }, 'PUT');
-      selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
+      const card = await request<Card>('/api/cards/' + selected.id, { fields, tags: tagsToSave }, 'PUT');
+      selected = card; fields = {...card.fields}; draftTags = [...card.tags]; newTag = ''; editing = false;
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
       snackbar('Card saved.', undefined, true);
       if (reviewEditId) {
@@ -777,7 +805,9 @@
       dialogOpen = false;
       if (!appliedSearch && !matchesFilter(card)) { selectOnly(); filter = {kind:'all', value:''}; }
       snackbar('Card added.', undefined, true);
-      await refreshBrowse(card.id, 0, false); await revealSelected(); mobileDetail = true;
+      await refreshBrowse(card.id, 0, false);
+      await revealSelected();
+      await syncEditor(true);
     } catch(e) { error = message(e); } finally { busy = false; }
   }
   async function rowKey(event: KeyboardEvent, index: number) {
@@ -861,6 +891,23 @@
     }
   });
   $effect(() => {
+    const viewport = window.visualViewport;
+    if (!active || !compactEditor || !editing || !viewport) {
+      keyboardInset = 0;
+      return;
+    }
+    const updateInset = () => {
+      keyboardInset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    };
+    updateInset();
+    viewport.addEventListener('resize', updateInset);
+    viewport.addEventListener('scroll', updateInset);
+    return () => {
+      viewport.removeEventListener('resize', updateInset);
+      viewport.removeEventListener('scroll', updateInset);
+    };
+  });
+  $effect(() => {
     if (columnPreferencesReady && !drag) {
       writeStored(localStorage, preferenceKey, {
         enabled: enabledColumns, widths: $state.snapshot(customWidths), order: columnOrder,
@@ -869,7 +916,7 @@
   });
 </script>
 
-<svelte:window onresize={() => { checkLoadMore(); closeCardMenu(); }} onscroll={closeCardMenu} onkeydown={browseWindowKey}
+<svelte:window bind:innerWidth={viewportWidth} onresize={() => { checkLoadMore(); closeCardMenu(); }} onscroll={closeCardMenu} onkeydown={browseWindowKey}
   onpointerdown={closeOutsideColumnMenu} onfocusin={closeOutsideColumnMenu}
   onpointermove={trackColumnMove} onpointerup={finishColumnMove} onpointercancel={finishColumnMove}
   onblur={cancelColumnMove} />
@@ -1049,23 +1096,54 @@
 </div>
 {/if}
 
+{#snippet templateLabel()}
+  <span class="browse-template-label muted">
+    {#if selectedTemplate}Template: <bdi>{selectedTemplate.name}</bdi>
+    {:else if detailLoading}Loading…
+    {:else if !selected}Select a card{/if}
+  </span>
+{/snippet}
+
 {#snippet cardEditor()}
-    <section class="browse-editor" aria-label="Card fields" aria-busy={detailLoading}>
+    <section class="browse-editor" class:has-card-fab={compactEditor && !!selected} style:--browse-keyboard-inset={keyboardInset + 'px'}
+      aria-label="Card fields" aria-busy={detailLoading}>
       <header class="browse-toolbar">
-        {#if !reviewEditId}<div class="mobile-back"><Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={() => {mobileDetail=false;}}><Icon name="arrow_back"/></Button></div>{/if}
-        <span class="browse-template-label muted">
-          {#if selectedTemplate}Template: <bdi>{selectedTemplate.name}</bdi>
-          {:else if detailLoading}Loading…
-          {:else if !selected}Select a card{/if}
-        </span>
+        {#if compactEditor}
+          {#if editing || reviewEditId}
+            <Button id={reviewEditId ? 'cancel-review-edit' : undefined} variant="text" iconType="full"
+              aria-label="Cancel editing" title="Cancel editing" disabled={busy} onclick={cancel}>
+              <Icon name="close" size={24}/>
+            </Button>
+          {:else}
+            <Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={backToCardList}>
+              <Icon name="arrow_back" size={24}/>
+            </Button>
+          {/if}
+        {:else}
+          {@render templateLabel()}
+        {/if}
         <div class="browse-tools">
           {#if !reviewEditId}
-            <Button variant="outlined" iconType="left" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/> Preview</Button>
+            <Button variant={compactEditor ? 'text' : 'outlined'} iconType={compactEditor ? 'full' : 'left'}
+              title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}>
+              <Icon name="visibility" size={compactEditor ? 24 : 20}/>
+              {#if !compactEditor}Preview{/if}
+            </Button>
           {/if}
-          {#if editing || reviewEditId}
-            <Button id={reviewEditId ? 'cancel-review-edit' : undefined} variant="text" disabled={busy} onclick={cancel}>Cancel</Button>
+          {#if !compactEditor}
+            {#if editing || reviewEditId}
+              <Button id={reviewEditId ? 'cancel-review-edit' : undefined} variant="text"
+                aria-label="Cancel editing" title="Cancel editing" disabled={busy} onclick={cancel}>Cancel</Button>
+            {/if}
+            {#if !reviewEditId || selected}
+              {@const editLabel = editing ? 'Save card' : 'Edit card'}
+              <Button variant={editing ? 'filled' : 'outlined'} iconType="left"
+                title={editLabel} aria-label={editLabel} disabled={!selected || busy || (editing && !dirty)}
+                onclick={editOrSave}>
+                <Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}
+              </Button>
+            {/if}
           {/if}
-          {#if !reviewEditId || selected}<Button variant={editing ? 'filled' : 'outlined'} iconType="left" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}</Button>{/if}
           {#if !reviewEditId}
             <Button id="browse-card-options" type="button" variant="text" iconType="full"
               style="--m3c-primary: var(--m3c-on-surface-variant)" title="More card actions" aria-label="More card actions"
@@ -1080,7 +1158,6 @@
                 <MenuItem icon={materialIcon('cards_stack')} disabled onclick={() => {}}>Change deck</MenuItem>
                 <MenuItem icon={materialIcon('calendar_clock')} disabled onclick={() => {}}>Schedule manually</MenuItem>
                 <MenuItem icon={materialIcon('school')} disabled onclick={() => {}}>Grade now</MenuItem>
-                <Divider />
                 <div class="danger-menu-item">
                   <MenuItem icon={materialIcon('delete')} disabled={!selected || busy || dirty} onclick={deleteFromCardMenu}>Delete</MenuItem>
                 </div>
@@ -1090,6 +1167,7 @@
         </div>
       </header>
       <div class="browse-fields">
+        {#if compactEditor}{@render templateLabel()}{/if}
         {#if detailFailed && !selected}
           <div class="browse-empty"><p>Could not load this card.</p><Button variant="text" onclick={() => loadDetail(selectedId)}>Retry</Button></div>
         {:else if selected}
@@ -1128,6 +1206,12 @@
           </section>
         {/if}
       </div>
+      {#if showCardFab}
+        <div class="browse-card-fab">
+          <FAB color="primary-container" icon={materialIcon(editing ? 'save' : 'edit')} text={editing ? 'Save' : 'Edit'}
+            onclick={editOrSave}/>
+        </div>
+      {/if}
     </section>
 {/snippet}
 
