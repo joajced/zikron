@@ -23,6 +23,7 @@ import iconDownload from '@ktibow/iconset-material-symbols/download';
 import iconEdit from '@ktibow/iconset-material-symbols/edit-outline';
 import iconExpandMore from '@ktibow/iconset-material-symbols/expand-more';
 import iconFiberNew from '@ktibow/iconset-material-symbols/fiber-new';
+import iconFileExport from '@ktibow/iconset-material-symbols/file-export-outline';
 import iconFilterList from '@ktibow/iconset-material-symbols/filter-list';
 import iconHelp from '@ktibow/iconset-material-symbols/help-outline';
 import iconHelpFilled from '@ktibow/iconset-material-symbols/help';
@@ -67,6 +68,7 @@ const icons: Record<string, typeof iconAdd> = {
   edit: iconEdit,
   expand_more: iconExpandMore,
   fiber_new: iconFiberNew,
+  file_export: iconFileExport,
   filter_list: iconFilterList,
   help: iconHelp,
   history: iconHistory,

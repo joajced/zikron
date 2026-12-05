@@ -644,7 +644,7 @@
                     <Menu>
                       <MenuItem icon={materialIcon('edit')} onclick={() => openDialog('edit', deck)}>Edit deck</MenuItem>
                       <MenuItem icon={materialIcon('settings')} onclick={() => openDialog('options', deck)}>Deck options</MenuItem>
-                      <MenuItem icon={materialIcon('download')} disabled onclick={() => {}}>Export</MenuItem>
+                      <MenuItem icon={materialIcon('file_export')} disabled onclick={() => {}}>Export</MenuItem>
                       <Divider />
                       <div class="danger-menu-item"><MenuItem icon={materialIcon('delete')} onclick={() => openDialog('delete', deck)}>Delete</MenuItem></div>
                     </Menu>
