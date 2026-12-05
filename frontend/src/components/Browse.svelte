@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Checkbox, Chip, Dialog, Menu, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
+  import { Button, Checkbox, Chip, Dialog, Divider, Menu, MenuItem, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
@@ -163,6 +163,7 @@
   let addDeck = $state('1'), addType = $state('1'), addFields = $state<Record<string,string>>({});
   let addTags = $state(''), newTag = $state('');
   let dialogOpen = $state(false);
+  let cardMenu = $state<HTMLDivElement>();
   let bulkDeletion = $state<{ token: string; count: number } | null>(null);
   let bulkTags = $state('');
   const dialogTitle = $derived(modal === 'bulk-delete' ? `Delete ${bulkDeletion?.count.toLocaleString()} ${bulkDeletion?.count === 1 ? 'card' : 'cards'}?`
@@ -473,6 +474,7 @@
     await loadDetail(id);
   }
   async function loadDetail(id: string) {
+    closeCardMenu();
     selectedId = id; selected = null; editing = false; newTag = '';
     detailLoading = true; detailFailed = false;
     const version = ++detailVersion;
@@ -651,6 +653,26 @@
     if (tag && !draftTags.includes(tag)) draftTags = [...draftTags, tag];
     newTag = '';
   }
+  function closeCardMenu() {
+    if (cardMenu?.matches(':popover-open')) cardMenu.hidePopover();
+  }
+  function positionCardMenu(event: ToggleEvent) {
+    if (event.newState !== 'open' || !cardMenu) return;
+    const anchor = document.getElementById('browse-card-options')?.getBoundingClientRect();
+    if (!anchor) return;
+    const left = Math.max(8, Math.min(anchor.right - cardMenu.offsetWidth,
+      document.documentElement.clientWidth - cardMenu.offsetWidth - 8));
+    const top = anchor.bottom + cardMenu.offsetHeight + 8 <= window.innerHeight
+      ? anchor.bottom : Math.max(8, anchor.top - cardMenu.offsetHeight);
+    cardMenu.style.left = `${left}px`;
+    cardMenu.style.top = `${top}px`;
+    cardMenu.style.visibility = 'visible';
+    (cardMenu.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? cardMenu).focus({ preventScroll: true });
+  }
+  function deleteFromCardMenu() {
+    closeCardMenu();
+    void open('delete');
+  }
   async function open(kind: typeof modal) {
     if (kind === 'add' && !canLeave()) return;
     if (kind === 'delete' && !canLeave()) return;
@@ -823,6 +845,7 @@
     if (active) untrack(() => { if (!busy) void refreshBrowse(); });
     else {
       columnMenuOpen = false;
+      closeCardMenu();
       cancelColumnMove();
     }
   });
@@ -835,7 +858,7 @@
   });
 </script>
 
-<svelte:window onresize={checkLoadMore} onkeydown={browseWindowKey}
+<svelte:window onresize={() => { checkLoadMore(); closeCardMenu(); }} onscroll={closeCardMenu} onkeydown={browseWindowKey}
   onpointerdown={closeOutsideColumnMenu} onfocusin={closeOutsideColumnMenu}
   onpointermove={trackColumnMove} onpointerup={finishColumnMove} onpointercancel={finishColumnMove}
   onblur={cancelColumnMove} />
@@ -878,7 +901,7 @@
         </Button>
       </div>
       <div class="browse-column-picker" bind:this={columnPicker}>
-        <Button variant="text" iconType="left" aria-label="Choose columns" title="Choose columns" aria-haspopup="menu"
+        <Button variant="outlined" iconType="left" aria-label="Choose columns" title="Choose columns" aria-haspopup="menu"
           aria-expanded={columnMenuOpen} aria-controls={columnMenuOpen ? 'browse-column-menu' : undefined}
           disabled={showFilters}
           onkeydown={event => {
@@ -1016,13 +1039,33 @@
         <span class="muted">{selected ? types.find(t => t.id === selected.templateId)?.name : detailLoading ? 'Loading…' : 'Select a card'}</span>
         <div class="browse-tools">
           {#if !reviewEditId}
-          <Button variant="text" iconType="left" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/> Preview</Button>
-          <Button variant="text" iconType="left" style="--m3c-primary: var(--m3c-error)" title="Delete card" aria-label="Delete card" disabled={!selected || busy || dirty} onclick={() => open('delete')}><Icon name="delete" size={20}/> Delete</Button>
+            <Button variant="outlined" iconType="left" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/> Preview</Button>
           {/if}
           {#if editing || reviewEditId}
             <Button id={reviewEditId ? 'cancel-review-edit' : undefined} variant="text" disabled={busy} onclick={cancel}>Cancel</Button>
           {/if}
-          {#if !reviewEditId || selected}<Button variant={editing ? 'filled' : 'tonal'} iconType="left" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}</Button>{/if}
+          {#if !reviewEditId || selected}<Button variant={editing ? 'filled' : 'outlined'} iconType="left" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}</Button>{/if}
+          {#if !reviewEditId}
+            <Button id="browse-card-options" type="button" variant="text" iconType="full"
+              style="--m3c-primary: var(--m3c-on-surface-variant)" title="More card actions" aria-label="More card actions"
+              disabled={!selected || busy} popovertarget="browse-card-menu">
+              <Icon name="more_vert" size={22}/>
+            </Button>
+            <div class="browse-card-menu action-menu" id="browse-card-menu" bind:this={cardMenu} popover="auto"
+              role="group" aria-label="Card actions" tabindex="-1"
+              onbeforetoggle={event => { if (event.newState === 'open') event.currentTarget.style.visibility = 'hidden'; }}
+              ontoggle={positionCardMenu}>
+              <Menu>
+                <MenuItem icon={materialIcon('cards_stack')} disabled onclick={() => {}}>Change deck</MenuItem>
+                <MenuItem icon={materialIcon('calendar_clock')} disabled onclick={() => {}}>Schedule manually</MenuItem>
+                <MenuItem icon={materialIcon('school')} disabled onclick={() => {}}>Grade now</MenuItem>
+                <Divider />
+                <div class="danger-menu-item">
+                  <MenuItem icon={materialIcon('delete')} disabled={!selected || busy || dirty} onclick={deleteFromCardMenu}>Delete</MenuItem>
+                </div>
+              </Menu>
+            </div>
+          {/if}
         </div>
       </header>
       <div class="browse-fields">
