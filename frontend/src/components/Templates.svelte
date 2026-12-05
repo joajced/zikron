@@ -8,6 +8,7 @@
   type ListedTemplate = Template & { cardCount: number };
   type DraftField = { key: string; id: string | null; name: string; front: boolean };
   type Confirmation = { kind: 'remove'; counts: Record<string, number>; fields: Template['fieldDefinitions'] }
+    | { kind: 'create' }
     | { kind: 'delete'; type: ListedTemplate }
     | { kind: 'discard'; action: () => void }
     | { kind: 'duplicate' | 'rename'; type: ListedTemplate }
@@ -18,7 +19,7 @@
   let busy = $state(false);
   let loadFailed = $state(false);
   let mobileDetail = $state(false);
-  let draft = $state<{ original: ListedTemplate | null; name: string; fields: DraftField[]; sortKey: string } | null>(null);
+  let draft = $state<{ original: ListedTemplate; fields: DraftField[]; sortKey: string } | null>(null);
   let confirmation = $state<Confirmation | null>(null);
   let dialogOpen = $state(false);
   let dialogError = $state('');
@@ -31,7 +32,7 @@
   let nextKey = 0;
   let loadVersion = 0;
   const selected = $derived(types.find(type => type.id === typeId));
-  const templateName = $derived(draft && !draft.original ? draft.name.trim() || 'New template' : selected?.name);
+  const templateName = $derived(draft?.original.name ?? selected?.name);
   const fields = $derived(draft?.fields ?? selected?.fieldDefinitions.map((field, index) => ({
     ...field, key: field.id,
     front: selected.frontFieldIds.length ? selected.frontFieldIds.includes(field.id) : index === 0,
@@ -40,15 +41,16 @@
   const sortKey = $derived(draft ? draft.sortKey : selected?.sortFieldId);
   const title = $derived(confirmation?.kind === 'remove' ? 'Remove fields?'
     : confirmation?.kind === 'delete' ? 'Delete template?'
+    : confirmation?.kind === 'create' ? 'New template'
     : confirmation?.kind === 'duplicate' ? 'Duplicate template'
     : confirmation?.kind === 'rename' ? 'Rename template'
     : confirmation?.kind === 'add-field' ? 'Add field'
     : confirmation?.kind === 'rename-field' ? 'Rename field' : 'Discard changes?');
   const fieldNaming = $derived(confirmation?.kind === 'add-field' || confirmation?.kind === 'rename-field');
-  const naming = $derived(fieldNaming || confirmation?.kind === 'duplicate' || confirmation?.kind === 'rename');
+  const naming = $derived(fieldNaming || confirmation?.kind === 'create' || confirmation?.kind === 'duplicate' || confirmation?.kind === 'rename');
   const namedFields = $derived(draft?.fields.map(field => field.name.trim()).filter(Boolean) ?? []);
   const duplicateFieldNames = $derived(namedFields.length !== new Set(namedFields).size);
-  const valid = $derived(!!draft?.name.trim() && !!namedFields.length
+  const valid = $derived(!!draft && !!namedFields.length
     && namedFields.length === draft.fields.length && !duplicateFieldNames);
   const countText = (count: number) => count.toLocaleString() + (count === 1 ? ' card' : ' cards');
   const message = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.';
@@ -85,26 +87,28 @@
     return { key: 'new-' + ++nextKey, id: null, name: '', front: false };
   }
 
-  function beginEdit(type: ListedTemplate | null) {
-    const fields = type ? type.fieldDefinitions.map(field => ({
+  function beginEdit(type: ListedTemplate) {
+    const fields = type.fieldDefinitions.map(field => ({
       ...field, key: field.id, front: type.frontFieldIds.includes(field.id),
-    })) : [blankField()];
-    if (!type) fields[0].front = true;
+    }));
     fieldKey = fields.find(field => field.key === selectedField?.key)?.key ?? fields[0]?.key ?? '';
-    draft = { original: type, name: type?.name ?? '', fields, sortKey: type?.sortFieldId ?? fields[0]?.key ?? '' };
+    draft = { original: type, fields, sortKey: type.sortFieldId ?? fields[0]?.key ?? '' };
     mobileDetail = true;
-    void tick().then(() => document.getElementById(type ? 'fields-heading' : 'template-name')?.focus());
+    void tick().then(() => document.getElementById('fields-heading')?.focus());
+  }
+
+  function newTemplate() {
+    actionName = '';
+    showDialog({ kind: 'create' });
   }
 
   function cancelEdit() {
-    if (!draft || busy) return;
-    if (!draft.original) mobileDetail = false;
-    draft = null;
+    if (!busy) draft = null;
   }
 
   function draftPayload(current: NonNullable<typeof draft>) {
     return {
-      name: current.name.trim(),
+      name: current.original.name,
       fields: current.fields.map(({id, name}) => ({ id, name: name.trim() })),
       sortFieldPosition: current.fields.findIndex(field => field.key === current.sortKey),
       frontFieldPositions: current.fields.flatMap((field, position) => field.front ? [position] : []),
@@ -114,10 +118,8 @@
   const hasChanges = $derived.by(() => {
     if (!draft) return false;
     const original = draft.original;
-    if (!original) return true;
     const payload = draftPayload(draft);
-    return payload.name !== original.name
-      || payload.fields.length !== original.fieldDefinitions.length
+    return payload.fields.length !== original.fieldDefinitions.length
       || payload.fields.some((field, index) => {
         const previous = original.fieldDefinitions[index];
         return field.id !== previous.id || field.name !== previous.name
@@ -225,8 +227,8 @@
     event.preventDefault();
     if (!draft || !valid || !hasChanges || busy) return;
     const original = draft.original;
-    const fields = original?.fieldDefinitions.filter(field => !draft?.fields.some(next => next.id === field.id)) ?? [];
-    if (!original || !fields.length) { await save({}); return; }
+    const fields = original.fieldDefinitions.filter(field => !draft?.fields.some(next => next.id === field.id));
+    if (!fields.length) { await save({}); return; }
     busy = true;
     try {
       const counts = await request<Record<string, number>>(path(original.id) + '/field-removal-preview', {
@@ -247,15 +249,13 @@
     const selectedPosition = draft.fields.findIndex(field => field.key === selectedField?.key);
     busy = true;
     try {
-      const saved = original
-        ? await request<Template>(path(original.id), { ...payload, revision: original.revision, expectedFieldLoss }, 'PUT')
-        : await request<Template>('/api/templates', payload);
+      const saved = await request<Template>(path(original.id), { ...payload, revision: original.revision, expectedFieldLoss }, 'PUT');
       dialogOpen = false;
       draft = null;
       fieldKey = saved.fieldDefinitions[selectedPosition]?.id ?? '';
       await load(saved.id);
-      if (original) window.dispatchEvent(new CustomEvent('zikron-template-changed', { detail: { id: saved.id, deleted: false } }));
-      if (!loadFailed) snackbar(original ? 'Template saved' : 'Template created');
+      window.dispatchEvent(new CustomEvent('zikron-template-changed', { detail: { id: saved.id, deleted: false } }));
+      if (!loadFailed) snackbar('Template saved');
     } catch (error) {
       dialogOpen = false;
       notifyError(error);
@@ -282,7 +282,18 @@
     busy = true;
     dialogError = '';
     try {
-      if (intent.kind === 'duplicate') {
+      if (intent.kind === 'create') {
+        const created = await request<Template>('/api/templates', {
+          name, fields: [{ id: null, name: 'Front' }, { id: null, name: 'Back' }],
+          sortFieldPosition: 0, frontFieldPositions: [0],
+        });
+        types = [...types, { ...created, cardCount: 0 }];
+        typeId = created.id;
+        fieldKey = created.fieldDefinitions[0]?.id ?? '';
+        mobileDetail = true;
+        await load(created.id);
+        snackbar('Template created');
+      } else if (intent.kind === 'duplicate') {
         const created = await request<Template>(path(intent.type.id) + '/duplicate', { name });
         await load(created.id);
         mobileDetail = true;
@@ -304,6 +315,10 @@
       }
       dialogOpen = false;
     } catch (error) {
+      if (intent.kind === 'create') {
+        dialogError = message(error);
+        return;
+      }
       dialogOpen = false;
       if (intent.kind === 'delete') await load();
       const retry = intent.kind === 'rename' || intent.kind === 'duplicate' ? () => {
@@ -394,7 +409,7 @@
 <div class="type-manager" class:detail-open={mobileDetail} bind:this={manager}>
   <aside class="workspace-side-panel type-list" aria-label="Templates">
     <div class="type-create">
-      <Button variant="text" iconType="left" disabled={busy} onclick={() => canLeave(() => beginEdit(null))}>
+      <Button variant="text" iconType="left" disabled={busy} onclick={() => canLeave(newTemplate)}>
         <Icon name="add" size={20}/> New template
       </Button>
     </div>
@@ -406,7 +421,7 @@
       {/if}
       <ul class="type-entries">
         {#each types as type (type.id)}
-          {@const current = type.id === typeId && (!draft || !!draft.original)}
+          {@const current = type.id === typeId}
           <li class="type-entry" class:current>
             <button type="button" class="type-select" aria-current={current ? 'true' : undefined}
               disabled={busy} onclick={() => selectType(type.id)}>
@@ -479,11 +494,6 @@
             </div>
           </div>
           <form id="template-fields-form" class="type-form" onsubmit={prepareSave}>
-            {#if draft && !draft.original}
-              <div class="type-name-input">
-                <TextFieldOutlined id="template-name" label="Template name" aria-label="Template name" bind:value={draft.name} disabled={busy}/>
-              </div>
-            {/if}
             <div class="type-fields-split">
               <div class="type-field-list" onscroll={closeMenu}>
                 <ol class="type-fields" role="list">
@@ -609,7 +619,7 @@
     <Button id="template-cancel" variant="text" disabled={busy} onclick={closeDialog}>Cancel</Button>
     {#if naming}
       <Button type="submit" form="template-name-form" disabled={busy || !actionName.trim()}>
-        {confirmation?.kind === 'duplicate' ? 'Duplicate' : confirmation?.kind === 'add-field' ? 'Add field' : 'Rename'}
+        {confirmation?.kind === 'create' ? 'Create' : confirmation?.kind === 'duplicate' ? 'Duplicate' : confirmation?.kind === 'add-field' ? 'Add field' : 'Rename'}
       </Button>
     {:else}
       <Button disabled={busy} onclick={confirmAction}
@@ -678,7 +688,7 @@
   }
   h2 { @apply --m3-title-medium; margin: 0; }
   .type-form { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; }
-  .type-name-input, .type-form > p { padding: 12px 16px; }
+  .type-form > p { padding: 12px 16px; }
   .type-fields-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
   .type-field-list, .type-field-settings { min-height: 0; overflow: auto; }
   .type-field-list { padding: 12px 16px 16px; }
