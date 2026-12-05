@@ -44,17 +44,12 @@ bool TemplateRepository::saveTemplate(cards::Template& definition, const FieldCo
     std::vector<Uuid> previousOrder;
     if (!inserting) {
       auto previous = database_.prepare(R"sql(
-        SELECT t.sort_field_id, m.built_in_key IS NOT NULL, COALESCE(m.revision, '')
+        SELECT t.sort_field_id, COALESCE(m.revision, '')
         FROM templates t LEFT JOIN template_metadata m ON m.template_id=t.id WHERE t.id=?1
       )sql");
       previous.bindInt64(1, definition.getId());
       if (!previous.step()) throw std::invalid_argument{"Template does not exist"};
-      if (previous.columnInt64(1)) {
-        lastSaveError_ = SaveError::Protected;
-        lastError_ = "Built-in templates are read-only";
-        return false;
-      }
-      if (previous.columnText(2) != definition.getRevision()) {
+      if (previous.columnText(1) != definition.getRevision()) {
         lastSaveError_ = SaveError::Conflict;
         lastError_ = "This template changed. Reload it before saving.";
         return false;

@@ -61,7 +61,6 @@ void TemplateService::save(Template& type, const persistence::TemplateRepository
   switch (repository_.getLastSaveError()) {
     case Error::FieldInUse:
     case Error::Invalid:
-    case Error::Protected:
       throw std::invalid_argument{repository_.getLastError()};
     case Error::Conflict:
       throw TemplateConflict{repository_.getLastError()};

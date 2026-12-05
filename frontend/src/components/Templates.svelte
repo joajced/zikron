@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { Button, Card, Checkbox, Dialog, Divider, Menu, RadioAnim1, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { Button, Card, Checkbox, Dialog, Divider, FAB, Menu, RadioAnim1, TextFieldOutlined, snackbar } from 'm3-svelte';
   import Icon from './Icon.svelte';
+  import { materialIcon } from '../lib/materialIcons';
   import { request, type Template } from '../lib/api';
 
   let { active = false }: { active?: boolean } = $props();
@@ -88,6 +89,7 @@
   }
 
   function beginEdit(type: ListedTemplate) {
+    typeId = type.id;
     const fields = type.fieldDefinitions.map(field => ({
       ...field, key: field.id, front: type.frontFieldIds.includes(field.id),
     }));
@@ -137,6 +139,7 @@
   function selectType(id: string) {
     if (id === typeId && draft) return;
     canLeave(() => {
+      closeMenu();
       if (id !== typeId) fieldKey = '';
       typeId = id;
       mobileDetail = true;
@@ -405,18 +408,72 @@
 
 <svelte:window onresize={closeMenu} onscroll={closeMenu} onfocusin={closeOutsideMenu} />
 
+{#snippet templateMenu(type: ListedTemplate, placement: 'header' | 'list')}
+  {@const triggerId = 'template-options-' + placement + '-' + type.id}
+  {@const menuId = 'template-menu-' + placement + '-' + type.id}
+  <Button id={triggerId} type="button" variant="text" iconType="full" aria-haspopup="menu"
+    title={type.name + ' options'} aria-label={type.name + ' options'} disabled={busy || loading}
+    popovertarget={menuId}>
+    <Icon name="more_vert" size={20}/>
+  </Button>
+  <div class="type-menu action-menu" id={menuId} popover="auto" role="menu"
+    aria-label={type.name + ' options'} tabindex="-1"
+    onbeforetoggle={hideUnpositionedMenu}
+    ontoggle={event => positionMenu(event, triggerId)} onkeydown={menuKeys}>
+    <Menu>
+      <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
+        onclick={() => templateAction(() => nameTemplate(type, 'rename'))}>
+        <Icon name="text_fields_alt" size={24}/> Rename
+      </button>
+      <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
+        onclick={() => templateAction(() => nameTemplate(type, 'duplicate'))}>
+        <Icon name="content_copy" size={24}/> Duplicate
+      </button>
+      <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
+        onclick={() => templateAction(() => browse(type))}>
+        <Icon name="cards_stack" size={24}/> View cards
+      </button>
+      {#if !type.builtIn}
+        <Divider />
+        <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
+          onclick={() => templateAction(() => showDialog({ kind: 'delete', type }))}>
+          <Icon name="delete" size={24}/> Delete
+        </button>
+      {/if}
+    </Menu>
+  </div>
+{/snippet}
+
+{#snippet editActions(compact: boolean)}
+  <Button variant="text" type="button" iconType={compact ? 'full' : 'none'} title="Cancel editing" aria-label="Cancel editing"
+    disabled={busy} onclick={cancelEdit}>
+    {#if compact}<Icon name="close" size={24}/>{:else}Cancel{/if}
+  </Button>
+  <Button variant={compact ? 'text' : 'filled'} type="submit" form="template-fields-form" iconType={compact ? 'full' : 'left'}
+    title="Save" aria-label="Save" disabled={!valid || !hasChanges || busy}>
+    <Icon name="save" size={compact ? 24 : 20}/> {#if !compact}Save{/if}
+  </Button>
+{/snippet}
+
+{#snippet templateSummary(type: ListedTemplate)}
+  <Icon name="list_alt" />
+  <span><span class="type-name">{type.name}</span><small>{countText(type.cardCount)}</small></span>
+{/snippet}
+
 <h1 class="sr-only">Templates</h1>
 <div class="type-manager" class:detail-open={mobileDetail} bind:this={manager}>
   <aside class="workspace-side-panel type-list" aria-label="Templates">
     <div class="type-create">
-      <Button variant="text" iconType="left" disabled={busy} onclick={() => canLeave(newTemplate)}>
+      <Button variant="filled" iconType="left" disabled={busy} onclick={() => canLeave(newTemplate)}>
         <Icon name="add" size={20}/> New template
       </Button>
     </div>
+    <div class="type-mobile-create">
+      <FAB color="primary-container" icon={materialIcon('add')} text="New template"
+        disabled={busy} onclick={() => canLeave(newTemplate)}/>
+    </div>
     <div class="type-list-content" onscroll={closeMenu}>
-      {#if loadFailed}
-        <Button variant="text" onclick={() => load()}>Retry</Button>
-      {:else if loading && !types.length}
+      {#if loading && !types.length}
         <p class="muted" role="status">Loading templates…</p>
       {/if}
       <ul class="type-entries">
@@ -425,41 +482,15 @@
           <li class="type-entry" class:current>
             <button type="button" class="type-select" aria-current={current ? 'true' : undefined}
               disabled={busy} onclick={() => selectType(type.id)}>
-              <Icon name="list_alt" />
-              <span><span class="type-name">{type.name}</span><small>{countText(type.cardCount)}</small></span>
+              {@render templateSummary(type)}
             </button>
-            <Button id={'template-options-' + type.id} type="button" variant="text" iconType="full" aria-haspopup="menu"
-              title={type.name + ' options'} aria-label={type.name + ' options'} disabled={busy || loading}
-              popovertarget={'template-menu-' + type.id}>
-              <Icon name="more_vert" size={20}/>
-            </Button>
-            <div class="type-menu action-menu" id={'template-menu-' + type.id} popover="auto" role="menu"
-              aria-label={type.name + ' options'} tabindex="-1"
-              onbeforetoggle={hideUnpositionedMenu}
-              ontoggle={event => positionMenu(event, 'template-options-' + type.id)} onkeydown={menuKeys}>
-              <Menu>
-                {#if !type.builtIn}
-                  <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
-                    onclick={() => templateAction(() => nameTemplate(type, 'rename'))}>
-                    <Icon name="text_fields_alt" size={24}/> Rename
-                  </button>
-                {/if}
-                <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
-                  onclick={() => templateAction(() => nameTemplate(type, 'duplicate'))}>
-                  <Icon name="content_copy" size={24}/> Duplicate
-                </button>
-                <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
-                  onclick={() => templateAction(() => browse(type))}>
-                  <Icon name="cards_stack" size={24}/> View cards
-                </button>
-                {#if !type.builtIn}
-                  <Divider />
-                  <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
-                    onclick={() => templateAction(() => showDialog({ kind: 'delete', type }))}>
-                    <Icon name="delete" size={24}/> Delete
-                  </button>
-                {/if}
-              </Menu>
+            <div class="type-mobile-summary">{@render templateSummary(type)}</div>
+            <div class="type-mobile-row-actions">
+              <Button type="button" variant="text" iconType="full" title={'Edit ' + type.name}
+                aria-label={'Edit ' + type.name} disabled={busy || loading} onclick={() => canLeave(() => beginEdit(type))}>
+                <Icon name="edit" size={24}/>
+              </Button>
+              {@render templateMenu(type, 'list')}
             </div>
           </li>
         {/each}
@@ -468,28 +499,34 @@
   </aside>
 
   <div class="type-detail">
-    <div class="type-back">
-      <Button variant="text" iconType="left" onclick={() => canLeave(() => { mobileDetail = false; })}>
-        <Icon name="arrow_back" size={20}/> Templates
-      </Button>
-      {#if templateName}<span class="type-back-name"><bdi>{templateName}</bdi></span>{/if}
-    </div>
+    {#if selected}
+      {@const type = selected}
+      <header class="type-detail-header">
+        <div class="type-back">
+          <Button variant="text" iconType="full" aria-label="Back to templates" title="Back to templates"
+            onclick={() => canLeave(() => { mobileDetail = false; })}>
+            <Icon name="arrow_back" size={24}/>
+          </Button>
+        </div>
+        <h2 class="type-detail-name"><bdi>{templateName}</bdi></h2>
+        <div class="type-desktop-actions">{@render templateMenu(type, 'header')}</div>
+        {#if draft}<div class="type-mobile-edit-actions">{@render editActions(true)}</div>{/if}
+      </header>
+    {/if}
     {#if selected || draft}
       <section class="type-fields-panel" aria-labelledby="fields-heading">
         <Card variant="outlined">
           <div class="type-heading editor-header">
-            <h2 id="fields-heading" tabindex="-1">Fields</h2>
+            <h3 id="fields-heading" tabindex="-1">Fields</h3>
             <div class="type-actions">
               {#if draft}
-                <Button variant="text" type="button" disabled={busy} onclick={cancelEdit}>Cancel</Button>
-                <Button variant="filled" type="submit" form="template-fields-form" iconType="left"
-                  disabled={!valid || !hasChanges || busy}><Icon name="save" size={20}/> Save</Button>
-              {:else if selected?.builtIn}
-                <span class="muted">Built-in template</span>
+                <div class="type-desktop-actions">{@render editActions(false)}</div>
               {:else if selected}
-                <Button variant="tonal" iconType="left" disabled={busy || loading} onclick={() => beginEdit(selected!)}>
-                  <Icon name="edit" size={20}/> Edit fields
-                </Button>
+                <div class="type-desktop-actions">
+                  <Button variant="tonal" iconType="left" disabled={busy || loading} onclick={() => beginEdit(selected!)}>
+                    <Icon name="edit" size={20}/> Edit fields
+                  </Button>
+                </div>
               {/if}
             </div>
           </div>
@@ -582,7 +619,7 @@
       </section>
       <section class="type-layout" aria-labelledby="layout-heading">
         <Card variant="outlined">
-          <div class="type-heading editor-header"><h2 id="layout-heading">Layout</h2></div>
+          <div class="type-heading editor-header"><h3 id="layout-heading">Layout</h3></div>
           <p class="muted">Work in progress</p>
         </Card>
       </section>
@@ -635,7 +672,7 @@
   .type-create { flex: none; margin: 0 8px 12px; }
   .type-list-content { overflow: auto; }
   .type-entries { padding: 0; margin: 0; list-style: none; }
-  .type-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 28px; }
+  .type-entry { border-radius: 28px; }
   .type-entry.current { background: var(--m3c-primary-container); color: var(--m3c-on-primary-container); }
   @media (hover: hover) {
     .type-entry:not(.current):has(.type-select:enabled:hover) {
@@ -643,7 +680,7 @@
     }
   }
   .type-select {
-    display: flex; gap: 12px; align-items: center; min-height: 56px; padding: 8px 12px 8px 16px;
+    display: flex; gap: 12px; align-items: center; width: 100%; min-height: 56px; padding: 8px 12px 8px 16px;
     text-align: start; border: 0; border-radius: 28px; background: transparent; color: inherit; cursor: pointer;
   }
   .type-select:disabled { cursor: auto; }
@@ -651,7 +688,6 @@
   .type-name { display: block; overflow-wrap: anywhere; }
   .type-select small { display: block; color: var(--m3c-on-surface-variant); }
   .type-entry.current small { color: inherit; }
-  .type-entry > :global(button:last-of-type) { margin-inline-end: 4px; }
   .type-menu {
     position: fixed; inset: auto; margin: 0; border: 0; padding: 0;
     background: transparent; overflow: visible; visibility: hidden;
@@ -668,7 +704,7 @@
   .type-menu-item:disabled { color: var(--m3c-on-surface); opacity: .38; cursor: default; }
   .type-detail {
     min-width: 0; min-height: calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px);
-    display: grid; grid-template-rows: auto minmax(160px, 1fr); gap: 16px;
+    display: grid; grid-template-rows: auto auto minmax(160px, 1fr); gap: 16px;
   }
   .type-detail > section > :global(.m3-container) {
     --m3v-background: var(--m3c-surface-container-low);
@@ -678,15 +714,18 @@
   .type-fields-panel, .type-layout { display: grid; min-height: 0; }
   .type-fields-panel > :global(.m3-container) { padding: 0; }
   .type-fields-panel .type-heading { margin: 0; }
-  .type-back { display: none; }
-  .type-back-name { @apply --m3-title-medium; min-width: 0; overflow-wrap: anywhere; }
+  .type-back, .type-mobile-summary, .type-mobile-create, .type-mobile-row-actions, .type-mobile-edit-actions { display: none; }
+  .type-detail-header { display: flex; align-items: center; gap: 8px; min-height: 56px; }
+  .type-desktop-actions { display: flex; gap: 8px; }
+  .type-detail-header > .type-desktop-actions { flex-shrink: 0; margin-inline-start: auto; }
+  .type-detail-name { @apply --m3-title-large; min-width: 0; overflow-wrap: anywhere; }
   .type-heading, .type-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .type-actions { margin-inline-start: auto; }
   .type-heading {
     flex: none; min-height: 64px; margin: -16px -16px 12px;
     border-bottom: 1px solid var(--m3c-outline-variant);
   }
-  h2 { @apply --m3-title-medium; margin: 0; }
+  .type-heading h3 { @apply --m3-title-medium; margin: 0; }
   .type-form { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; }
   .type-form > p { padding: 12px 16px; }
   .type-fields-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
@@ -738,15 +777,39 @@
   @media (min-width: 1001px) and (min-height: 640px) {
     .type-detail {
       height: calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px);
-      grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+      grid-template-rows: auto minmax(0, 2fr) minmax(0, 3fr);
     }
   }
   @media (max-width: 1000px) {
     .type-list, .type-list-content { overflow: visible; }
-    .type-detail, .detail-open .type-list { display: none; }
-    .detail-open .type-detail { display: grid; grid-template-rows: auto auto minmax(160px, 1fr); }
-    .type-back { display: flex; align-items: center; gap: 12px; }
-    .type-back > :global(button) { flex-shrink: 0; }
+    .type-list { padding: 8px 0 84px; border: 0; border-radius: 0; background: transparent; }
+    .type-entry { display: flex; align-items: center; border-radius: 0; }
+    .type-entry + .type-entry { border-top: 1px solid var(--m3c-outline-variant); }
+    .type-entry.current { background: transparent; color: var(--m3c-on-surface); }
+    .type-mobile-summary {
+      display: flex; flex: 1; align-items: center; gap: 12px;
+      min-width: 0; min-height: 56px; padding: 8px 12px 8px 16px;
+    }
+    .type-mobile-summary small { display: block; color: var(--m3c-on-surface-variant); }
+    .type-mobile-create {
+      display: block; position: fixed; z-index: 20;
+      inset-inline-end: calc(16px + env(safe-area-inset-right, 0px));
+      bottom: calc(var(--navigation-height) + 16px);
+    }
+    .type-mobile-row-actions, .type-mobile-edit-actions { display: flex; flex-shrink: 0; }
+    .type-mobile-row-actions > :global(button), .type-mobile-edit-actions > :global(button), .type-back > :global(button) {
+      min-inline-size: 48px; min-block-size: 48px;
+      --m3c-primary: var(--m3c-on-surface-variant);
+    }
+    .type-create, .type-select, .type-desktop-actions, .type-detail, .detail-open .type-list { display: none; }
+    .detail-open .type-detail { display: grid; gap: 0; }
+    .type-detail-header { min-height: 64px; padding: 8px; border-bottom: 1px solid var(--m3c-outline-variant); }
+    .type-detail-name { flex: 1; }
+    .type-back { display: flex; flex-shrink: 0; }
+    .type-detail > section > :global(.m3-container) {
+      border: 0; border-radius: 0; background: transparent;
+    }
+    .type-layout { border-top: 1px solid var(--m3c-outline-variant); }
   }
   @media (hover: none) { .type-move { display: none; } }
 </style>

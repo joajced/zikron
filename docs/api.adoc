@@ -225,7 +225,7 @@ Field names must be unique within a type. New fields are appended.
 Reordering takes `fieldIds`, and choosing the sort field takes `fieldId`.
 Deleting a selected sort field chooses the first remaining field, or clears the selection if none remain.
 The individual field DELETE endpoint rejects any saved value, including an explicitly empty value.
-Built-in templates are read-only and cannot be deleted. Template responses include `builtIn` and `revision`.
+Built-in templates can be edited and renamed. They are protected from deletion. Template responses include `builtIn` and `revision`.
 The list also includes `cardCount`. Duplication copies the layout and settings, gives the fields new UUIDs, and starts with zero cards.
 
 The combined save accepts an ordered `fields` array of objects with `name` and an optional existing `id`.

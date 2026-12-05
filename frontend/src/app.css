@@ -173,6 +173,11 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   :root { --sidebar-width: 80px; --workspace-top: 16px; }
   .workspace { padding-inline: 16px; }
   .editor-header { padding-inline: 16px; }
+  .workspace:has(> main > div:not([hidden]) > .type-manager) {
+    min-height: 100dvh;
+    background: var(--m3c-surface-container-low);
+    padding: env(safe-area-inset-top, 0px) 0 var(--navigation-height);
+  }
   .workspace.has-side-panel { margin-left: var(--sidebar-width); }
   .workspace-side-panel {
     position: static; width: auto; padding: 16px 8px;
