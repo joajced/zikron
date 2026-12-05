@@ -181,8 +181,10 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .editor-header { padding-inline: 16px; }
   .workspace:has(> main > div:not([hidden]) > .type-manager) {
     min-height: 100dvh;
-    background: var(--m3c-surface-container-low);
     padding: env(safe-area-inset-top, 0px) 0 var(--navigation-height);
+  }
+  .workspace:has(> main > div:not([hidden]) > .type-manager:not(.detail-open)) {
+    background: var(--m3c-surface-container-low);
   }
   .workspace.has-side-panel { margin-left: var(--sidebar-width); }
   .workspace-side-panel {
