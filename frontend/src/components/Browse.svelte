@@ -172,7 +172,8 @@
   let listVersion = 0, detailVersion = 0;
   let listController: AbortController | undefined, detailController: AbortController | undefined;
   let listScroll = $state<HTMLDivElement>();
-  const definitions = $derived(types.find(type => type.id === selected?.templateId)?.fieldDefinitions ?? []);
+  const selectedTemplate = $derived(types.find(type => type.id === selected?.templateId));
+  const definitions = $derived(selectedTemplate?.fieldDefinitions ?? []);
   const addDefinitions = $derived(types.find(type => type.id === addType)?.fieldDefinitions ?? []);
   const dirty = $derived(!!selected && (
     JSON.stringify(fields) !== JSON.stringify(selected.fields)
@@ -1052,7 +1053,11 @@
     <section class="browse-editor" aria-label="Card fields" aria-busy={detailLoading}>
       <header class="browse-toolbar">
         {#if !reviewEditId}<div class="mobile-back"><Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={() => {mobileDetail=false;}}><Icon name="arrow_back"/></Button></div>{/if}
-        <span class="muted">{selected ? types.find(t => t.id === selected.templateId)?.name : detailLoading ? 'Loading…' : 'Select a card'}</span>
+        <span class="browse-template-label muted">
+          {#if selectedTemplate}Template: <bdi>{selectedTemplate.name}</bdi>
+          {:else if detailLoading}Loading…
+          {:else if !selected}Select a card{/if}
+        </span>
         <div class="browse-tools">
           {#if !reviewEditId}
             <Button variant="outlined" iconType="left" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/> Preview</Button>
