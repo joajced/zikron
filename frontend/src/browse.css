@@ -93,7 +93,6 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .browse-editor { --browse-editor-inset: 24px; }
 .browse-toolbar {
   display: flex; align-items: center; gap: 8px; min-height: var(--table-header-height);
-  padding-block: 8px; padding-inline: var(--browse-editor-inset) 16px;
   border-bottom: 1px solid var(--m3c-outline-variant); font-size: 14px;
 }
 .browse-template-label { min-width: 0; overflow-wrap: anywhere; }
@@ -160,7 +159,7 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
   .browse-list { height: clamp(240px, calc(100dvh - var(--navigation-height) - var(--workspace-top) - var(--browse-header-height) - 24px), 640px); }
   .mobile-filters { display: inline-flex; }
   .browse-editor { --browse-editor-inset: 16px; }
-  .browse-toolbar { min-block-size: 64px; padding: 8px; border-bottom: 0; }
+  .browse-toolbar { min-block-size: 64px; border-bottom: 0; }
   .browse-toolbar > button, .browse-tools > button {
     min-inline-size: 48px; min-block-size: 48px;
     --m3c-primary: var(--m3c-on-surface-variant);

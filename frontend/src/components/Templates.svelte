@@ -105,6 +105,21 @@
     };
   }
 
+  const hasChanges = $derived.by(() => {
+    if (!draft) return false;
+    const original = draft.original;
+    if (!original) return true;
+    const payload = draftPayload(draft);
+    return payload.name !== original.name
+      || payload.fields.length !== original.fieldDefinitions.length
+      || payload.fields.some((field, index) => {
+        const previous = original.fieldDefinitions[index];
+        return field.id !== previous.id || field.name !== previous.name
+          || payload.frontFieldPositions.includes(index) !== original.frontFieldIds.includes(previous.id)
+          || (payload.sortFieldPosition === index) !== (previous.id === original.sortFieldId);
+      });
+  });
+
   function canLeave(action: () => void) {
     if (busy) return;
     if (draft) showDialog({ kind: 'discard', action });
@@ -202,7 +217,7 @@
 
   async function prepareSave(event: SubmitEvent) {
     event.preventDefault();
-    if (!draft || !valid || busy) return;
+    if (!draft || !valid || !hasChanges || busy) return;
     const original = draft.original;
     const fields = original?.fieldDefinitions.filter(field => !draft?.fields.some(next => next.id === field.id)) ?? [];
     if (!original || !fields.length) { await save({}); return; }
@@ -387,7 +402,7 @@
         {#each types as type (type.id)}
           {@const current = type.id === typeId && (!draft || !!draft.original)}
           <li class="type-entry" class:current>
-            <button type="button" class="type-select m3-layer" aria-current={current ? 'true' : undefined}
+            <button type="button" class="type-select" aria-current={current ? 'true' : undefined}
               disabled={busy} onclick={() => selectType(type.id)}>
               <Icon name="list_alt" />
               <span><span class="type-name">{type.name}</span><small>{countText(type.cardCount)}</small></span>
@@ -441,18 +456,27 @@
     {#if selected || draft}
       <section class="type-fields-panel" aria-labelledby="fields-heading">
         <Card variant="outlined">
-          <div class="type-heading">
+          <div class="type-heading editor-header">
             <h2 id="fields-heading" tabindex="-1">Fields</h2>
-            {#if selected?.builtIn && !draft}<span class="muted">Built-in template</span>{/if}
-            {#if selected && !selected.builtIn && !draft}
-              <Button variant="tonal" iconType="left" disabled={busy || loading} onclick={() => beginEdit(selected!)}>
-                <Icon name="edit" size={18}/> Edit fields
-              </Button>
-            {/if}
+            <div class="type-actions">
+              {#if draft}
+                <Button variant="text" type="button" disabled={busy} onclick={() => { draft = null; }}>Cancel</Button>
+                <Button variant="filled" type="submit" form="template-fields-form" iconType="left"
+                  disabled={!valid || !hasChanges || busy}><Icon name="save" size={20}/> Save</Button>
+              {:else if selected?.builtIn}
+                <span class="muted">Built-in template</span>
+              {:else if selected}
+                <Button variant="tonal" iconType="left" disabled={busy || loading} onclick={() => beginEdit(selected!)}>
+                  <Icon name="edit" size={20}/> Edit fields
+                </Button>
+              {/if}
+            </div>
           </div>
-          <form class="type-form" onsubmit={prepareSave}>
+          <form id="template-fields-form" class="type-form" onsubmit={prepareSave}>
             {#if draft && !draft.original}
-              <TextFieldOutlined id="template-name" label="Template name" aria-label="Template name" bind:value={draft.name} disabled={busy}/>
+              <div class="type-name-input">
+                <TextFieldOutlined id="template-name" label="Template name" aria-label="Template name" bind:value={draft.name} disabled={busy}/>
+              </div>
             {/if}
             <div class="type-fields-split">
               <div class="type-field-list" onscroll={closeMenu}>
@@ -471,7 +495,7 @@
                           <Icon name="drag_indicator" size={20}/>
                         </div>
                       {/if}
-                      <button type="button" class="type-field-select m3-layer" id={'field-select-' + field.key}
+                      <button type="button" class="type-field-select" id={'field-select-' + field.key}
                         aria-current={current ? 'true' : undefined} onclick={() => { fieldKey = field.key; }}>
                         <span class="type-field-name">{index + 1}: <bdi>{name}</bdi></span>
                       </button>
@@ -498,6 +522,9 @@
                               onclick={() => fieldAction(() => nameField(field))}>
                               <Icon name="text_fields_alt" size={24}/> Rename
                             </button>
+                            <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1" disabled>
+                              <Icon name="swap_vert" size={24}/> Reposition
+                            </button>
                             <Divider />
                             <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
                               disabled={fields.length <= 1} onclick={() => fieldAction(() => removeField(field))}>
@@ -511,6 +538,11 @@
                     <li class="muted">No fields</li>
                   {/each}
                 </ol>
+                {#if draft}
+                  <div class="type-add-field">
+                    <Button variant="text" type="button" iconType="left" disabled={busy} onclick={() => nameField()}><Icon name="add" size={20}/> Add field</Button>
+                  </div>
+                {/if}
               </div>
               <section class="type-field-settings" aria-labelledby="field-options-heading" onscroll={closeMenu}>
                 <h3 id="field-options-heading">Options</h3>
@@ -528,20 +560,13 @@
               <div class="sr-only" role="status">{announcement}</div>
               {#if !draft.fields.some(field => field.front)}<p class="type-field-hint muted">The first field appears on the front when none are selected.</p>{/if}
               {#if duplicateFieldNames}<p class="form-error" role="status">Field names must be unique within this template.</p>{/if}
-              <div class="type-footer">
-                <Button variant="text" type="button" iconType="left" disabled={busy} onclick={() => nameField()}><Icon name="add" size={20}/> Add field</Button>
-                <div class="type-actions">
-                  <Button variant="text" type="button" disabled={busy} onclick={() => { draft = null; }}>Cancel</Button>
-                  <Button type="submit" disabled={!valid || busy}>Save changes</Button>
-                </div>
-              </div>
             {/if}
           </form>
         </Card>
       </section>
       <section class="type-layout" aria-labelledby="layout-heading">
         <Card variant="outlined">
-          <div class="type-heading"><h2 id="layout-heading">Layout</h2></div>
+          <div class="type-heading editor-header"><h2 id="layout-heading">Layout</h2></div>
           <p class="muted">Work in progress</p>
         </Card>
       </section>
@@ -596,6 +621,11 @@
   .type-entries { padding: 0; margin: 0; list-style: none; }
   .type-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 28px; }
   .type-entry.current { background: var(--m3c-primary-container); color: var(--m3c-on-primary-container); }
+  @media (hover: hover) {
+    .type-entry:not(.current):has(.type-select:enabled:hover) {
+      background: color-mix(in srgb, currentColor 8%, transparent);
+    }
+  }
   .type-select {
     display: flex; gap: 12px; align-items: center; min-height: 56px; padding: 8px 12px 8px 16px;
     text-align: start; border: 0; border-radius: 28px; background: transparent; color: inherit; cursor: pointer;
@@ -630,22 +660,37 @@
     min-height: 0;
   }
   .type-fields-panel, .type-layout { display: grid; min-height: 0; }
+  .type-fields-panel > :global(.m3-container) { padding: 0; }
+  .type-fields-panel .type-heading { margin: 0; }
   .type-back { display: none; }
   .type-back-name { @apply --m3-title-medium; min-width: 0; overflow-wrap: anywhere; }
-  .type-heading, .type-footer, .type-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .type-heading, .type-footer { justify-content: space-between; }
-  .type-heading { min-height: 40px; margin-bottom: 8px; }
-  h2, h3 { @apply --m3-title-medium; margin: 0; }
-  .type-form { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 12px; }
+  .type-heading, .type-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .type-actions { margin-inline-start: auto; }
+  .type-heading {
+    flex: none; min-height: 64px; margin: -16px -16px 12px;
+    border-bottom: 1px solid var(--m3c-outline-variant);
+  }
+  h2 { @apply --m3-title-medium; margin: 0; }
+  .type-form { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .type-name-input, .type-form > p { padding: 12px 16px; }
   .type-fields-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
   .type-field-list, .type-field-settings { min-height: 0; overflow: auto; }
-  .type-field-list { padding-inline-end: 16px; }
+  .type-field-list { padding: 12px 16px 16px; }
   .type-fields { list-style: none; padding: 0; margin: 0; }
   .type-field-row {
     display: flex; align-items: center; height: 56px; padding-inline: 8px;
     border-radius: 12px; color: var(--m3c-on-surface);
   }
-  .type-field-row + .type-field-row { margin-top: 2px; }
+  .type-field-row + .type-field-row { position: relative; margin-top: 8px; }
+  .type-field-row + .type-field-row::before {
+    content: ''; position: absolute; inset: -4px 0 auto; border-top: 1px solid var(--m3c-outline-variant);
+  }
+  .type-add-field { margin-top: 8px; }
+  @media (hover: hover) {
+    .type-field-row:not(.current):has(.type-field-select:hover) {
+      background: color-mix(in srgb, currentColor 8%, transparent);
+    }
+  }
   .type-field-row.current { background: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
   .type-field-row.drop-before { box-shadow: inset 0 2px var(--m3c-primary); }
   .type-field-row.drop-after { box-shadow: inset 0 -2px var(--m3c-primary); }
@@ -658,25 +703,25 @@
   .type-field-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .type-field-settings {
     @apply --m3-body-medium;
-    padding: 0 12px 0 16px; border-inline-start: 1px solid var(--m3c-outline-variant);
+    padding: 20px 12px 16px 16px; border-inline-start: 1px solid var(--m3c-outline-variant);
     color: var(--m3c-on-surface-variant);
   }
-  .type-field-settings h3 { color: var(--m3c-on-surface); }
+  .type-field-settings h3 { @apply --m3-label-large; margin: 0 0 4px; padding-inline-start: 12px; }
   .type-field-settings label { display: flex; align-items: center; min-height: 44px; gap: 12px; padding-inline-start: 12px; }
   .type-field-settings label:has(input:enabled) { cursor: pointer; }
   .type-field-hint { @apply --m3-body-medium; }
-  @container (max-width: 500px) {
+  @container (max-width: 532px) {
     .type-fields-split { grid-template-columns: minmax(0, 1fr); }
-    .type-field-list { padding-inline-end: 0; }
+    .type-field-list { padding-block-end: 12px; }
     .type-field-settings {
-      margin-top: 12px; padding: 12px 8px 0; border-inline-start: 0;
+      padding: 12px 24px 16px; border-inline-start: 0;
       border-top: 1px solid var(--m3c-outline-variant);
     }
   }
   @media (min-width: 1001px) and (min-height: 640px) {
     .type-detail {
       height: calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px);
-      grid-template-rows: repeat(2, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
     }
   }
   @media (max-width: 1000px) {

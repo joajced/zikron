@@ -54,6 +54,7 @@ input, textarea, [contenteditable='true'], .card-html, .card-html * { -webkit-us
 .review-route { display: flex; flex-direction: column; }
 main { min-width: 0; width: 100%; max-width: var(--content-width); margin-inline: auto; }
 main:focus { outline: none; }
+.editor-header { padding-block: 8px; padding-inline: 24px; }
 .page-header { flex: none; min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 8px; }
 .review-page-actions { justify-content: flex-end; }
 .review-fab { display: none; }
@@ -171,6 +172,7 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
 @media (max-width: 1000px) {
   :root { --sidebar-width: 80px; --workspace-top: 16px; }
   .workspace { padding-inline: 16px; }
+  .editor-header { padding-inline: 16px; }
   .workspace.has-side-panel { margin-left: var(--sidebar-width); }
   .workspace-side-panel {
     position: static; width: auto; padding: 16px 8px;

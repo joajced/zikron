@@ -1107,7 +1107,7 @@
 {#snippet cardEditor()}
     <section class="browse-editor" class:has-card-fab={compactEditor && !!selected} style:--browse-keyboard-inset={keyboardInset + 'px'}
       aria-label="Card fields" aria-busy={detailLoading}>
-      <header class="browse-toolbar">
+      <header class="browse-toolbar editor-header">
         {#if compactEditor}
           {#if editing || reviewEditId}
             <Button id={reviewEditId ? 'cancel-review-edit' : undefined} variant="text" iconType="full"

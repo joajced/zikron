@@ -41,6 +41,7 @@ import iconSchool from '@ktibow/iconset-material-symbols/school-outline';
 import iconSearch from '@ktibow/iconset-material-symbols/search';
 import iconSettings from '@ktibow/iconset-material-symbols/settings-outline';
 import iconSettingsFilled from '@ktibow/iconset-material-symbols/settings';
+import iconSwapVert from '@ktibow/iconset-material-symbols/swap-vert';
 import iconTextFieldsAlt from '@ktibow/iconset-material-symbols/text-fields-alt';
 import iconViewColumn from '@ktibow/iconset-material-symbols/view-column-outline';
 import iconVisibility from '@ktibow/iconset-material-symbols/visibility-outline';
@@ -84,6 +85,7 @@ const icons: Record<string, typeof iconAdd> = {
   school: iconSchool,
   search: iconSearch,
   settings: iconSettings,
+  swap_vert: iconSwapVert,
   text_fields_alt: iconTextFieldsAlt,
   view_column: iconViewColumn,
   visibility: iconVisibility,
