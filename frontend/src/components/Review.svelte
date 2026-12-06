@@ -739,7 +739,7 @@
       <footer class="study-footer">
         <div class="study-rating-controls">
           {#if !session.revealed}
-            <Button size="m" onclick={revealAnswer} aria-keyshortcuts="Space">Show answer</Button>
+            <Button onclick={revealAnswer} aria-keyshortcuts="Space">Show answer</Button>
           {:else if reviewFailure === 'submission'}
             <Button onclick={refreshCard}>Refresh card</Button>
           {:else if reviewFailure === 'intervals'}

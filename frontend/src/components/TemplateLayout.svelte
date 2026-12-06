@@ -140,7 +140,7 @@
   <div class="study-content">{@render preview(revealed)}</div>
   <footer class="study-footer">
     <div class="study-rating-controls">
-      <Button size="m" type="button" autofocus aria-keyshortcuts="Space" onclick={advancePreview}>
+      <Button type="button" autofocus aria-keyshortcuts="Space" onclick={advancePreview}>
         {status === 'ready' && hasAnswer && !revealed ? 'Show answer' : 'Close'}
       </Button>
     </div>
