@@ -11,7 +11,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 :root {
-  --sidebar-width: 96px; --content-width: 1160px; --workspace-top: 24px; --heat-gap: 4px; --table-header-height: 56px;
+  --sidebar-width: 96px; --content-width: 1160px; --workspace-top: 24px; --workspace-inline-padding: 24px; --heat-gap: 4px; --table-header-height: 56px;
   font-family: var(--m3-font); font-size: 16px; color: var(--m3c-on-surface); background-color: var(--m3c-surface);
   font-synthesis: none; scrollbar-gutter: stable; user-select: none; -webkit-user-select: none; touch-action: manipulation;
 }
@@ -41,7 +41,7 @@ h2 { font-size: 22px; line-height: 28px; font-weight: 400; }
 :where(.selection-cell, .type-field-settings) .layer-container + svg > path { stroke-width: 2.5; }
 input, textarea, [contenteditable='true'], .card-html, .card-html * { -webkit-user-select: text; user-select: text; }
 .app-shell { --navigation-height: 0px; }
-.workspace { margin-left: var(--sidebar-width); padding: var(--workspace-top) 24px calc(24px + var(--navigation-height)); }
+.workspace { margin-left: var(--sidebar-width); padding: var(--workspace-top) var(--workspace-inline-padding) calc(24px + var(--navigation-height)); }
 .workspace.has-side-panel {
   --side-panel-width: clamp(264px, 20vw, 304px);
   margin-left: calc(var(--sidebar-width) + var(--side-panel-width));
@@ -168,8 +168,7 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
 .notification-host .m3-container p { overflow-wrap: anywhere; padding-block: 12px; }
 @supports not (appearance: base-select) { .form-stack select { appearance: auto; } }
 @media (max-width: 1000px) {
-  :root { --sidebar-width: 80px; --workspace-top: 16px; }
-  .workspace { padding-inline: 16px; }
+  :root { --sidebar-width: 80px; --workspace-top: 16px; --workspace-inline-padding: 16px; }
   .editor-header { padding-inline: 16px; }
   .workspace:has(> main > div:not([hidden]) > .type-manager) {
     min-height: 100dvh;
@@ -210,13 +209,12 @@ dialog#review-dialog, dialog#browse-dialog { width: min(560px, calc(100vw - 32px
   .session-progress-labels { padding: 10px 16px; }
 }
 @media (max-width: 600px) {
-  :root { --sidebar-width: 0px; }
+  :root { --sidebar-width: 0px; --workspace-inline-padding: 12px; }
   .app-shell {
     --workspace-top: calc(16px + env(safe-area-inset-top, 0px));
     --navigation-height: var(--measured-navigation-height, calc(65px + env(safe-area-inset-bottom, 0px)));
   }
-  .workspace { padding-inline: 12px; }
-  :root:has(.review-route:not([hidden])) { scrollbar-gutter: auto; }
+  :root:has(.review-route:not([hidden]), #template-layout-preview[open]) { scrollbar-gutter: auto; }
   .workspace:has(.review-route:not([hidden])) { padding: 0 0 var(--navigation-height); }
   .review-page-actions, .empty-deck-action { display: none; }
   .session-progress :is([role="progressbar"], .session-progress-unavailable) { max-height: 0.125rem; }

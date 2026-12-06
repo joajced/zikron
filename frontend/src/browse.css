@@ -136,7 +136,6 @@ main.browse-active > div:not([hidden]) { display: flex; flex-direction: column; 
 .browse-empty { padding: 32px; color: var(--m3c-on-surface-variant); text-align: center; }
 #browse-dialog[data-mode="preview"] { width: min(640px, calc(100vw - 32px)); }
 .preview-content { min-height: 280px; }
-.preview-concealed { visibility: hidden; }
 .mobile-filters { display: none; }
 @media (max-width: 1000px) {
   .browse-layout, .browse-main { display: block; }

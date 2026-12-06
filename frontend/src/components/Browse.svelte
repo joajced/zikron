@@ -4,9 +4,10 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
+  import CardPreview from './CardPreview.svelte';
   import Dropdown from './Dropdown.svelte';
   import { encodeIntegerId, readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
-  import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
+  import { sanitize, createCard } from '../lib/cardContent';
   let { active = false, reviewEditId, onReviewEditDone }: {
     active?: boolean; reviewEditId?: string; onReviewEditDone?: () => void;
   } = $props();
@@ -1272,11 +1273,7 @@
     </form>
   {:else if modal === 'preview' && selected}
     <div class="preview-content">
-      {#each cardPresentation(types.find(type => type.id === selected?.templateId)) as field (field.id)}
-        <div class="card-field" class:answer={field.separator} class:preview-concealed={field.answer && !revealed}>
-          <div class="card-html" dir="auto">{@html sanitize(fields[field.id] ?? '')}</div>
-        </div>
-      {/each}
+      <CardPreview template={types.find(type => type.id === selected?.templateId)} {fields} {revealed}/>
     </div>
   {:else if modal === 'add'}
     <form id="browse-add-form" class="form-stack" onsubmit={e => {e.preventDefault();void add();}}>

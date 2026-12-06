@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { Button, Card, Checkbox, Dialog, Divider, FAB, Menu, RadioAnim1, TextFieldOutlined, snackbar } from 'm3-svelte';
   import Icon from './Icon.svelte';
+  import TemplateLayout from './TemplateLayout.svelte';
   import { materialIcon } from '../lib/materialIcons';
   import { request, type Template } from '../lib/api';
 
@@ -594,12 +595,13 @@
           </form>
         </Card>
       </section>
-      <section class="type-layout" aria-labelledby="layout-heading">
-        <Card variant="outlined">
-          <div class="type-heading editor-header"><h3 id="layout-heading">Layout</h3></div>
-          <p class="muted">Work in progress</p>
-        </Card>
-      </section>
+      {#if selected}
+        <section class="type-layout" aria-labelledby="layout-heading">
+          {#key selected.id}
+            <TemplateLayout template={selected} {active} {mobileDetail}/>
+          {/key}
+        </section>
+      {/if}
     {/if}
   </div>
 </div>
@@ -683,13 +685,13 @@
     min-width: 0; min-height: calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px);
     display: grid; grid-template-rows: auto auto minmax(160px, 1fr); gap: 16px;
   }
-  .type-detail > section > :global(.m3-container) {
+  .type-detail > section > :global(div.m3-container) {
     --m3v-background: var(--m3c-surface-container-low);
     background-color: var(--m3v-background);
     min-height: 0;
   }
   .type-fields-panel, .type-layout { display: grid; min-height: 0; }
-  .type-fields-panel > :global(.m3-container) { padding: 0; }
+  .type-fields-panel > :global(div.m3-container), .type-layout > :global(div.m3-container) { padding: 0; }
   .type-fields-panel .type-heading { margin: 0; }
   .type-back, .type-chevron, .type-mobile-create { display: none; }
   .type-detail-header { display: flex; align-items: center; gap: 8px; min-height: 56px; }

@@ -15,6 +15,14 @@ export async function createCard(deckId: string, templateId: string, fields: Rec
   return request<Card>('/api/cards', undefined, 'POST', undefined, body);
 }
 
+export async function loadPreviewCard(templateId: string, signal: AbortSignal): Promise<Card | null> {
+  const params = new URLSearchParams({ templateId, sort: 'dateCreated', direction: 'asc', page: '0' });
+  const result = await request<{ items: Pick<Card, 'id'>[] }>('/api/cards?' + params, undefined, 'GET', signal);
+  signal.throwIfAborted();
+  const first = result.items[0];
+  return first ? request<Card>('/api/cards/' + first.id, undefined, 'GET', signal) : null;
+}
+
 /** Keep presentation separate from Browse's sorting and answer summary. */
 export function cardPresentation(type: Template | undefined) {
   const definitions = type?.fieldDefinitions ?? [];
