@@ -1,13 +1,16 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { Button, Card, Checkbox, Dialog, Menu, RadioAnim1, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { Button, Card, Checkbox, Dialog, Divider, FAB, Menu, RadioAnim1, TextFieldOutlined, snackbar } from 'm3-svelte';
   import Icon from './Icon.svelte';
+  import TemplateLayout from './TemplateLayout.svelte';
+  import { materialIcon } from '../lib/materialIcons';
   import { request, type Template } from '../lib/api';
 
   let { active = false }: { active?: boolean } = $props();
   type ListedTemplate = Template & { cardCount: number };
   type DraftField = { key: string; id: string | null; name: string; front: boolean };
   type Confirmation = { kind: 'remove'; counts: Record<string, number>; fields: Template['fieldDefinitions'] }
+    | { kind: 'create' }
     | { kind: 'delete'; type: ListedTemplate }
     | { kind: 'discard'; action: () => void }
     | { kind: 'duplicate' | 'rename'; type: ListedTemplate }
@@ -18,7 +21,7 @@
   let busy = $state(false);
   let loadFailed = $state(false);
   let mobileDetail = $state(false);
-  let draft = $state<{ original: ListedTemplate | null; name: string; fields: DraftField[]; sortKey: string } | null>(null);
+  let draft = $state<{ original: ListedTemplate; fields: DraftField[]; sortKey: string } | null>(null);
   let confirmation = $state<Confirmation | null>(null);
   let dialogOpen = $state(false);
   let dialogError = $state('');
@@ -31,7 +34,7 @@
   let nextKey = 0;
   let loadVersion = 0;
   const selected = $derived(types.find(type => type.id === typeId));
-  const templateName = $derived(draft && !draft.original ? draft.name.trim() || 'New template' : selected?.name);
+  const templateName = $derived(draft?.original.name ?? selected?.name);
   const fields = $derived(draft?.fields ?? selected?.fieldDefinitions.map((field, index) => ({
     ...field, key: field.id,
     front: selected.frontFieldIds.length ? selected.frontFieldIds.includes(field.id) : index === 0,
@@ -40,15 +43,16 @@
   const sortKey = $derived(draft ? draft.sortKey : selected?.sortFieldId);
   const title = $derived(confirmation?.kind === 'remove' ? 'Remove fields?'
     : confirmation?.kind === 'delete' ? 'Delete template?'
+    : confirmation?.kind === 'create' ? 'New template'
     : confirmation?.kind === 'duplicate' ? 'Duplicate template'
     : confirmation?.kind === 'rename' ? 'Rename template'
     : confirmation?.kind === 'add-field' ? 'Add field'
     : confirmation?.kind === 'rename-field' ? 'Rename field' : 'Discard changes?');
   const fieldNaming = $derived(confirmation?.kind === 'add-field' || confirmation?.kind === 'rename-field');
-  const naming = $derived(fieldNaming || confirmation?.kind === 'duplicate' || confirmation?.kind === 'rename');
+  const naming = $derived(fieldNaming || confirmation?.kind === 'create' || confirmation?.kind === 'duplicate' || confirmation?.kind === 'rename');
   const namedFields = $derived(draft?.fields.map(field => field.name.trim()).filter(Boolean) ?? []);
   const duplicateFieldNames = $derived(namedFields.length !== new Set(namedFields).size);
-  const valid = $derived(!!draft?.name.trim() && !!namedFields.length
+  const valid = $derived(!!draft && !!namedFields.length
     && namedFields.length === draft.fields.length && !duplicateFieldNames);
   const countText = (count: number) => count.toLocaleString() + (count === 1 ? ' card' : ' cards');
   const message = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.';
@@ -85,25 +89,47 @@
     return { key: 'new-' + ++nextKey, id: null, name: '', front: false };
   }
 
-  function beginEdit(type: ListedTemplate | null) {
-    const fields = type ? type.fieldDefinitions.map(field => ({
+  function beginEdit(type: ListedTemplate) {
+    typeId = type.id;
+    const fields = type.fieldDefinitions.map(field => ({
       ...field, key: field.id, front: type.frontFieldIds.includes(field.id),
-    })) : [blankField()];
-    if (!type) fields[0].front = true;
+    }));
     fieldKey = fields.find(field => field.key === selectedField?.key)?.key ?? fields[0]?.key ?? '';
-    draft = { original: type, name: type?.name ?? '', fields, sortKey: type?.sortFieldId ?? fields[0]?.key ?? '' };
+    draft = { original: type, fields, sortKey: type.sortFieldId ?? fields[0]?.key ?? '' };
     mobileDetail = true;
-    void tick().then(() => document.getElementById(type ? 'fields-heading' : 'template-name')?.focus());
+    void tick().then(() => document.getElementById('fields-heading')?.focus());
+  }
+
+  function newTemplate() {
+    actionName = '';
+    showDialog({ kind: 'create' });
+  }
+
+  function cancelEdit() {
+    if (!busy) draft = null;
   }
 
   function draftPayload(current: NonNullable<typeof draft>) {
     return {
-      name: current.name.trim(),
+      name: current.original.name,
       fields: current.fields.map(({id, name}) => ({ id, name: name.trim() })),
       sortFieldPosition: current.fields.findIndex(field => field.key === current.sortKey),
       frontFieldPositions: current.fields.flatMap((field, position) => field.front ? [position] : []),
     };
   }
+
+  const hasChanges = $derived.by(() => {
+    if (!draft) return false;
+    const original = draft.original;
+    const payload = draftPayload(draft);
+    return payload.fields.length !== original.fieldDefinitions.length
+      || payload.fields.some((field, index) => {
+        const previous = original.fieldDefinitions[index];
+        return field.id !== previous.id || field.name !== previous.name
+          || payload.frontFieldPositions.includes(index) !== original.frontFieldIds.includes(previous.id)
+          || (payload.sortFieldPosition === index) !== (previous.id === original.sortFieldId);
+      });
+  });
 
   function canLeave(action: () => void) {
     if (busy) return;
@@ -114,6 +140,7 @@
   function selectType(id: string) {
     if (id === typeId && draft) return;
     canLeave(() => {
+      closeMenu();
       if (id !== typeId) fieldKey = '';
       typeId = id;
       mobileDetail = true;
@@ -202,10 +229,10 @@
 
   async function prepareSave(event: SubmitEvent) {
     event.preventDefault();
-    if (!draft || !valid || busy) return;
+    if (!draft || !valid || !hasChanges || busy) return;
     const original = draft.original;
-    const fields = original?.fieldDefinitions.filter(field => !draft?.fields.some(next => next.id === field.id)) ?? [];
-    if (!original || !fields.length) { await save({}); return; }
+    const fields = original.fieldDefinitions.filter(field => !draft?.fields.some(next => next.id === field.id));
+    if (!fields.length) { await save({}); return; }
     busy = true;
     try {
       const counts = await request<Record<string, number>>(path(original.id) + '/field-removal-preview', {
@@ -226,15 +253,13 @@
     const selectedPosition = draft.fields.findIndex(field => field.key === selectedField?.key);
     busy = true;
     try {
-      const saved = original
-        ? await request<Template>(path(original.id), { ...payload, revision: original.revision, expectedFieldLoss }, 'PUT')
-        : await request<Template>('/api/templates', payload);
+      const saved = await request<Template>(path(original.id), { ...payload, revision: original.revision, expectedFieldLoss }, 'PUT');
       dialogOpen = false;
       draft = null;
       fieldKey = saved.fieldDefinitions[selectedPosition]?.id ?? '';
       await load(saved.id);
-      if (original) window.dispatchEvent(new CustomEvent('zikron-template-changed', { detail: { id: saved.id, deleted: false } }));
-      if (!loadFailed) snackbar(original ? 'Template saved' : 'Template created');
+      window.dispatchEvent(new CustomEvent('zikron-template-changed', { detail: { id: saved.id, deleted: false } }));
+      if (!loadFailed) snackbar('Template saved');
     } catch (error) {
       dialogOpen = false;
       notifyError(error);
@@ -261,7 +286,18 @@
     busy = true;
     dialogError = '';
     try {
-      if (intent.kind === 'duplicate') {
+      if (intent.kind === 'create') {
+        const created = await request<Template>('/api/templates', {
+          name, fields: [{ id: null, name: 'Front' }, { id: null, name: 'Back' }],
+          sortFieldPosition: 0, frontFieldPositions: [0],
+        });
+        types = [...types, { ...created, cardCount: 0 }];
+        typeId = created.id;
+        fieldKey = created.fieldDefinitions[0]?.id ?? '';
+        mobileDetail = true;
+        await load(created.id);
+        snackbar('Template created');
+      } else if (intent.kind === 'duplicate') {
         const created = await request<Template>(path(intent.type.id) + '/duplicate', { name });
         await load(created.id);
         mobileDetail = true;
@@ -283,6 +319,10 @@
       }
       dialogOpen = false;
     } catch (error) {
+      if (intent.kind === 'create') {
+        dialogError = message(error);
+        return;
+      }
       dialogOpen = false;
       if (intent.kind === 'delete') await load();
       const retry = intent.kind === 'rename' || intent.kind === 'duplicate' ? () => {
@@ -369,61 +409,68 @@
 
 <svelte:window onresize={closeMenu} onscroll={closeMenu} onfocusin={closeOutsideMenu} />
 
+{#snippet templateMenu(type: ListedTemplate)}
+  {@const triggerId = 'template-options-' + type.id}
+  {@const menuId = 'template-menu-' + type.id}
+  <Button id={triggerId} type="button" variant="text" iconType="full" aria-haspopup="menu"
+    title={type.name + ' options'} aria-label={type.name + ' options'} disabled={busy || loading}
+    popovertarget={menuId}>
+    <Icon name="more_vert" size={20}/>
+  </Button>
+  <div class="type-menu action-menu" id={menuId} popover="auto" role="menu"
+    aria-label={type.name + ' options'} tabindex="-1"
+    onbeforetoggle={hideUnpositionedMenu}
+    ontoggle={event => positionMenu(event, triggerId)} onkeydown={menuKeys}>
+    <Menu>
+      <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
+        onclick={() => templateAction(() => nameTemplate(type, 'rename'))}>
+        <Icon name="text_fields_alt" size={24}/> Rename
+      </button>
+      <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
+        onclick={() => templateAction(() => nameTemplate(type, 'duplicate'))}>
+        <Icon name="content_copy" size={24}/> Duplicate
+      </button>
+      <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
+        onclick={() => templateAction(() => browse(type))}>
+        <Icon name="cards_stack" size={24}/> View cards
+      </button>
+      {#if !type.builtIn}
+        <Divider />
+        <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
+          onclick={() => templateAction(() => showDialog({ kind: 'delete', type }))}>
+          <Icon name="delete" size={24}/> Delete
+        </button>
+      {/if}
+    </Menu>
+  </div>
+{/snippet}
+
 <h1 class="sr-only">Templates</h1>
 <div class="type-manager" class:detail-open={mobileDetail} bind:this={manager}>
   <aside class="workspace-side-panel type-list" aria-label="Templates">
     <div class="type-create">
-      <Button variant="text" iconType="left" disabled={busy} onclick={() => canLeave(() => beginEdit(null))}>
+      <Button variant="filled" iconType="left" disabled={busy} onclick={() => canLeave(newTemplate)}>
         <Icon name="add" size={20}/> New template
       </Button>
     </div>
+    <div class="type-mobile-create">
+      <FAB color="primary-container" icon={materialIcon('add')} text="New template"
+        disabled={busy} onclick={() => canLeave(newTemplate)}/>
+    </div>
     <div class="type-list-content" onscroll={closeMenu}>
-      {#if loadFailed}
-        <Button variant="text" onclick={() => load()}>Retry</Button>
-      {:else if loading && !types.length}
+      {#if loading && !types.length}
         <p class="muted" role="status">Loading templates…</p>
       {/if}
       <ul class="type-entries">
         {#each types as type (type.id)}
-          {@const current = type.id === typeId && (!draft || !!draft.original)}
+          {@const current = type.id === typeId}
           <li class="type-entry" class:current>
-            <button type="button" class="type-select m3-layer" aria-current={current ? 'true' : undefined}
+            <button type="button" class="type-select" aria-current={current ? 'true' : undefined}
               disabled={busy} onclick={() => selectType(type.id)}>
               <Icon name="list_alt" />
               <span><span class="type-name">{type.name}</span><small>{countText(type.cardCount)}</small></span>
+              <span class="type-chevron" aria-hidden="true"><Icon name="chevron_right" size={24}/></span>
             </button>
-            <Button id={'template-options-' + type.id} type="button" variant="text" iconType="full" aria-haspopup="menu"
-              title={type.name + ' options'} aria-label={type.name + ' options'} disabled={busy || loading}
-              popovertarget={'template-menu-' + type.id}>
-              <Icon name="more_vert" size={20}/>
-            </Button>
-            <div class="type-menu" id={'template-menu-' + type.id} popover="auto" role="menu"
-              aria-label={type.name + ' options'} tabindex="-1"
-              onbeforetoggle={hideUnpositionedMenu}
-              ontoggle={event => positionMenu(event, 'template-options-' + type.id)} onkeydown={menuKeys}>
-              <Menu>
-                {#if !type.builtIn}
-                  <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
-                    onclick={() => templateAction(() => nameTemplate(type, 'rename'))}>
-                    <Icon name="text_fields_alt" size={20}/> Rename
-                  </button>
-                {/if}
-                <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
-                  onclick={() => templateAction(() => nameTemplate(type, 'duplicate'))}>
-                  <Icon name="content_copy" size={20}/> Duplicate
-                </button>
-                <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
-                  onclick={() => templateAction(() => browse(type))}>
-                  <Icon name="cards_stack" size={20}/> View cards
-                </button>
-                {#if !type.builtIn}
-                  <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
-                    onclick={() => templateAction(() => showDialog({ kind: 'delete', type }))}>
-                    <Icon name="delete" size={20}/> Delete
-                  </button>
-                {/if}
-              </Menu>
-            </div>
           </li>
         {/each}
       </ul>
@@ -431,28 +478,37 @@
   </aside>
 
   <div class="type-detail">
-    <div class="type-back">
-      <Button variant="text" iconType="left" onclick={() => canLeave(() => { mobileDetail = false; })}>
-        <Icon name="arrow_back" size={20}/> Templates
-      </Button>
-      {#if templateName}<span class="type-back-name"><bdi>{templateName}</bdi></span>{/if}
-    </div>
+    {#if selected}
+      {@const type = selected}
+      <header class="type-detail-header">
+        <div class="type-back">
+          <Button variant="text" iconType="full" aria-label="Back to templates" title="Back to templates"
+            onclick={() => canLeave(() => { mobileDetail = false; })}>
+            <Icon name="arrow_back" size={24}/>
+          </Button>
+        </div>
+        <h2 class="type-detail-name"><bdi>{templateName}</bdi></h2>
+        <div class="type-header-menu">{@render templateMenu(type)}</div>
+      </header>
+    {/if}
     {#if selected || draft}
       <section class="type-fields-panel" aria-labelledby="fields-heading">
         <Card variant="outlined">
-          <div class="type-heading">
-            <h2 id="fields-heading" tabindex="-1">Fields</h2>
-            {#if selected?.builtIn && !draft}<span class="muted">Built-in template</span>{/if}
-            {#if selected && !selected.builtIn && !draft}
-              <Button variant="tonal" iconType="left" disabled={busy || loading} onclick={() => beginEdit(selected!)}>
-                <Icon name="edit" size={18}/> Edit fields
-              </Button>
-            {/if}
+          <div class="type-heading editor-header">
+            <h3 id="fields-heading" tabindex="-1">Fields</h3>
+            <div class="type-actions">
+              {#if draft}
+                <Button variant="text" type="button" disabled={busy} onclick={cancelEdit}>Cancel</Button>
+                <Button variant="filled" type="submit" form="template-fields-form" iconType="left"
+                  disabled={!valid || !hasChanges || busy}><Icon name="save" size={20}/> Save</Button>
+              {:else if selected}
+                <Button variant="tonal" iconType="left" disabled={busy || loading} onclick={() => beginEdit(selected!)}>
+                  <Icon name="edit" size={20}/> Edit fields
+                </Button>
+              {/if}
+            </div>
           </div>
-          <form class="type-form" onsubmit={prepareSave}>
-            {#if draft && !draft.original}
-              <TextFieldOutlined id="template-name" label="Template name" aria-label="Template name" bind:value={draft.name} disabled={busy}/>
-            {/if}
+          <form id="template-fields-form" class="type-form" onsubmit={prepareSave}>
             <div class="type-fields-split">
               <div class="type-field-list" onscroll={closeMenu}>
                 <ol class="type-fields" role="list">
@@ -470,7 +526,7 @@
                           <Icon name="drag_indicator" size={20}/>
                         </div>
                       {/if}
-                      <button type="button" class="type-field-select m3-layer" id={'field-select-' + field.key}
+                      <button type="button" class="type-field-select" id={'field-select-' + field.key}
                         aria-current={current ? 'true' : undefined} onclick={() => { fieldKey = field.key; }}>
                         <span class="type-field-name">{index + 1}: <bdi>{name}</bdi></span>
                       </button>
@@ -488,18 +544,22 @@
                           popovertarget={'field-menu-' + field.key}>
                           <Icon name="more_vert" size={20}/>
                         </Button>
-                        <div class="type-menu" id={'field-menu-' + field.key} popover="auto" role="menu"
+                        <div class="type-menu action-menu" id={'field-menu-' + field.key} popover="auto" role="menu"
                           aria-label={name + ' field actions'} tabindex="-1"
                           onbeforetoggle={hideUnpositionedMenu}
                           ontoggle={event => positionMenu(event, 'field-options-' + field.key)} onkeydown={menuKeys}>
                           <Menu>
                             <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1"
                               onclick={() => fieldAction(() => nameField(field))}>
-                              <Icon name="text_fields_alt" size={20}/> Rename
+                              <Icon name="text_fields_alt" size={24}/> Rename
                             </button>
+                            <button class="type-menu-item m3-layer" type="button" role="menuitem" tabindex="-1" disabled>
+                              <Icon name="swap_vert" size={24}/> Reposition
+                            </button>
+                            <Divider />
                             <button class="type-menu-item m3-layer destructive" type="button" role="menuitem" tabindex="-1"
                               disabled={fields.length <= 1} onclick={() => fieldAction(() => removeField(field))}>
-                              <Icon name="delete" size={20}/> Delete
+                              <Icon name="delete" size={24}/> Delete
                             </button>
                           </Menu>
                         </div>
@@ -509,6 +569,11 @@
                     <li class="muted">No fields</li>
                   {/each}
                 </ol>
+                {#if draft}
+                  <div class="type-add-field">
+                    <Button variant="text" type="button" iconType="left" disabled={busy} onclick={() => nameField()}><Icon name="add" size={20}/> Add field</Button>
+                  </div>
+                {/if}
               </div>
               <section class="type-field-settings" aria-labelledby="field-options-heading" onscroll={closeMenu}>
                 <h3 id="field-options-heading">Options</h3>
@@ -526,23 +591,17 @@
               <div class="sr-only" role="status">{announcement}</div>
               {#if !draft.fields.some(field => field.front)}<p class="type-field-hint muted">The first field appears on the front when none are selected.</p>{/if}
               {#if duplicateFieldNames}<p class="form-error" role="status">Field names must be unique within this template.</p>{/if}
-              <div class="type-footer">
-                <Button variant="text" type="button" iconType="left" disabled={busy} onclick={() => nameField()}><Icon name="add" size={20}/> Add field</Button>
-                <div class="type-actions">
-                  <Button variant="text" type="button" disabled={busy} onclick={() => { draft = null; }}>Cancel</Button>
-                  <Button type="submit" disabled={!valid || busy}>Save changes</Button>
-                </div>
-              </div>
             {/if}
           </form>
         </Card>
       </section>
-      <section class="type-layout" aria-labelledby="layout-heading">
-        <Card variant="outlined">
-          <div class="type-heading"><h2 id="layout-heading">Layout</h2></div>
-          <p class="muted">Work in progress</p>
-        </Card>
-      </section>
+      {#if selected}
+        <section class="type-layout" aria-labelledby="layout-heading">
+          {#key selected.id}
+            <TemplateLayout template={selected} {active} {mobileDetail}/>
+          {/key}
+        </section>
+      {/if}
     {/if}
   </div>
 </div>
@@ -576,7 +635,7 @@
     <Button id="template-cancel" variant="text" disabled={busy} onclick={closeDialog}>Cancel</Button>
     {#if naming}
       <Button type="submit" form="template-name-form" disabled={busy || !actionName.trim()}>
-        {confirmation?.kind === 'duplicate' ? 'Duplicate' : confirmation?.kind === 'add-field' ? 'Add field' : 'Rename'}
+        {confirmation?.kind === 'create' ? 'Create' : confirmation?.kind === 'duplicate' ? 'Duplicate' : confirmation?.kind === 'add-field' ? 'Add field' : 'Rename'}
       </Button>
     {:else}
       <Button disabled={busy} onclick={confirmAction}
@@ -592,10 +651,15 @@
   .type-create { flex: none; margin: 0 8px 12px; }
   .type-list-content { overflow: auto; }
   .type-entries { padding: 0; margin: 0; list-style: none; }
-  .type-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 28px; }
+  .type-entry { border-radius: 28px; }
   .type-entry.current { background: var(--m3c-primary-container); color: var(--m3c-on-primary-container); }
+  @media (hover: hover) {
+    .type-entry:not(.current):has(.type-select:enabled:hover) {
+      background: color-mix(in srgb, currentColor 8%, transparent);
+    }
+  }
   .type-select {
-    display: flex; gap: 12px; align-items: center; min-height: 56px; padding: 8px 12px 8px 16px;
+    display: flex; gap: 12px; align-items: center; width: 100%; min-height: 56px; padding: 8px 12px 8px 16px;
     text-align: start; border: 0; border-radius: 28px; background: transparent; color: inherit; cursor: pointer;
   }
   .type-select:disabled { cursor: auto; }
@@ -603,7 +667,6 @@
   .type-name { display: block; overflow-wrap: anywhere; }
   .type-select small { display: block; color: var(--m3c-on-surface-variant); }
   .type-entry.current small { color: inherit; }
-  .type-entry > :global(button:last-of-type) { margin-inline-end: 4px; }
   .type-menu {
     position: fixed; inset: auto; margin: 0; border: 0; padding: 0;
     background: transparent; overflow: visible; visibility: hidden;
@@ -614,35 +677,54 @@
     border: 0; background: transparent; color: var(--m3c-on-surface); cursor: pointer; text-align: start;
   }
   .type-menu-item:focus-visible { outline-offset: -2px; }
-  .type-menu-item.destructive { color: var(--m3c-error); }
+  .type-menu-item > :global(svg) { flex-shrink: 0; color: var(--m3c-on-surface-variant); }
+  .type-menu-item.destructive, .type-menu-item.destructive > :global(svg) { color: var(--m3c-error); }
 
   .type-menu-item:disabled { color: var(--m3c-on-surface); opacity: .38; cursor: default; }
   .type-detail {
     min-width: 0; min-height: calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px);
-    display: grid; grid-template-rows: auto minmax(160px, 1fr); gap: 16px;
+    display: grid; grid-template-rows: auto auto minmax(160px, 1fr); gap: 16px;
   }
-  .type-detail > section > :global(.m3-container) {
+  .type-detail > section > :global(div.m3-container) {
     --m3v-background: var(--m3c-surface-container-low);
     background-color: var(--m3v-background);
     min-height: 0;
   }
   .type-fields-panel, .type-layout { display: grid; min-height: 0; }
-  .type-back { display: none; }
-  .type-back-name { @apply --m3-title-medium; min-width: 0; overflow-wrap: anywhere; }
-  .type-heading, .type-footer, .type-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .type-heading, .type-footer { justify-content: space-between; }
-  .type-heading { min-height: 40px; margin-bottom: 8px; }
-  h2, h3 { @apply --m3-title-medium; margin: 0; }
-  .type-form { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 12px; }
+  .type-fields-panel > :global(div.m3-container), .type-layout > :global(div.m3-container) { padding: 0; }
+  .type-fields-panel .type-heading { margin: 0; }
+  .type-back, .type-chevron, .type-mobile-create { display: none; }
+  .type-detail-header { display: flex; align-items: center; gap: 8px; min-height: 56px; }
+  .type-header-menu { flex-shrink: 0; margin-inline-start: auto; }
+  .type-detail-name { @apply --m3-title-large; min-width: 0; overflow-wrap: anywhere; }
+  .type-heading, .type-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .type-actions { margin-inline-start: auto; }
+  .type-heading {
+    flex: none; min-height: 64px; margin: -16px -16px 12px;
+    border-bottom: 1px solid var(--m3c-outline-variant);
+  }
+  .type-heading h3 { @apply --m3-title-medium; margin: 0; }
+  .type-form { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .type-form > p { padding: 12px 16px; }
   .type-fields-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
   .type-field-list, .type-field-settings { min-height: 0; overflow: auto; }
-  .type-field-list { padding-inline-end: 16px; }
+  .type-field-list { padding: 12px 16px 16px; }
   .type-fields { list-style: none; padding: 0; margin: 0; }
   .type-field-row {
     display: flex; align-items: center; height: 56px; padding-inline: 8px;
     border-radius: 12px; color: var(--m3c-on-surface);
   }
-  .type-field-row + .type-field-row { margin-top: 2px; }
+  .type-field-row > :global(button.text:disabled) { background-color: transparent; }
+  .type-field-row + .type-field-row { position: relative; margin-top: 8px; }
+  .type-field-row + .type-field-row::before {
+    content: ''; position: absolute; inset: -4px 0 auto; border-top: 1px solid var(--m3c-outline-variant);
+  }
+  .type-add-field { margin-top: 8px; }
+  @media (hover: hover) {
+    .type-field-row:not(.current):has(.type-field-select:hover) {
+      background: color-mix(in srgb, currentColor 8%, transparent);
+    }
+  }
   .type-field-row.current { background: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
   .type-field-row.drop-before { box-shadow: inset 0 2px var(--m3c-primary); }
   .type-field-row.drop-after { box-shadow: inset 0 -2px var(--m3c-primary); }
@@ -655,33 +737,59 @@
   .type-field-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .type-field-settings {
     @apply --m3-body-medium;
-    padding: 0 12px 0 16px; border-inline-start: 1px solid var(--m3c-outline-variant);
+    padding: 20px 12px 16px 16px; border-inline-start: 1px solid var(--m3c-outline-variant);
     color: var(--m3c-on-surface-variant);
   }
-  .type-field-settings h3 { color: var(--m3c-on-surface); }
+  .type-field-settings h3 { @apply --m3-label-large; margin: 0 0 4px; padding-inline-start: 12px; }
   .type-field-settings label { display: flex; align-items: center; min-height: 44px; gap: 12px; padding-inline-start: 12px; }
   .type-field-settings label:has(input:enabled) { cursor: pointer; }
   .type-field-hint { @apply --m3-body-medium; }
-  @container (max-width: 500px) {
+  @container (max-width: 532px) {
     .type-fields-split { grid-template-columns: minmax(0, 1fr); }
-    .type-field-list { padding-inline-end: 0; }
+    .type-field-list { padding-block-end: 12px; }
     .type-field-settings {
-      margin-top: 12px; padding: 12px 8px 0; border-inline-start: 0;
+      padding: 12px 24px 16px; border-inline-start: 0;
       border-top: 1px solid var(--m3c-outline-variant);
     }
   }
   @media (min-width: 1001px) and (min-height: 640px) {
     .type-detail {
       height: calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px);
-      grid-template-rows: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto minmax(0, 2fr) minmax(0, 3fr);
     }
   }
   @media (max-width: 1000px) {
     .type-list, .type-list-content { overflow: visible; }
-    .type-detail, .detail-open .type-list { display: none; }
-    .detail-open .type-detail { display: grid; grid-template-rows: auto auto minmax(160px, 1fr); }
-    .type-back { display: flex; align-items: center; gap: 12px; }
-    .type-back > :global(button) { flex-shrink: 0; }
+    .type-list { padding: 8px 0 84px; border: 0; border-radius: 0; background: transparent; }
+    .type-entry { border-radius: 0; }
+    .type-entry + .type-entry { border-top: 1px solid var(--m3c-outline-variant); }
+    .type-entry.current { background: transparent; color: var(--m3c-on-surface); }
+    @media (hover: hover) {
+      .type-entry.current:has(.type-select:enabled:hover) {
+        background: color-mix(in srgb, currentColor 8%, transparent);
+      }
+    }
+    .type-entry.current small { color: var(--m3c-on-surface-variant); }
+    .type-select { border-radius: 0; padding-inline: 16px; }
+    .type-chevron { display: flex; flex-shrink: 0; margin-inline-start: auto; color: var(--m3c-on-surface-variant); }
+    .type-mobile-create {
+      display: block; position: fixed; z-index: 20;
+      inset-inline-end: calc(16px + env(safe-area-inset-right, 0px));
+      bottom: calc(var(--navigation-height) + 16px);
+    }
+    .type-header-menu > :global(button), .type-back > :global(button) {
+      min-inline-size: 48px; min-block-size: 48px;
+      --m3c-primary: var(--m3c-on-surface-variant);
+    }
+    .type-create, .type-detail, .detail-open .type-list { display: none; }
+    .detail-open .type-detail { display: grid; padding-block-end: 16px; }
+    .type-detail-header {
+      min-height: 64px; padding: 8px; background: var(--m3c-surface-container-low);
+      border-bottom: 1px solid var(--m3c-outline-variant);
+    }
+    .type-detail-name { flex: 1; }
+    .type-back { display: flex; flex-shrink: 0; }
+    .type-fields-panel, .type-layout { margin-inline: 16px; }
   }
   @media (hover: none) { .type-move { display: none; } }
 </style>

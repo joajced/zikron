@@ -424,6 +424,20 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
   transaction.commit();
   return result;
 }
+bool CardRepository::moveCard(const Uuid& id, std::int64_t deckId, TimestampSecs modifiedAt,
+                              const SqliteTransaction& transaction) {
+  transaction.requireActiveFor(database_);
+  auto statement = database_.prepare(R"sql(
+    UPDATE cards SET deck_id=?2, date_modified=?3
+    WHERE id=?1 AND EXISTS (SELECT 1 FROM decks WHERE id=?2)
+  )sql");
+  statement.bindText(1, id.toString());
+  statement.bindInt64(2, deckId);
+  statement.bindInt64(3, modifiedAt.time_since_epoch().count());
+  statement.execute();
+  return database_.changedRows() != 0;
+}
+
 bool CardRepository::deleteCard(const Uuid& id) {
   auto statement = database_.prepare("DELETE FROM cards WHERE id=?1");
   statement.bindText(1, id.toString());

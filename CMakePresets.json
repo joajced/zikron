@@ -57,6 +57,8 @@
         "VCPKG_HOST_TRIPLET": "x64-linux",
         "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/raspi4-arm64-release/package",
         "VCPKG_TARGET_TRIPLET": "arm64-linux-clang19",
+        "CMAKE_C_COMPILER": null,
+        "CMAKE_CXX_COMPILER": null,
         "CMAKE_CXX_FLAGS": null,
         "BUILD_TESTING": false,
         "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/clang19-arm64-linux.cmake"

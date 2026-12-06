@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Dialog, Divider, LinearProgress, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
+  import { Button, Dialog, Divider, FAB, LinearProgress, Menu, MenuItem, TextFieldOutlined, snackbar } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
   import { sanitize, cardPresentation } from '../lib/cardContent';
   import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import CsvImportDialog from './CsvImportDialog.svelte';
-  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
+  import { encodeIntegerId, request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
 
-  let { active = true }: { active?: boolean } = $props();
+  let { active = true, onEditCard }: { active?: boolean; onEditCard: (id: string) => void } = $props();
   type Session = {
     deck: Deck; card: Card | null; revealed: boolean;
     completedNew: number; completedDue: number; progress: ReviewCounts | null;
@@ -40,6 +40,7 @@
   let cardVersion = 0;
   let intervalVersion = 0;
   let openMenu = $state<string | null>(null);
+  let deckActionsOpen = $state(false);
   let menuAbove = $state(false);
   let studyMenuOpen = $state(false);
   let ready = $state(false);
@@ -280,9 +281,10 @@
     studyMenuOpen = false;
     submittingReview = true;
     try {
-      const result = await request<ScheduledReview>('/api/reviews', {
-        cardId: currentCard.id, grade: rating.grade, expectedLastReviewDate: currentCard.lastReviewDate
-      });
+      const body = `{"cardId":${JSON.stringify(currentCard.id)},"grade":${rating.grade}`
+        + `,"expectedLastReviewDate":${JSON.stringify(currentCard.lastReviewDate)}`
+        + `,"expectedDeckId":${encodeIntegerId(currentSession.deck.id)}}`;
+      const result = await request<ScheduledReview>('/api/reviews', undefined, 'POST', undefined, body);
       if (result.completedPhase === 0) currentSession.completedNew++;
       else if (result.completedPhase === 2) currentSession.completedDue++;
       currentSession.card = null;
@@ -313,6 +315,12 @@
     const days = Math.round(seconds / 86400);
     return days + (days === 1 ? ' day' : ' days');
   }
+  function editCurrentCard() {
+    if (!card || submittingReview) return;
+    studyMenuOpen = false;
+    onEditCard(card.id);
+  }
+
   async function toggleStudyMenu() {
     studyMenuOpen = !studyMenuOpen;
     if (studyMenuOpen) {
@@ -408,12 +416,32 @@
     } catch (error) { formError = message(error); }
     finally { saving = false; }
   }
+  async function toggleDeckActions() {
+    deckActionsOpen = !deckActionsOpen;
+    if (deckActionsOpen) {
+      openMenu = null;
+      await tick();
+      if (deckActionsOpen) document.querySelector<HTMLButtonElement>('#mobile-deck-actions button')?.focus();
+    }
+  }
+
+  function closeDeckActions() {
+    deckActionsOpen = false;
+    document.getElementById('review-add-trigger')?.focus();
+  }
+
   function outsideMenu(event: PointerEvent) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest('.deck-menu')) openMenu = null;
+    if (!target?.closest('.review-fab')) deckActionsOpen = false;
     if (!target?.closest('.study-more')) studyMenuOpen = false;
   }
   function keydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && deckActionsOpen) {
+      closeDeckActions();
+      event.preventDefault();
+      return;
+    }
     if (openMenu && event.target instanceof Element && event.target.closest('.deck-menu .context-menu')) menuKey(event);
     if (event.key === 'Escape' && openMenu) {
       document.getElementById('deck-options-' + openMenu)?.focus(); openMenu = null;
@@ -466,6 +494,7 @@
 
   $effect(() => {
     if (!active) { openMenu = null; studyMenuOpen = false; }
+    if (!active || view !== 'decks') deckActionsOpen = false;
   });
 
   onMount(() => {
@@ -540,7 +569,7 @@
   {@const percent = total > 0 ? 100 * completed / total : 0}
   <div class="session-progress" class:progress-endpoint={percent === 0 || percent === 100}>
     {#if remaining !== null}
-      <LinearProgress percent={percent} height={6} aria-label="Review session progress"
+      <LinearProgress percent={percent} aria-label="Review session progress"
         {...{'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(percent),
              'aria-valuetext': completed + ' reviewed, ' + remaining + ' to go'}} />
     {:else}
@@ -559,6 +588,20 @@
       <Button iconType="left" onclick={() => openDialog('deck')}><Icon name="add" size={20} /> Create deck</Button>
     </div>
   </div>
+  <div class="review-fab">
+    <FAB id="review-add-trigger" color={deckActionsOpen ? 'primary' : 'primary-container'}
+      icon={materialIcon(deckActionsOpen ? 'close' : 'add')}
+      aria-label={deckActionsOpen ? 'Close deck actions' : 'Add to collection'}
+      aria-expanded={deckActionsOpen} aria-controls="mobile-deck-actions" onclick={toggleDeckActions} />
+    <div id="mobile-deck-actions" class="review-fab-actions" role="group" aria-label="Deck actions" hidden={!deckActionsOpen}>
+      <Button variant="tonal" iconType="left" onclick={() => { closeDeckActions(); importOpen = true; }}>
+        <Icon name="download" size={20} /> Import file
+      </Button>
+      <Button variant="tonal" iconType="left" onclick={() => { closeDeckActions(); void openDialog('deck'); }}>
+        <Icon name="add" size={20} /> Create deck
+      </Button>
+    </div>
+  </div>
   <section class="deck-panel" aria-label="Decks">
     <div class="deck-table" role="table" aria-label="Your decks">
       <div role="rowgroup">
@@ -575,7 +618,7 @@
         {:else if loadFailed && !decks.length}
           <div class="empty-state"><p>Could not load decks.</p><Button variant="text" iconType="left" onclick={loadDecks}><Icon name="refresh" size={20} /> Try again</Button></div>
         {:else if !decks.length}
-          <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div>
+          <div class="empty-state"><h2>Your first deck starts here.</h2><p>Create a deck to start collecting what you want to remember.</p><div class="empty-deck-action"><Button variant="text" onclick={() => openDialog('deck')}>Create deck</Button></div></div>
         {:else}
           {#each orderedDecks as deck (deck.id)}
             <div class="deck-grid deck-row" role="row">
@@ -590,25 +633,27 @@
                   {dailyCount(counts?.[deck.id], column.key)}
                 </span>
               {/each}
-              <div role="cell" class="study-action">
-                {#if remainingTotal(counts?.[deck.id] ?? null) === 0}
-                  <span class="deck-done"><Icon name="check" size={18} /> All done</span>
-                {:else}
-                  <Button variant="tonal" onclick={() => startSession(deck)}>Study now</Button>
-                {/if}
+              <div class="deck-actions" role="presentation">
+                <div role="cell" class="study-action">
+                  {#if remainingTotal(counts?.[deck.id] ?? null) === 0}
+                    <span class="deck-done"><Icon name="check" size={18} /> All done</span>
+                  {:else}
+                    <Button variant="tonal" onclick={() => startSession(deck)}>Study now</Button>
+                  {/if}
+                </div>
+                <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
               </div>
-              <span role="cell" class="custom-action"><Button variant="text" disabled title="Custom study is not available yet">Custom study</Button></span>
               <div role="cell" class="deck-menu">
                 <Button variant="text" iconType="full" id={'deck-options-' + deck.id} aria-label={deck.name + ' options'}
                   title={deck.name + ' options'} aria-expanded={openMenu === deck.id} onclick={() => toggleMenu(deck.id)}>
                   <Icon name="more_vert" />
                 </Button>
                 {#if openMenu === deck.id}
-                  <div id={'deck-menu-' + deck.id} class="context-menu" class:opens-up={menuAbove} role="group" aria-label={deck.name + ' options'} tabindex="-1">
+                  <div id={'deck-menu-' + deck.id} class="context-menu action-menu" class:opens-up={menuAbove} role="group" aria-label={deck.name + ' options'} tabindex="-1">
                     <Menu>
                       <MenuItem icon={materialIcon('edit')} onclick={() => openDialog('edit', deck)}>Edit deck</MenuItem>
                       <MenuItem icon={materialIcon('settings')} onclick={() => openDialog('options', deck)}>Deck options</MenuItem>
-                      <MenuItem icon={materialIcon('download')} disabled onclick={() => {}}>Export</MenuItem>
+                      <MenuItem icon={materialIcon('file_export')} disabled onclick={() => {}}>Export</MenuItem>
                       <Divider />
                       <div class="danger-menu-item"><MenuItem icon={materialIcon('delete')} onclick={() => openDialog('delete', deck)}>Delete</MenuItem></div>
                     </Menu>
@@ -635,13 +680,14 @@
           {#if card}
             <span class="study-phase-badge"><Icon name={cardPhases[card.reviewPhase].icon} size={18} />{cardPhases[card.reviewPhase].label}</span>
           {/if}
-          {#if card && !loadingCard && reviewFailure !== 'card'}
+          <div class="study-header-buttons">
+            {#if card && !loadingCard && reviewFailure !== 'card'}
               <div class="study-more">
                 <Button variant="text" iconType="full" id="study-options-trigger" aria-expanded={studyMenuOpen} aria-label="More review options" title="More review options" onclick={toggleStudyMenu}><Icon name="more_vert" size={22} /></Button>
                 {#if studyMenuOpen}
-                  <div id="study-options-menu" class="context-menu" role="group" aria-label="Review options" tabindex="-1">
+                  <div id="study-options-menu" class="context-menu action-menu" role="group" aria-label="Review options" tabindex="-1">
                     <Menu>
-                      <MenuItem icon={materialIcon('edit')} disabled onclick={() => {}}>Edit card</MenuItem>
+                      <MenuItem icon={materialIcon('edit')} disabled={submittingReview} onclick={editCurrentCard}>Edit card</MenuItem>
                       <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
                       <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
                       <Divider />
@@ -650,9 +696,10 @@
                   </div>
                 {/if}
               </div>
-          {/if}
-          <Button variant="text" iconType="full" aria-label="End session" title="End session"
-            disabled={submittingReview} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
+            {/if}
+            <Button variant="text" iconType="full" aria-label="End session" title="End session"
+              disabled={submittingReview} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
+          </div>
         </div>
       {/if}
     </header>
@@ -692,7 +739,7 @@
       <footer class="study-footer">
         <div class="study-rating-controls">
           {#if !session.revealed}
-            <Button size="m" onclick={revealAnswer} aria-keyshortcuts="Space">Show answer</Button>
+            <Button onclick={revealAnswer} aria-keyshortcuts="Space">Show answer</Button>
           {:else if reviewFailure === 'submission'}
             <Button onclick={refreshCard}>Refresh card</Button>
           {:else if reviewFailure === 'intervals'}

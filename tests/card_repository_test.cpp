@@ -443,8 +443,12 @@ TEST_F(CardRepositoryTest, UpgradePreservesEditedBasicAndRestoresBuiltIn) {
   EXPECT_EQ(basic->getName(), "Basic");
   EXPECT_TRUE(basic->isBuiltIn());
   EXPECT_EQ(basic->getFieldDefinitions().size(), 2);
-  basic->setName("Protected");
-  EXPECT_FALSE(types.saveTemplate(*basic));
+  basic->setName("Edited Basic");
+  ASSERT_TRUE(types.saveTemplate(*basic));
+  const auto editedBasic = types.findTemplateById(basicId);
+  ASSERT_TRUE(editedBasic);
+  EXPECT_EQ(editedBasic->getName(), "Edited Basic");
+  EXPECT_TRUE(editedBasic->isBuiltIn());
   EXPECT_THROW(types.deleteTemplate(basicId), std::invalid_argument);
 }
 
@@ -931,7 +935,14 @@ TEST_F(CardRepositoryTest, TemplateManagerSavesAndDeletesAtomically) {
   EXPECT_NE(front, starter.getFieldDefinitions()[0].id);
   EXPECT_EQ(type.getSortFieldId(), front);
   EXPECT_FALSE(type.isBuiltIn());
-  EXPECT_THROW(service.renameTemplate(1, "Changed"), std::invalid_argument);
+  const auto renamedBasic = service.renameTemplate(1, "Changed");
+  EXPECT_EQ(renamedBasic.getName(), "Changed");
+  const auto basicFront = starter.getFieldDefinitions()[0].id;
+  const auto basicBack = starter.getFieldDefinitions()[1].id;
+  const zikron::cards::TemplateDraft basicDraft{"Changed", {{basicFront, "Question"}, {basicBack, "Back"}}, 0, {0}};
+  const auto editedBasic = service.editTemplate(1, basicDraft, renamedBasic.getRevision(), {});
+  EXPECT_EQ(editedBasic.getFieldDefinitions()[0].name, "Question");
+  EXPECT_EQ(editedBasic.getFrontFieldIds(), std::vector{basicFront});
   EXPECT_THROW(service.deleteTemplate(1), std::invalid_argument);
 
   zikron::cards::Card card{1, id};

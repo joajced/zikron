@@ -9,7 +9,7 @@ class SqliteTransaction;
 
 class TemplateRepository {
 public:
-  enum class SaveError { None, FieldInUse, Protected, Conflict, Invalid, Database };
+  enum class SaveError { None, FieldInUse, Conflict, Invalid, Database };
   using FieldCounts = std::map<Uuid, std::int64_t>;
 
   // The database must outlive this repository.

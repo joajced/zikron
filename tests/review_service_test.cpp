@@ -457,6 +457,56 @@ TEST_F(ReviewServiceTest, SharedDailyBudgetReservesReviewsAndAllowsLearning) {
   EXPECT_EQ(service->getDeckReviewCounts(dayLater).at(1).newCards, 1);
 }
 
+TEST_F(ReviewServiceTest, MovingGraduatedCardTransfersProgressAndPreservesReviewState) {
+  const auto destination = deckService->createDeck("Destination").getId();
+  deckService->editDeckOptions(1, 1, 200);
+  deckService->editDeckOptions(destination, 1, 200);
+  const auto next = cardService->createCard(1, 1, {}, {});
+  const auto other = cardService->createCard(destination, 1, {}, {});
+  const auto waiting = cardService->createCard(destination, 1, {}, {});
+  const auto id = card.getId();
+  ASSERT_EQ(service->submitReview(id, now, Grade::Easy).completedPhase, ReviewPhase::New);
+  ASSERT_EQ(service->submitReview(other.getId(), now, Grade::Easy).completedPhase, ReviewPhase::New);
+  const auto before = cardService->getCardById(id);
+  EXPECT_THROW(cardService->moveCard(id, 999), std::out_of_range);
+  EXPECT_THROW(cardService->moveCard(Uuid::generateV4(), destination), std::out_of_range);
+  EXPECT_THROW(cardService->moveCard(id, 0), std::invalid_argument);
+  EXPECT_EQ(cardService->moveCard(id, 1).getDateModified(), before.getDateModified());
+
+  const auto moved = cardService->moveCard(id, destination);
+  EXPECT_EQ(moved.getDeckId(), destination);
+  EXPECT_EQ(moved.getId(), id);
+  EXPECT_EQ(moved.getDateCreated(), before.getDateCreated());
+  EXPECT_EQ(moved.getFields(), before.getFields());
+  EXPECT_EQ(moved.getTags(), before.getTags());
+  EXPECT_EQ(moved.getLastReviewDate(), before.getLastReviewDate());
+  EXPECT_EQ(moved.getDueDate(), before.getDueDate());
+  EXPECT_EQ(moved.getReviewPhase(), before.getReviewPhase());
+  EXPECT_EQ(moved.getLearningStep(), before.getLearningStep());
+  ASSERT_TRUE(moved.getMemoryState());
+  ASSERT_TRUE(before.getMemoryState());
+  EXPECT_EQ(moved.getMemoryState()->s_long, before.getMemoryState()->s_long);
+  EXPECT_EQ(moved.getMemoryState()->s_short, before.getMemoryState()->s_short);
+  EXPECT_EQ(moved.getMemoryState()->d, before.getMemoryState()->d);
+
+  EXPECT_THROW(service->submitReview(id, now + seconds{1}, Grade::Good, ReviewPrecondition{before.getLastReviewDate()}, 1),
+               StaleReviewError);
+  EXPECT_EQ(historyCount(), 2);
+  reopen();
+  EXPECT_EQ(cardService->getCardById(id).getDeckId(), destination);
+  EXPECT_EQ(historyCount(), 2);
+  const auto counts = service->getDeckReviewCounts(now);
+  EXPECT_EQ(counts.at(1).newCompleted, 0);
+  EXPECT_EQ(counts.at(1).newTotal, 1);
+  EXPECT_EQ(counts.at(destination).newCompleted, 2);
+  EXPECT_EQ(counts.at(destination).newTotal, 2);
+  const auto nextSource = service->getNextCard(1, now);
+  ASSERT_TRUE(nextSource);
+  EXPECT_EQ(nextSource->getId(), next.getId());
+  EXPECT_FALSE(service->getNextCard(destination, now));
+  EXPECT_THROW(service->submitReview(waiting.getId(), now, Grade::Easy), ReviewLimitError);
+}
+
 TEST_F(ReviewServiceTest, NewLimitResetsAtMidnightAndIsIndependentPerDeck) {
   deckService->editDeckOptions(1, 1, 200);
   auto extra = cardService->createCard(1, 1, {}, {});

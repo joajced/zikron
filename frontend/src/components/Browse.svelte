@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Button, Checkbox, Chip, Dialog, Menu, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
+  import { Button, Checkbox, Chip, Dialog, FAB, Menu, MenuItem, SelectOutlined, TextFieldOutlined, TextFieldOutlinedMultiline, snackbar } from 'm3-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
-  import { readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
-  import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
-  let { active = false }: { active?: boolean } = $props();
+  import CardPreview from './CardPreview.svelte';
+  import Dropdown from './Dropdown.svelte';
+  import { encodeIntegerId, readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
+  import { sanitize, createCard } from '../lib/cardContent';
+  let { active = false, reviewEditId, onReviewEditDone }: {
+    active?: boolean; reviewEditId?: string; onReviewEditDone?: () => void;
+  } = $props();
   type Row = Pick<Card, 'id' | 'sortField' | 'dueDate' | 'dateModified' | 'dateCreated'
     | 'tags' | 'reviewPhase' | 'lastReviewDate'> & {
     answer: string; question: string; deckName: string; templateName: string;
@@ -77,6 +81,7 @@
   let pendingTemplateFilter = '';
   let filter = $state<Filter>({ kind: 'all', value: '' });
   let searchInput = $state(''), appliedSearch = $state('');
+  let searchField = $state<HTMLInputElement>();
   const batchSize = 50;
   let rows = $state<Row[]>([]), total = $state(0), nextPage = $state(0);
   let loadingMore = $state(false), loadMoreFailed = $state(false);
@@ -157,24 +162,40 @@
     return allMatching ? { filter: Object.fromEntries(resultParams()), except: [...excluded] } : { ids: [...checked] };
   }
   let mobileDetail = $state(false), showFilters = $state(false);
-  let modal = $state<'preview' | 'delete' | 'add' | 'bulk-delete' | 'bulk-tags' | null>(null), revealed = $state(false);
+  let viewportWidth = $state<number>();
+  const compactEditor = $derived(viewportWidth !== undefined && viewportWidth <= 1000);
+  let keyboardInset = $state(0);
+  let cardListPosition = { top: 0, left: 0 };
+  let modal = $state<'preview' | 'delete' | 'add' | 'bulk-delete' | 'bulk-tags' | 'change-deck' | null>(null), revealed = $state(false);
   let addDeck = $state('1'), addType = $state('1'), addFields = $state<Record<string,string>>({});
   let addTags = $state(''), newTag = $state('');
+  let moveDecks = $state<Deck[]>([]), destinationDeckId = $state('');
   let dialogOpen = $state(false);
+  let cardMenu = $state<HTMLDivElement>();
   let bulkDeletion = $state<{ token: string; count: number } | null>(null);
   let bulkTags = $state('');
   const dialogTitle = $derived(modal === 'bulk-delete' ? `Delete ${bulkDeletion?.count.toLocaleString()} ${bulkDeletion?.count === 1 ? 'card' : 'cards'}?`
-    : modal === 'bulk-tags' ? 'Add tags' : modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : 'Preview');
+    : modal === 'change-deck' ? 'Change deck' : modal === 'bulk-tags' ? 'Add tags' : modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : 'Preview');
   let listVersion = 0, detailVersion = 0;
   let listController: AbortController | undefined, detailController: AbortController | undefined;
   let listScroll = $state<HTMLDivElement>();
-  const definitions = $derived(types.find(type => type.id === selected?.templateId)?.fieldDefinitions ?? []);
+  const selectedTemplate = $derived(types.find(type => type.id === selected?.templateId));
+  const definitions = $derived(selectedTemplate?.fieldDefinitions ?? []);
   const addDefinitions = $derived(types.find(type => type.id === addType)?.fieldDefinitions ?? []);
-  const dirty = $derived(!!selected && (
-    JSON.stringify(fields) !== JSON.stringify(selected.fields)
-    || JSON.stringify(draftTags) !== JSON.stringify(selected.tags)
-    || !!newTag.trim()
-  ));
+  const tagsToSave = $derived.by(() => {
+    const tag = newTag.trim();
+    return tag && !draftTags.includes(tag) ? [...draftTags, tag] : draftTags;
+  });
+  const dirty = $derived.by(() => {
+    const card = selected;
+    if (!card) return false;
+    const entries = Object.entries(fields);
+    if (entries.length !== Object.keys(card.fields).length
+        || entries.some(([id, value]) => card.fields[id] !== value)) return true;
+    const savedTags = new Set(card.tags);
+    return tagsToSave.length !== savedTags.size || tagsToSave.some(tag => !savedTags.has(tag));
+  });
+  const showCardFab = $derived(compactEditor && !!selected && !busy && (!editing || dirty));
   function columnWidth(column: Column) {
     return customWidths[column.key] ?? Math.floor(column.width + (defaultColumns.includes(column.key) ? extraDefaultWidth : 0));
   }
@@ -435,7 +456,8 @@
     return true;
   }
   async function choices() {
-    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks?includeEmptyDefault=false'),
+    const includeEmptyDefault = filter.kind === 'deckId' && filter.value === '1';
+    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks?includeEmptyDefault=' + includeEmptyDefault),
       request<Template[]>('/api/templates'), request<string[]>('/api/tags')]);
     if ((filter.kind === 'deckId' && !decks.some(deck => deck.id === filter.value))
         || (filter.kind === 'templateId' && !types.some(type => type.id === filter.value))) {
@@ -466,23 +488,42 @@
       clearEditor();
       return;
     }
+    if (openMobile && !mobileDetail && listScroll?.clientHeight) {
+      cardListPosition = { top: listScroll.scrollTop, left: listScroll.scrollLeft };
+    }
     mobileDetail = openMobile;
     if (id === selectedId && !refresh && (selected || detailLoading)) return;
     await loadDetail(id);
   }
+  async function backToCardList() {
+    if (!canLeave()) return;
+    closeCardMenu();
+    mobileDetail = false;
+    await tick();
+    listScroll?.scrollTo(cardListPosition);
+    listScroll?.querySelector<HTMLTableRowElement>('tbody tr[tabindex="0"]')?.focus({ preventScroll: true });
+  }
   async function loadDetail(id: string) {
+    closeCardMenu();
     selectedId = id; selected = null; editing = false; newTag = '';
     detailLoading = true; detailFailed = false;
     const version = ++detailVersion;
     detailController?.abort(); detailController = new AbortController();
+    const signal = detailController.signal;
     try {
-      const card = await request<Card>('/api/cards/' + id, undefined, 'GET', detailController.signal);
+      const card = await request<Card>('/api/cards/' + id, undefined, 'GET', signal);
       if (version !== detailVersion) return;
+      if (reviewEditId) {
+        const template = await request<Template>('/api/templates/' + card.templateId, undefined, 'GET', signal);
+        if (version !== detailVersion) return;
+        types = [template];
+        editing = true;
+      }
       selected = card; fields = { ...card.fields }; draftTags = [...card.tags];
     } catch(e) {
       if (version === detailVersion && !detailController?.signal.aborted) {
         detailFailed = true;
-        notifyError(e, () => { if (singleId === id) void loadDetail(id); });
+        notifyError(e, () => { if (active && (reviewEditId === id || singleId === id)) void loadDetail(id); });
       }
     }
     finally { if (version === detailVersion) detailLoading = false; }
@@ -593,6 +634,15 @@
     appliedSearch = searchInput.trim();
     await resetResults();
   }
+  async function clearSearch() {
+    if (busy || (appliedSearch && !canLeave())) return;
+    searchInput = '';
+    searchField?.focus();
+    if (appliedSearch) {
+      appliedSearch = '';
+      await resetResults();
+    }
+  }
   function matchesFilter(card: Card) {
     switch (filter.kind) {
       case 'all': return true;
@@ -607,22 +657,35 @@
     if (!canLeave()) return;
     direction = sort === column && direction === 'asc' ? 'desc' : 'asc'; sort = column; await load('', 0, false, true);
   }
-  function cancel() {
+  function editOrSave() {
     if (!selected || busy) return;
+    if (editing) void save();
+    else editing = true;
+  }
+  function cancel() {
+    if (busy) return;
+    if (reviewEditId) {
+      onReviewEditDone?.();
+      return;
+    }
+    if (!selected) return;
     fields = { ...selected.fields }; draftTags = [...selected.tags]; newTag = ''; editing = false; error = '';
   }
   async function save() {
-    if (!selected || busy || !editing) return;
-    addTag();
+    if (!selected || busy || !editing || !dirty) return;
     busy = true; error = '';
     try {
-      const card = await request<Card>('/api/cards/' + selected.id, { fields, tags: draftTags }, 'PUT');
-      selected = card; fields = {...card.fields}; draftTags = [...card.tags]; editing = false;
+      const card = await request<Card>('/api/cards/' + selected.id, { fields, tags: tagsToSave }, 'PUT');
+      selected = card; fields = {...card.fields}; draftTags = [...card.tags]; newTag = ''; editing = false;
       window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
+      snackbar('Card saved.', undefined, true);
+      if (reviewEditId) {
+        onReviewEditDone?.();
+        return;
+      }
       if (!appliedSearch && !matchesFilter(card)) {
         selectOnly(); filter = {kind:'all', value:''};
       }
-      snackbar('Card saved.', undefined, true);
       await refreshBrowse(card.id, 0, true); await revealSelected();
     } catch(e) { notifyError(e); }
     finally { busy = false; }
@@ -632,6 +695,26 @@
     const tag = newTag.trim();
     if (tag && !draftTags.includes(tag)) draftTags = [...draftTags, tag];
     newTag = '';
+  }
+  function closeCardMenu() {
+    if (cardMenu?.matches(':popover-open')) cardMenu.hidePopover();
+  }
+  function positionCardMenu(event: ToggleEvent) {
+    if (event.newState !== 'open' || !cardMenu) return;
+    const anchor = document.getElementById('browse-card-options')?.getBoundingClientRect();
+    if (!anchor) return;
+    const left = Math.max(8, Math.min(anchor.right - cardMenu.offsetWidth,
+      document.documentElement.clientWidth - cardMenu.offsetWidth - 8));
+    const top = anchor.bottom + cardMenu.offsetHeight + 8 <= window.innerHeight
+      ? anchor.bottom : Math.max(8, anchor.top - cardMenu.offsetHeight);
+    cardMenu.style.left = `${left}px`;
+    cardMenu.style.top = `${top}px`;
+    cardMenu.style.visibility = 'visible';
+    (cardMenu.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? cardMenu).focus({ preventScroll: true });
+  }
+  function deleteFromCardMenu() {
+    closeCardMenu();
+    void open('delete');
   }
   async function open(kind: typeof modal) {
     if (kind === 'add' && !canLeave()) return;
@@ -646,6 +729,37 @@
     await tick();
     if (kind === 'delete' || kind === 'bulk-delete') document.getElementById('cancel-card-delete')?.focus();
     if (kind === 'preview') document.getElementById('preview-action')?.focus();
+  }
+  async function openChangeDeck() {
+    closeCardMenu();
+    if (!selected || !canLeave()) return;
+    destinationDeckId = selected.deckId;
+    moveDecks = [];
+    busy = true;
+    try {
+      await open('change-deck');
+      moveDecks = await request<Deck[]>('/api/decks');
+    } catch (e) { error = message(e); }
+    finally { busy = false; }
+  }
+  async function moveCard() {
+    const destination = moveDecks.find(deck => deck.id === destinationDeckId);
+    if (!selected || !destination || selected.deckId === destination.id || !canLeave()) return;
+    const index = Math.max(0, rows.findIndex(row => row.id === selectedId));
+    busy = true; error = '';
+    try {
+      const body = `{"deckId":${encodeIntegerId(destination.id)}}`;
+      const card = await request<Card>('/api/cards/' + selected.id + '/deck', undefined, 'PATCH', undefined, body);
+      selected = card;
+      window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
+      dialogOpen = false;
+      snackbar('Card moved to ' + destination.name + '.', undefined, true);
+      const prefer = matchesFilter(card) ? card.id : '';
+      if (!prefer) selectOnly();
+      await refreshBrowse(prefer, index, false);
+      await revealSelected();
+    } catch (e) { error = message(e); }
+    finally { busy = false; }
   }
   async function prepareBulkDeletion() {
     if (selectionCount < 2 || loading || !canLeave()) return;
@@ -726,7 +840,9 @@
       dialogOpen = false;
       if (!appliedSearch && !matchesFilter(card)) { selectOnly(); filter = {kind:'all', value:''}; }
       snackbar('Card added.', undefined, true);
-      await refreshBrowse(card.id, 0, false); await revealSelected(); mobileDetail = true;
+      await refreshBrowse(card.id, 0, false);
+      await revealSelected();
+      await syncEditor(true);
     } catch(e) { error = message(e); } finally { busy = false; }
   }
   async function rowKey(event: KeyboardEvent, index: number) {
@@ -752,6 +868,10 @@
     listScroll?.querySelectorAll<HTMLTableRowElement>('tbody tr')[next]?.focus();
   }
   onMount(() => {
+    if (reviewEditId) {
+      void loadDetail(reviewEditId);
+      return () => { ++detailVersion; detailController?.abort(); };
+    }
     loadColumnPreferences();
     const deleted = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
@@ -797,11 +917,30 @@
     else if ((!mobileDetail || listScroll?.clientHeight) && !showFilters && listScroll) void tick().then(checkLoadMore);
   });
   $effect(() => {
+    if (reviewEditId) return;
     if (active) untrack(() => { if (!busy) void refreshBrowse(); });
     else {
       columnMenuOpen = false;
+      closeCardMenu();
       cancelColumnMove();
     }
+  });
+  $effect(() => {
+    const viewport = window.visualViewport;
+    if (!active || !compactEditor || !editing || !viewport) {
+      keyboardInset = 0;
+      return;
+    }
+    const updateInset = () => {
+      keyboardInset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    };
+    updateInset();
+    viewport.addEventListener('resize', updateInset);
+    viewport.addEventListener('scroll', updateInset);
+    return () => {
+      viewport.removeEventListener('resize', updateInset);
+      viewport.removeEventListener('scroll', updateInset);
+    };
   });
   $effect(() => {
     if (columnPreferencesReady && !drag) {
@@ -812,20 +951,32 @@
   });
 </script>
 
-<svelte:window onresize={checkLoadMore} onkeydown={browseWindowKey}
+<svelte:window bind:innerWidth={viewportWidth} onresize={() => { checkLoadMore(); closeCardMenu(); }} onscroll={closeCardMenu} onkeydown={browseWindowKey}
   onpointerdown={closeOutsideColumnMenu} onfocusin={closeOutsideColumnMenu}
   onpointermove={trackColumnMove} onpointerup={finishColumnMove} onpointercancel={finishColumnMove}
   onblur={cancelColumnMove} />
+{#if reviewEditId}
+  <div class="browse-layout mobile-detail">
+    <h1 class="sr-only">Edit review card</h1>
+    {@render cardEditor()}
+  </div>
+{:else}
 <div class="sr-only" role="status">{reorderAnnouncement}</div>
 <p class="sr-only" id="browse-column-shortcuts">Use Alt and the arrow keys to move this column.</p>
 <div class="page-header browse-header" bind:clientHeight={headerHeight}>
   <h1 class="sr-only">Browse</h1>
   <form class="browse-search-bar" role="search" aria-label="Card search" onsubmit={submitSearch}>
-    <input type="search" aria-label="Search cards" placeholder="Search cards" enterkeyhint="search"
-      bind:value={searchInput} dir="auto"/>
     <Button type="submit" variant="text" iconType="full" aria-label="Search" title="Search" disabled={busy}>
       <Icon name="search" size={24}/>
     </Button>
+    <input type="search" aria-label="Search cards" placeholder="Search cards" enterkeyhint="search"
+      bind:this={searchField} bind:value={searchInput} dir="auto"/>
+    {#if searchInput || appliedSearch}
+      <Button type="button" variant="text" iconType="full" aria-label="Clear search" title="Clear search"
+        disabled={busy} onclick={clearSearch}>
+        <Icon name="close" size={24}/>
+      </Button>
+    {/if}
   </form>
   <div class="browse-summary">
     <div class="browse-summary-status">
@@ -849,7 +1000,7 @@
         </Button>
       </div>
       <div class="browse-column-picker" bind:this={columnPicker}>
-        <Button variant="text" iconType="left" aria-label="Choose columns" title="Choose columns" aria-haspopup="menu"
+        <Button variant="outlined" iconType="left" aria-label="Choose columns" title="Choose columns" aria-haspopup="menu"
           aria-expanded={columnMenuOpen} aria-controls={columnMenuOpen ? 'browse-column-menu' : undefined}
           disabled={showFilters}
           onkeydown={event => {
@@ -975,28 +1126,93 @@
         {/if}
       </div>
     </section>
-    {#if selectionCount === 1}
-    <section class="browse-editor" aria-label="Card fields" aria-busy={detailLoading}>
-      <header class="browse-toolbar">
-        <div class="mobile-back"><Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={() => {mobileDetail=false;}}><Icon name="arrow_back"/></Button></div>
-        <span class="muted">{selected ? types.find(t => t.id === selected.templateId)?.name : detailLoading ? 'Loading…' : 'Select a card'}</span>
+    {#if selectionCount === 1}{@render cardEditor()}{/if}
+  </div>
+</div>
+{/if}
+
+{#snippet templateLabel()}
+  <span class="browse-template-label muted">
+    {#if selectedTemplate}Template: <bdi>{selectedTemplate.name}</bdi>
+    {:else if detailLoading}Loading…
+    {:else if !selected}Select a card{/if}
+  </span>
+{/snippet}
+
+{#snippet cardEditor()}
+    <section class="browse-editor" class:has-card-fab={compactEditor && !!selected} style:--browse-keyboard-inset={keyboardInset + 'px'}
+      aria-label="Card fields" aria-busy={detailLoading}>
+      <header class="browse-toolbar editor-header">
+        {#if compactEditor}
+          {#if editing || reviewEditId}
+            <Button id={reviewEditId ? 'cancel-review-edit' : undefined} variant="text" iconType="full"
+              aria-label="Cancel editing" title="Cancel editing" disabled={busy} onclick={cancel}>
+              <Icon name="close" size={24}/>
+            </Button>
+          {:else}
+            <Button variant="text" iconType="full" aria-label="Back to card list" title="Back to card list" onclick={backToCardList}>
+              <Icon name="arrow_back" size={24}/>
+            </Button>
+          {/if}
+        {:else}
+          {@render templateLabel()}
+        {/if}
         <div class="browse-tools">
-          <Button variant="text" iconType="left" title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}><Icon name="visibility" size={20}/> Preview</Button>
-          <Button variant="text" iconType="left" style="--m3c-primary: var(--m3c-error)" title="Delete card" aria-label="Delete card" disabled={!selected || busy || dirty} onclick={() => open('delete')}><Icon name="delete" size={20}/> Delete</Button>
-          {#if editing}<Button variant="text" disabled={busy} onclick={cancel}>Cancel</Button>{/if}
-          <Button variant={editing ? 'filled' : 'tonal'} iconType="left" title={editing ? 'Save card' : 'Edit card'} aria-label={editing ? 'Save card' : 'Edit card'} disabled={!selected || busy} onclick={() => {if(editing)void save();else editing=true;}}><Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}</Button>
+          {#if !reviewEditId}
+            <Button variant={compactEditor ? 'text' : 'outlined'} iconType={compactEditor ? 'full' : 'left'}
+              title="Preview card" aria-label="Preview card" disabled={!selected || busy} onclick={() => open('preview')}>
+              <Icon name="visibility" size={compactEditor ? 24 : 20}/>
+              {#if !compactEditor}Preview{/if}
+            </Button>
+          {/if}
+          {#if !compactEditor}
+            {#if editing || reviewEditId}
+              <Button id={reviewEditId ? 'cancel-review-edit' : undefined} variant="text"
+                aria-label="Cancel editing" title="Cancel editing" disabled={busy} onclick={cancel}>Cancel</Button>
+            {/if}
+            {#if !reviewEditId || selected}
+              {@const editLabel = editing ? 'Save card' : 'Edit card'}
+              <Button variant={editing ? 'filled' : 'tonal'} iconType="left"
+                title={editLabel} aria-label={editLabel} disabled={!selected || busy || (editing && !dirty)}
+                onclick={editOrSave}>
+                <Icon name={editing ? 'save' : 'edit'} size={20}/> {editing ? 'Save' : 'Edit'}
+              </Button>
+            {/if}
+          {/if}
+          {#if !reviewEditId}
+            <Button id="browse-card-options" type="button" variant="text" iconType="full"
+              style="--m3c-primary: var(--m3c-on-surface-variant)" title="More card actions" aria-label="More card actions"
+              disabled={!selected || busy} popovertarget="browse-card-menu">
+              <Icon name="more_vert" size={22}/>
+            </Button>
+            <div class="browse-card-menu action-menu" id="browse-card-menu" bind:this={cardMenu} popover="auto"
+              role="group" aria-label="Card actions" tabindex="-1"
+              onbeforetoggle={event => { if (event.newState === 'open') event.currentTarget.style.visibility = 'hidden'; }}
+              ontoggle={positionCardMenu}>
+              <Menu>
+                <MenuItem icon={materialIcon('cards_stack')} disabled={!selected || busy || dirty} onclick={openChangeDeck}>Change deck</MenuItem>
+                <MenuItem icon={materialIcon('calendar_clock')} disabled onclick={() => {}}>Schedule manually</MenuItem>
+                <MenuItem icon={materialIcon('school')} disabled onclick={() => {}}>Grade now</MenuItem>
+                <div class="danger-menu-item">
+                  <MenuItem icon={materialIcon('delete')} disabled={!selected || busy || dirty} onclick={deleteFromCardMenu}>Delete</MenuItem>
+                </div>
+              </Menu>
+            </div>
+          {/if}
         </div>
       </header>
       <div class="browse-fields">
+        {#if compactEditor}{@render templateLabel()}{/if}
         {#if detailFailed && !selected}
-          <div class="browse-empty"><p>Could not load this card.</p><Button variant="text" onclick={() => select(selectedId, mobileDetail)}>Retry</Button></div>
+          <div class="browse-empty"><p>Could not load this card.</p><Button variant="text" onclick={() => loadDetail(selectedId)}>Retry</Button></div>
         {:else if selected}
           {#each definitions as field (field.id)}
+            {@const inputId = (reviewEditId ? 'review-edit-' : 'edit-') + field.id}
             <div class="browse-field">
               <div class="browse-field-box" class:editing>
-                <label for={'edit-'+field.id} title={field.name}>{field.name}</label>
+                <label for={inputId} title={field.name}>{field.name}</label>
                 <div class="browse-field-content" dir="auto">{@html sanitize(selected.fields[field.id] ?? '')}</div>
-                <textarea class="browse-field-source" id={'edit-'+field.id} dir="auto"
+                <textarea class="browse-field-source" id={inputId} dir="auto"
                   readonly={!editing} disabled={busy} tabindex={editing ? 0 : -1}
                   value={fields[field.id] ?? ''} placeholder="Edit HTML content" oninput={e => fields[field.id]=e.currentTarget.value} rows="3"></textarea>
               </div>
@@ -1025,15 +1241,31 @@
           </section>
         {/if}
       </div>
+      {#if showCardFab}
+        <div class="browse-card-fab">
+          <FAB color="primary-container" icon={materialIcon(editing ? 'save' : 'edit')} text={editing ? 'Save' : 'Edit'}
+            onclick={editOrSave}/>
+        </div>
+      {/if}
     </section>
-    {/if}
-  </div>
-</div>
+{/snippet}
+
+{#if !reviewEditId}
 <Dialog id="browse-dialog" data-mode={modal} headline={dialogTitle} aria-label={dialogTitle} bind:open={dialogOpen} closedby="closerequest"
   oncancel={e => {if(busy)e.preventDefault();}} onclose={() => { modal=null; error=''; bulkDeletion=null; }}>
   {#if modal === 'delete'}<p>Delete “{selected?.sortField || 'Untitled card'}”? This permanently removes the card.</p>
   {:else if modal === 'bulk-delete'}
     <p>This permanently removes the selected cards and their review history.</p>
+  {:else if modal === 'change-deck' && selected}
+    <form id="browse-change-deck-form" class="form-stack" onsubmit={event => { event.preventDefault(); void moveCard(); }}>
+      {#if moveDecks.length}
+        <p>Current deck: <bdi>{moveDecks.find(deck => deck.id === selected?.deckId)?.name}</bdi></p>
+        <Dropdown label="Destination deck" options={moveDecks.map(deck => ({text: deck.name, value: deck.id}))}
+          bind:value={destinationDeckId} disabled={busy}/>
+      {:else if busy}
+        <p role="status">Loading decks…</p>
+      {/if}
+    </form>
   {:else if modal === 'bulk-tags'}
     <form id="browse-bulk-tags-form" class="form-stack" onsubmit={e => { e.preventDefault(); void addTagsToSelection(); }}>
       <p>Add tags to {selectionCount.toLocaleString()} selected cards.</p>
@@ -1041,11 +1273,7 @@
     </form>
   {:else if modal === 'preview' && selected}
     <div class="preview-content">
-      {#each cardPresentation(types.find(type => type.id === selected?.templateId)) as field (field.id)}
-        <div class="card-field" class:answer={field.separator} class:preview-concealed={field.answer && !revealed}>
-          <div class="card-html" dir="auto">{@html sanitize(fields[field.id] ?? '')}</div>
-        </div>
-      {/each}
+      <CardPreview template={types.find(type => type.id === selected?.templateId)} {fields} {revealed}/>
     </div>
   {:else if modal === 'add'}
     <form id="browse-add-form" class="form-stack" onsubmit={e => {e.preventDefault();void add();}}>
@@ -1066,6 +1294,9 @@
       <Button type="button" style="--m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error)" disabled={busy} onclick={remove}>Delete</Button>
     {:else if modal === 'bulk-delete'}
       <Button type="button" style="--m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error)" disabled={busy} onclick={deleteSelection}>Delete</Button>
+    {:else if modal === 'change-deck'}
+      <Button type="submit" form="browse-change-deck-form"
+        disabled={busy || !moveDecks.some(deck => deck.id === destinationDeckId) || destinationDeckId === selected?.deckId}>Move card</Button>
     {:else if modal === 'bulk-tags'}
       <Button type="submit" form="browse-bulk-tags-form" disabled={busy || !bulkTags.split(',').some(tag => tag.trim())}>Add tags</Button>
     {:else if modal === 'preview'}
@@ -1075,3 +1306,4 @@
     {/if}
   {/snippet}
 </Dialog>
+{/if}
