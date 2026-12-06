@@ -3,6 +3,7 @@ import iconArchive from '@ktibow/iconset-material-symbols/archive-outline';
 import iconListAlt from '@ktibow/iconset-material-symbols/list-alt-outline';
 import iconListAltFilled from '@ktibow/iconset-material-symbols/list-alt';
 import iconArrowBack from '@ktibow/iconset-material-symbols/arrow-back';
+import iconArrowDropDown from '@ktibow/iconset-material-symbols/arrow-drop-down';
 import iconArrowDownward from '@ktibow/iconset-material-symbols/arrow-downward';
 import iconArrowUpward from '@ktibow/iconset-material-symbols/arrow-upward';
 import iconCalendarClock from '@ktibow/iconset-material-symbols/calendar-clock-outline';
@@ -50,6 +51,7 @@ const icons: Record<string, typeof iconAdd> = {
   list_alt: iconListAlt,
   arrow_back: iconArrowBack,
   arrow_downward: iconArrowDownward,
+  arrow_drop_down: iconArrowDropDown,
   arrow_upward: iconArrowUpward,
   calendar_clock: iconCalendarClock,
   cards_stack: iconCardsStack,

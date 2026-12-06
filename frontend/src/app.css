@@ -107,15 +107,7 @@ main:focus { outline: none; }
 .preview-note { color: var(--m3c-on-surface-variant); text-align: right; padding: 16px 24px; font-size: 12px; }
 .empty-state { padding: 48px 0; color: var(--m3c-on-surface-variant); }
 .empty-state h2 { margin-bottom: 12px; color: var(--m3c-on-surface); }
-.appearance-setting {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 12px 24px; margin-block-start: 16px;
-}
-.appearance-setting select {
-  min-block-size: 48px; inline-size: min(100%, 14rem); padding-inline: 12px;
-  border: 1px solid var(--m3c-outline); border-radius: var(--m3-field-outlined-shape, 4px);
-  background: var(--m3c-surface); color: var(--m3c-on-surface);
-}
+.appearance-setting { margin-block-start: 16px; }
 .placeholder-actions { margin-top: 8px; }
 .about-panel p { margin-top: 8px; }
 .study-panel { display: flex; flex-direction: column; height: max(380px, calc(100dvh - var(--navigation-height) - var(--workspace-top) - 24px)); min-height: 0; }

@@ -6,9 +6,11 @@
   import Browse from './components/Browse.svelte';
   import Templates from './components/Templates.svelte';
   import Activity from './components/Activity.svelte';
+  import Dropdown from './components/Dropdown.svelte';
   const version = import.meta.env.VITE_ZIKRON_VERSION ?? 'development';
   const tabs: Record<string, string> = { browse: 'Browse', templates: 'Templates', settings: 'Settings', help: 'Help' };
   const themePreferenceKey = 'zikron.themePreference';
+  const themeOptions = [{ value: 'system', text: 'Follow system' }, { value: 'light', text: 'Light' }, { value: 'dark', text: 'Dark' }];
   function themeChoice(value: string | undefined) {
     return value === 'light' || value === 'dark' ? value : 'system';
   }
@@ -82,12 +84,7 @@
           <Card variant="outlined">
             <h2 id="appearance-heading">Appearance</h2>
             <div class="appearance-setting">
-              <label for="theme-preference">Theme</label>
-              <select id="theme-preference" value={theme} onchange={event => setTheme(event.currentTarget.value)}>
-                <option value="system">Follow system</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
+              <Dropdown label="Theme" options={themeOptions} value={theme} inlineLabel onchange={setTheme}/>
             </div>
           </Card>
         </section>

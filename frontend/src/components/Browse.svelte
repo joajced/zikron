@@ -4,6 +4,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
+  import Dropdown from './Dropdown.svelte';
   import { encodeIntegerId, readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
   import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false, reviewEditId, onReviewEditDone }: {
@@ -1258,7 +1259,7 @@
     <form id="browse-change-deck-form" class="form-stack" onsubmit={event => { event.preventDefault(); void moveCard(); }}>
       {#if moveDecks.length}
         <p>Current deck: <bdi>{moveDecks.find(deck => deck.id === selected?.deckId)?.name}</bdi></p>
-        <SelectOutlined label="Destination deck" width="100%" options={moveDecks.map(deck => ({text: deck.name, value: deck.id}))}
+        <Dropdown label="Destination deck" options={moveDecks.map(deck => ({text: deck.name, value: deck.id}))}
           bind:value={destinationDeckId} disabled={busy}/>
       {:else if busy}
         <p role="status">Loading decks…</p>
