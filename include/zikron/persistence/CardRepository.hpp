@@ -38,6 +38,7 @@ public:
 
   std::map<std::int64_t, review::ReviewCounts> countCardsForReview(TimestampSecs dueBefore, std::optional<std::int64_t> deckId = std::nullopt);
   cards::CardPage browseCards(const cards::BrowseQuery& query);
+  bool moveCard(const Uuid& id, std::int64_t deckId, TimestampSecs modifiedAt, const SqliteTransaction& transaction);
   bool deleteCard(const Uuid& id);
   std::vector<Uuid> findMatchingCardIds(const cards::BrowseQuery& query, const std::set<Uuid>& excludedIds);
   std::int64_t deleteCards(const std::vector<Uuid>& ids);

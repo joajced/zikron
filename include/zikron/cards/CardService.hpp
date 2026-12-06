@@ -36,6 +36,7 @@ public:
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);
   std::vector<Card> getCardsByTemplateId(std::int64_t templateId);
   // Replaces both collections; omitted entries are removed.
+  Card moveCard(const Uuid& id, std::int64_t deckId);
   Card updateCardContent(const Uuid& cardId, std::map<Uuid, std::string> fields,
                          std::set<std::string> tags);
 

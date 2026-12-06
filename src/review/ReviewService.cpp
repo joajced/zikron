@@ -104,10 +104,14 @@ std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& car
 }
 
 ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade,
-                                             const std::optional<ReviewPrecondition> precondition) const {
+                                             const std::optional<ReviewPrecondition> precondition,
+                                             const std::optional<std::int64_t> expectedDeckId) const {
   auto transaction{database_.beginTransaction()};
   cards::Card card{cardService_.getCardById(cardId)};
 
+  if (expectedDeckId && *expectedDeckId != card.getDeckId()) {
+    throw StaleReviewError{"This card moved to another deck. Refresh to continue."};
+  }
   const auto lastReviewDate = card.getLastReviewDate();
   if (precondition && (precondition->lastReviewDate != lastReviewDate
                        || (lastReviewDate && reviewDate <= *lastReviewDate))) {

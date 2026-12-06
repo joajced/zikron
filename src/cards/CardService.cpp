@@ -145,6 +145,20 @@ std::vector<Card> CardService::getCardsByTemplateId(std::int64_t templateId) {
   return repository_.findCardsByTemplateId(templateId);
 }
 
+Card CardService::moveCard(const Uuid& id, std::int64_t deckId) {
+  if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
+  auto transaction = repository_.beginTransaction();
+  auto card = getCardById(id);
+  if (card.getDeckId() != deckId) {
+    const auto modifiedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    if (!repository_.moveCard(id, deckId, modifiedAt, transaction)) throw std::out_of_range{"Deck does not exist"};
+    card.setDeckId(deckId);
+    card.setDateModified(modifiedAt);
+  }
+  transaction.commit();
+  return card;
+}
+
 Card CardService::updateCardContent(const Uuid& cardId, std::map<Uuid, std::string> fields,
                                     std::set<std::string> tags) {
   auto card = getCardById(cardId);

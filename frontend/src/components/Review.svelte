@@ -7,7 +7,7 @@
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import CsvImportDialog from './CsvImportDialog.svelte';
-  import { request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
+  import { encodeIntegerId, request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
 
   let { active = true, onEditCard }: { active?: boolean; onEditCard: (id: string) => void } = $props();
   type Session = {
@@ -281,9 +281,10 @@
     studyMenuOpen = false;
     submittingReview = true;
     try {
-      const result = await request<ScheduledReview>('/api/reviews', {
-        cardId: currentCard.id, grade: rating.grade, expectedLastReviewDate: currentCard.lastReviewDate
-      });
+      const body = `{"cardId":${JSON.stringify(currentCard.id)},"grade":${rating.grade}`
+        + `,"expectedLastReviewDate":${JSON.stringify(currentCard.lastReviewDate)}`
+        + `,"expectedDeckId":${encodeIntegerId(currentSession.deck.id)}}`;
+      const result = await request<ScheduledReview>('/api/reviews', undefined, 'POST', undefined, body);
       if (result.completedPhase === 0) currentSession.completedNew++;
       else if (result.completedPhase === 2) currentSession.completedDue++;
       currentSession.card = null;

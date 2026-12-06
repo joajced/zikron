@@ -323,6 +323,13 @@ void ApiController::editCard(const drogon::HttpRequestPtr& request, Callback&& c
   });
 }
 
+void ApiController::moveCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id = std::move(id), body = requestBody(request)] {
+    requireObject(body);
+    return toJson(cardService_.moveCard(Uuid::fromString(id), readId(body, "deckId")));
+  });
+}
+
 void ApiController::deleteCard(const drogon::HttpRequestPtr&, Callback&& callback, std::string id) const {
   enqueue(std::move(callback), drogon::k204NoContent, [this, id = std::move(id)] {
     cardService_.deleteCard(Uuid::fromString(id));
@@ -779,7 +786,10 @@ void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback
     const auto grade{static_cast<review::Grade>(body["grade"].asInt())};
     const auto reviewDate{std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())};
 
-    const auto outcome = reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade, precondition);
+    const auto expectedDeckId = body.isMember("expectedDeckId")
+      ? std::optional{readId(body, "expectedDeckId")} : std::nullopt;
+    const auto outcome = reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade,
+                                                    precondition, expectedDeckId);
     auto result = toJson(outcome);
     result["completedPhase"] = outcome.completedPhase ? Json::Value{static_cast<Json::Int>(*outcome.completedPhase)} : Json::Value{};
     return result;

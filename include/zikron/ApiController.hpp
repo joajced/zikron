@@ -31,6 +31,7 @@ public:
 
   ADD_METHOD_TO(ApiController::getCard,          "/api/cards/{id}", drogon::Get);
   ADD_METHOD_TO(ApiController::editCard,         "/api/cards/{id}", drogon::Put);
+  ADD_METHOD_TO(ApiController::moveCard,         "/api/cards/{id}/deck", drogon::Patch);
   ADD_METHOD_TO(ApiController::deleteCard,       "/api/cards/{id}", drogon::Delete);
   ADD_METHOD_TO(ApiController::getCardIntervals, "/api/cards/{id}/intervals", drogon::Get);
 
@@ -101,6 +102,7 @@ public:
   void createCard(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
   void editCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
+  void moveCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
   void deleteCard(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
   void getCardIntervals(const drogon::HttpRequestPtr& request, Callback&& callback, std::string id) const;
   void prepareCardDeletion(const drogon::HttpRequestPtr& request, Callback&& callback) const;

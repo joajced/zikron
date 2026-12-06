@@ -28,6 +28,11 @@ export type Template = {
   builtIn: boolean; revision: string;
 };
 
+export function encodeIntegerId(id: string): string {
+  if (!/^[1-9]\d*$/.test(id)) throw new Error('Expected a positive integer ID.');
+  return id;
+}
+
 export async function request<T>(path: string, body?: unknown, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST', signal?: AbortSignal, rawBody?: string): Promise<T> {
   const options: RequestInit = {
     method: body === undefined && rawBody === undefined && method === 'POST' ? 'GET' : method,

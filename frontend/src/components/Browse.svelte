@@ -4,7 +4,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { materialIcon } from '../lib/materialIcons';
   import Icon from './Icon.svelte';
-  import { readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
+  import { encodeIntegerId, readStored, request, writeStored, type Card, type Template, type Deck } from '../lib/api';
   import { sanitize, createCard, cardPresentation } from '../lib/cardContent';
   let { active = false, reviewEditId, onReviewEditDone }: {
     active?: boolean; reviewEditId?: string; onReviewEditDone?: () => void;
@@ -164,15 +164,16 @@
   const compactEditor = $derived(viewportWidth !== undefined && viewportWidth <= 1000);
   let keyboardInset = $state(0);
   let cardListPosition = { top: 0, left: 0 };
-  let modal = $state<'preview' | 'delete' | 'add' | 'bulk-delete' | 'bulk-tags' | null>(null), revealed = $state(false);
+  let modal = $state<'preview' | 'delete' | 'add' | 'bulk-delete' | 'bulk-tags' | 'change-deck' | null>(null), revealed = $state(false);
   let addDeck = $state('1'), addType = $state('1'), addFields = $state<Record<string,string>>({});
   let addTags = $state(''), newTag = $state('');
+  let moveDecks = $state<Deck[]>([]), destinationDeckId = $state('');
   let dialogOpen = $state(false);
   let cardMenu = $state<HTMLDivElement>();
   let bulkDeletion = $state<{ token: string; count: number } | null>(null);
   let bulkTags = $state('');
   const dialogTitle = $derived(modal === 'bulk-delete' ? `Delete ${bulkDeletion?.count.toLocaleString()} ${bulkDeletion?.count === 1 ? 'card' : 'cards'}?`
-    : modal === 'bulk-tags' ? 'Add tags' : modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : 'Preview');
+    : modal === 'change-deck' ? 'Change deck' : modal === 'bulk-tags' ? 'Add tags' : modal === 'delete' ? 'Delete card?' : modal === 'add' ? 'Add card' : 'Preview');
   let listVersion = 0, detailVersion = 0;
   let listController: AbortController | undefined, detailController: AbortController | undefined;
   let listScroll = $state<HTMLDivElement>();
@@ -453,7 +454,8 @@
     return true;
   }
   async function choices() {
-    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks?includeEmptyDefault=false'),
+    const includeEmptyDefault = filter.kind === 'deckId' && filter.value === '1';
+    [decks, types, tags] = await Promise.all([request<Deck[]>('/api/decks?includeEmptyDefault=' + includeEmptyDefault),
       request<Template[]>('/api/templates'), request<string[]>('/api/tags')]);
     if ((filter.kind === 'deckId' && !decks.some(deck => deck.id === filter.value))
         || (filter.kind === 'templateId' && !types.some(type => type.id === filter.value))) {
@@ -725,6 +727,37 @@
     await tick();
     if (kind === 'delete' || kind === 'bulk-delete') document.getElementById('cancel-card-delete')?.focus();
     if (kind === 'preview') document.getElementById('preview-action')?.focus();
+  }
+  async function openChangeDeck() {
+    closeCardMenu();
+    if (!selected || !canLeave()) return;
+    destinationDeckId = selected.deckId;
+    moveDecks = [];
+    busy = true;
+    try {
+      await open('change-deck');
+      moveDecks = await request<Deck[]>('/api/decks');
+    } catch (e) { error = message(e); }
+    finally { busy = false; }
+  }
+  async function moveCard() {
+    const destination = moveDecks.find(deck => deck.id === destinationDeckId);
+    if (!selected || !destination || selected.deckId === destination.id || !canLeave()) return;
+    const index = Math.max(0, rows.findIndex(row => row.id === selectedId));
+    busy = true; error = '';
+    try {
+      const body = `{"deckId":${encodeIntegerId(destination.id)}}`;
+      const card = await request<Card>('/api/cards/' + selected.id + '/deck', undefined, 'PATCH', undefined, body);
+      selected = card;
+      window.dispatchEvent(new CustomEvent('zikron-card-updated', { detail: card }));
+      dialogOpen = false;
+      snackbar('Card moved to ' + destination.name + '.', undefined, true);
+      const prefer = matchesFilter(card) ? card.id : '';
+      if (!prefer) selectOnly();
+      await refreshBrowse(prefer, index, false);
+      await revealSelected();
+    } catch (e) { error = message(e); }
+    finally { busy = false; }
   }
   async function prepareBulkDeletion() {
     if (selectionCount < 2 || loading || !canLeave()) return;
@@ -1155,7 +1188,7 @@
               onbeforetoggle={event => { if (event.newState === 'open') event.currentTarget.style.visibility = 'hidden'; }}
               ontoggle={positionCardMenu}>
               <Menu>
-                <MenuItem icon={materialIcon('cards_stack')} disabled onclick={() => {}}>Change deck</MenuItem>
+                <MenuItem icon={materialIcon('cards_stack')} disabled={!selected || busy || dirty} onclick={openChangeDeck}>Change deck</MenuItem>
                 <MenuItem icon={materialIcon('calendar_clock')} disabled onclick={() => {}}>Schedule manually</MenuItem>
                 <MenuItem icon={materialIcon('school')} disabled onclick={() => {}}>Grade now</MenuItem>
                 <div class="danger-menu-item">
@@ -1221,6 +1254,16 @@
   {#if modal === 'delete'}<p>Delete “{selected?.sortField || 'Untitled card'}”? This permanently removes the card.</p>
   {:else if modal === 'bulk-delete'}
     <p>This permanently removes the selected cards and their review history.</p>
+  {:else if modal === 'change-deck' && selected}
+    <form id="browse-change-deck-form" class="form-stack" onsubmit={event => { event.preventDefault(); void moveCard(); }}>
+      {#if moveDecks.length}
+        <p>Current deck: <bdi>{moveDecks.find(deck => deck.id === selected?.deckId)?.name}</bdi></p>
+        <SelectOutlined label="Destination deck" width="100%" options={moveDecks.map(deck => ({text: deck.name, value: deck.id}))}
+          bind:value={destinationDeckId} disabled={busy}/>
+      {:else if busy}
+        <p role="status">Loading decks…</p>
+      {/if}
+    </form>
   {:else if modal === 'bulk-tags'}
     <form id="browse-bulk-tags-form" class="form-stack" onsubmit={e => { e.preventDefault(); void addTagsToSelection(); }}>
       <p>Add tags to {selectionCount.toLocaleString()} selected cards.</p>
@@ -1253,6 +1296,9 @@
       <Button type="button" style="--m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error)" disabled={busy} onclick={remove}>Delete</Button>
     {:else if modal === 'bulk-delete'}
       <Button type="button" style="--m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error)" disabled={busy} onclick={deleteSelection}>Delete</Button>
+    {:else if modal === 'change-deck'}
+      <Button type="submit" form="browse-change-deck-form"
+        disabled={busy || !moveDecks.some(deck => deck.id === destinationDeckId) || destinationDeckId === selected?.deckId}>Move card</Button>
     {:else if modal === 'bulk-tags'}
       <Button type="submit" form="browse-bulk-tags-form" disabled={busy || !bulkTags.split(',').some(tag => tag.trim())}>Add tags</Button>
     {:else if modal === 'preview'}

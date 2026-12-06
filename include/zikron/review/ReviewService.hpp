@@ -45,7 +45,8 @@ public:
   std::optional<cards::Card> getNextCard(std::int64_t deckId, TimestampSecs now) const;
   std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, TimestampSecs reviewDate) const;
   ScheduledReview submitReview(const Uuid& cardId, TimestampSecs reviewDate, Grade grade,
-                               std::optional<ReviewPrecondition> precondition = std::nullopt) const;
+                               std::optional<ReviewPrecondition> precondition = std::nullopt,
+                               std::optional<std::int64_t> expectedDeckId = std::nullopt) const;
 
 private:
   std::array<ScheduledReview, 4> calculateOutcomes(const cards::Card& card, TimestampSecs reviewDate) const;
