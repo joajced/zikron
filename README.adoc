@@ -21,6 +21,17 @@ Open http://localhost:8080 in your browser. In CLion, use the local Linux toolch
 
 The build bundles the frontend into `frontend-dist` beside the executable. Keep the two together when copying a build to another machine.
 
+== Seed dummy review cards
+
+Start Zikron once to initialize `data/zikron.sqlite3`. Then run this from the project directory with Python 3:
+
+[source,bash]
+----
+python3 scripts/reset_dummy_cards.py
+----
+
+The first run adds 60 new cards to the Default deck. Run the same command again to recreate those 60 cards as new, so you can review them again. This resets any reviews recorded for the dummy cards and preserves other cards, review history, and deck options. The script uses the built-in Basic template with its standard two-field layout.
+
 == Tests
 
 [source,bash]
