@@ -1,27 +1,41 @@
-#include <json/json.h>
+#include <utf8proc.h>
 #include <zikron/decks/Deck.hpp>
-#include "EmojiManifest.hpp"
 
 using Clock = std::chrono::system_clock;
 
 namespace zikron::decks {
 namespace {
 
-const Json::Value& supportedEmojis() {
-  static const auto manifest = [] {
-    Json::Value value;
-    Json::Reader reader;
-    if (!reader.parse(emojiManifest, value) || !value.isObject()) {
-      throw std::runtime_error{"Invalid bundled emoji catalogue"};
+constexpr std::size_t maxIconCodePoints = 10;
+
+bool isSingleVisibleGrapheme(std::string_view text) {
+  if (text.size() > 4 * maxIconCodePoints) return false;
+
+  utf8proc_int32_t previous{};
+  utf8proc_int32_t graphemeState{};
+  std::size_t codePointCount{};
+  bool hasVisibleCharacter = false;
+  while (!text.empty()) {
+    utf8proc_int32_t current{};
+    const auto length = utf8proc_iterate(
+      reinterpret_cast<const utf8proc_uint8_t*>(text.data()),
+      static_cast<utf8proc_ssize_t>(text.size()), &current);
+    if (length <= 0 || current == 0 || ++codePointCount > maxIconCodePoints) return false;
+    if (codePointCount > 1 && utf8proc_grapheme_break_stateful(previous, current, &graphemeState)) {
+      return false;
     }
-    return value;
-  }();
-  return manifest;
+
+    hasVisibleCharacter = hasVisibleCharacter ||
+      (utf8proc_charwidth(current) > 0 && utf8proc_category(current) != UTF8PROC_CATEGORY_ZS);
+    previous = current;
+    text.remove_prefix(static_cast<std::size_t>(length));
+  }
+  return hasVisibleCharacter;
 }
 
 std::string validateIcon(std::string icon) {
-  if (!icon.empty() && !supportedEmojis().isMember(icon)) {
-    throw std::invalid_argument{"Deck icon must be a single supported emoji of at most 10 code points"};
+  if (!icon.empty() && !isSingleVisibleGrapheme(icon)) {
+    throw std::invalid_argument{"Enter a single visible character or emoji of at most 10 Unicode code points."};
   }
   return icon;
 }

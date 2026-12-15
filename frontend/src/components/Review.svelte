@@ -13,9 +13,7 @@
   } from 'm3-svelte';
   import { materialIcon } from '../lib/materialIcons';
   import { sanitize, cardPresentation } from '../lib/cardContent';
-  import { isValidDeckIcon } from '../lib/emoji';
   import Icon from './Icon.svelte';
-  import Emoji from './Emoji.svelte';
   import CsvImportDialog from './CsvImportDialog.svelte';
   import {
     encodeIntegerId,
@@ -110,7 +108,7 @@
   let modal = $state<DeckDialog | null>(null);
   let selectedDeck = $state<Deck | null>(null);
   let name = $state('');
-  let emoji = $state('');
+  let deckIcon = $state('');
   let formError = $state('');
   let saving = $state(false);
   let options = $state<DeckOptionsGroup | null>(null);
@@ -630,7 +628,7 @@
     studyMenuOpen = false;
     selectedDeck = deck;
     name = kind === 'edit' ? (deck?.name ?? '') : '';
-    emoji = deck?.icon ?? '';
+    deckIcon = deck?.icon ?? '';
     formError = '';
     modal = kind;
     options = null;
@@ -677,17 +675,15 @@
     try {
       if (modal === 'deck') {
         if (!name.trim()) throw new Error('Enter a deck name.');
-        if (!isValidDeckIcon(emoji)) throw new Error('Enter a single emoji.');
-        const deck = await request<Deck>('/api/decks', { name: name.trim(), icon: emoji });
+        const deck = await request<Deck>('/api/decks', { name: name.trim(), icon: deckIcon });
         decks = [...decks, deck];
         snackbar('Deck created.', undefined, true);
       } else if (modal === 'edit' && selectedDeck) {
         const updatedName = name.trim();
         if (!updatedName) throw new Error('Enter a deck name.');
-        if (!isValidDeckIcon(emoji)) throw new Error('Enter a single emoji.');
         const changes: Partial<Pick<Deck, 'name' | 'icon'>> = {};
         if (updatedName !== selectedDeck.name) changes.name = updatedName;
-        if (emoji !== selectedDeck.icon) changes.icon = emoji;
+        if (deckIcon !== selectedDeck.icon) changes.icon = deckIcon;
         if (Object.keys(changes).length) {
           const deck = await request<Deck>('/api/decks/' + selectedDeck.id, changes, 'PATCH');
           decks = decks.map(item => (item.id === deck.id ? deck : item));
@@ -1042,8 +1038,12 @@
           {#each orderedDecks as deck (deck.id)}
             <div class="deck-grid deck-row" role="row">
               <div class="deck-name" role="cell">
-                <span class="deck-icon">
-                  {#if deck.icon}<Emoji value={deck.icon} />{:else}<Icon name="cards_stack" />{/if}
+                <span class="deck-icon" aria-hidden="true">
+                  {#if deck.icon}
+                    {deck.icon}
+                  {:else}
+                    <Icon name="cards_stack" />
+                  {/if}
                 </span>
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
@@ -1119,10 +1119,12 @@
   <section class="study-panel" aria-label={'Study ' + session.deck.name}>
     <header class="study-header">
       <h2 class="deck-name study-deck-name">
-        <span class="study-deck-icon">
-          {#if session.deck.icon}<Emoji value={session.deck.icon} />{:else}<Icon
-              name="cards_stack"
-            />{/if}
+        <span class="study-deck-icon" aria-hidden="true">
+          {#if session.deck.icon}
+            {session.deck.icon}
+          {:else}
+            <Icon name="cards_stack" />
+          {/if}
         </span>
         <bdi class="deck-title">{session.deck.name}</bdi>
       </h2>
@@ -1386,17 +1388,17 @@
       </p>
     {/if}
     {#if modal === 'deck' || modal === 'edit'}
-      <div class="emoji-input">
+      <div class="deck-icon-input">
         <TextFieldOutlined
-          label="Emoji icon (optional)"
-          bind:value={emoji}
+          label="Deck icon (optional)"
+          bind:value={deckIcon}
           autocomplete="off"
           disabled={saving}
         />
         <Button
           variant="text"
           onclick={() => {
-            emoji = '';
+            deckIcon = '';
           }}
           disabled={saving}>Remove</Button
         >

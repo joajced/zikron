@@ -437,6 +437,8 @@ main:focus {
   align-items: center;
   justify-content: center;
   color: var(--m3c-on-surface-variant);
+  font-size: 24px;
+  line-height: 1;
 }
 
 .deck-count {
@@ -812,7 +814,7 @@ dialog#browse-dialog {
   }
 }
 
-.emoji-input {
+.deck-icon-input {
   display: flex;
   align-items: center;
   gap: 12px;

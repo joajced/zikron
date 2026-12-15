@@ -232,17 +232,19 @@ TEST_F(DeckRepositoryTest, PersistsIconsAndSupportsPartialEdits) {
   EXPECT_TRUE(repository_->findDeckById(id)->getIcon().empty());
 }
 
-TEST_F(DeckRepositoryTest, ValidatesOneSupportedEmojiWithAtMostTenCodePoints) {
+TEST_F(DeckRepositoryTest, ValidatesOneVisibleGraphemeWithAtMostTenCodePoints) {
   zikron::decks::DeckService service{*repository_};
   const std::string longest = "🧑🏻‍❤️‍💋‍🧑🏼";
-  const std::vector<std::string> accepted{"", "📚", "🇮🇱", "👍🏽", "👨‍👩‍👧‍👦", "❤️", "❤", "1️⃣", longest};
+  const std::vector<std::string> accepted{
+    "", "📚", "🇩🇪", "🇹🇷", "🇮🇱", "👍🏽", "👨‍👩‍👧‍👦", "❤️", "❤", "1️⃣", longest, "A", "A\u0301"
+  };
   for (const auto& icon : accepted) {
-    const auto deck = service.createDeck("Emoji", icon);
+    const auto deck = service.createDeck("Icon", icon);
     EXPECT_EQ(repository_->findDeckById(deck.getId())->getIcon(), icon);
   }
   const std::vector<std::string> rejected{
-    "text", "1", "#", "😀😀", "🇩", "😀 text", " 😀", "😀 ",
-    longest + "😀", "\xC0\xAF", std::string{"😀\0", 5}, "\xED\xA0\x80", "🏽"
+    "text", "😀😀", "😀 text", " 😀", "😀 ", " ", "\u00A0", "\u200B", "\u0301", "\r\n",
+    longest + "\uFE0F", "\xC0\xAF", std::string{"😀\0", 5}, "\xED\xA0\x80"
   };
   for (const auto& icon : rejected) {
     EXPECT_THROW(service.createDeck("Invalid", icon), std::invalid_argument);
