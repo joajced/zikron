@@ -18,7 +18,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_MODULE_STD ON)
 
 if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
-  message(FATAL_ERROR "C++23 import std is unavailable. Use the WSL Clang 19/libc++ presets.")
+  message(FATAL_ERROR "C++23 import std is unavailable. Use a matching Clang and libc++ toolchain with the standard library module sources installed.")
 endif()
 
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
