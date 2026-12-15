@@ -3,7 +3,9 @@
 
 #include <zikron/cards/CardService.hpp>
 #include <zikron/cards/TemplateService.hpp>
+#include <zikron/decks/DeckService.hpp>
 #include <zikron/persistence/CardRepository.hpp>
+#include <zikron/persistence/DeckRepository.hpp>
 #include <zikron/persistence/TemplateRepository.hpp>
 #include <zikron/persistence/SqliteDatabase.hpp>
 
@@ -810,6 +812,73 @@ TEST_F(CardRepositoryTest, BrowseSortsMemoryValuesAcrossPagesWithMissingValuesLa
       EXPECT_EQ(second.items[2].id, unrated.getId());
       EXPECT_FALSE(second.items[2].memoryState);
     }
+  }
+}
+
+TEST_F(CardRepositoryTest, BrowseSortFieldGroupsCaseVariantsAcrossPages) {
+  zikron::persistence::TemplateRepository templates{*database_};
+  zikron::cards::CardService service{*repository_, templates};
+  const auto front = templates.findTemplateById(1)->getFieldDefinitions().front().id;
+  for (int i = 0; i < 46; ++i) {
+    service.createCard(1, 1, {{front, "armut"}}, {});
+  }
+  for (const auto* text : {"deniz", "Dünya Kupası", "Umit", "üzüm"}) {
+    service.createCard(1, 1, {{front, text}}, {});
+  }
+  const auto uppercase = service.createCard(1, 1, {{front, "Ümit"}}, {}).getId();
+  const auto lowercase = service.createCard(1, 1, {{front, "ümit"}}, {}).getId();
+
+  auto removeBrowseText = database_->prepare("DELETE FROM card_browse_text WHERE card_id=?1");
+  removeBrowseText.bindText(1, lowercase.toString());
+  removeBrowseText.execute();
+
+  const auto first = service.browseCards({});
+  const auto second = service.browseCards({.page = 1});
+  ASSERT_EQ(first.total, 52);
+  ASSERT_EQ(first.items.size(), 50);
+  ASSERT_EQ(second.items.size(), 2);
+  EXPECT_EQ(first.items[46].sortField, "deniz");
+  EXPECT_EQ(first.items[47].sortField, "Dünya Kupası");
+  EXPECT_EQ(first.items[48].sortField, "Umit");
+  EXPECT_EQ(first.items.back().id, std::min(uppercase, lowercase));
+  EXPECT_EQ(second.items.front().id, std::max(uppercase, lowercase));
+  EXPECT_EQ(first.items.back().sortField, uppercase < lowercase ? "Ümit" : "ümit");
+  EXPECT_EQ(second.items.front().sortField, uppercase < lowercase ? "ümit" : "Ümit");
+  EXPECT_EQ(second.items.back().sortField, "üzüm");
+
+  const auto descending = service.browseCards({.descending = true});
+  ASSERT_EQ(descending.items.size(), 50);
+  EXPECT_EQ(descending.items[0].sortField, "üzüm");
+  EXPECT_EQ(descending.items[1].id, first.items.back().id);
+  EXPECT_EQ(descending.items[2].id, second.items.front().id);
+}
+
+TEST_F(CardRepositoryTest, BrowseDeckAndTemplateNamesGroupUnicodeCaseVariants) {
+  zikron::persistence::DeckRepository deckRepository{*database_};
+  zikron::decks::DeckService decks{deckRepository};
+  zikron::persistence::TemplateRepository templates{*database_};
+  zikron::cards::TemplateService templateService{templates};
+  zikron::cards::CardService service{*repository_, templates};
+
+  const auto createCard = [&](const std::string& name) {
+    const auto deck = decks.createDeck(name);
+    const auto type = templateService.createTemplate(name, {"Front"});
+    const auto field = type.getFieldDefinitions().front().id;
+    return service.createCard(deck.getId(), type.getId(), {{field, "card"}}, {}).getId();
+  };
+  const auto accented = createCard("Ümit");
+  const auto other = createCard("üzüm");
+  const auto lower = createCard("ümit");
+  const auto plain = createCard("Umit");
+
+  for (const auto* column : {"deckName", "templateName"}) {
+    SCOPED_TRACE(column);
+    const auto page = service.browseCards({.sort = column});
+    ASSERT_EQ(page.items.size(), 4);
+    EXPECT_EQ(page.items[0].id, plain);
+    EXPECT_EQ(page.items[1].id, std::min(accented, lower));
+    EXPECT_EQ(page.items[2].id, std::max(accented, lower));
+    EXPECT_EQ(page.items[3].id, other);
   }
 }
 

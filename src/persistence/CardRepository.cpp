@@ -351,12 +351,12 @@ cards::CardPage CardRepository::browseCards(const cards::BrowseQuery& query) {
     bool missingLast{false};
   };
   static const std::map<std::string_view, SortColumn> columns{
-    {"sortField", {"cards.sort_field"}},
+    {"sortField", {"COALESCE(card_browse_text.search_sort_field, browse_casefold(cards.sort_field))"}},
     {"dueDate", {"cards.due_date"}},
     {"dateModified", {"cards.date_modified"}},
     {"id", {"cards.id"}},
-    {"deckName", {"decks.name COLLATE NOCASE"}},
-    {"templateName", {"templates.name COLLATE NOCASE"}},
+    {"deckName", {"browse_casefold(decks.name)"}},
+    {"templateName", {"browse_casefold(templates.name)"}},
     {"dateCreated", {"cards.date_created"}},
     {"reviewPhase", {"cards.review_phase"}},
     {"learningStep", {"cards.learning_step", true}},
