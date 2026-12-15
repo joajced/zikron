@@ -200,9 +200,9 @@ Send JSON bodies with `Content-Type: application/json`.
 
 Deck responses contain `id`, `name`, and `icon`.
 `GET /api/decks?includeEmptyDefault=false` omits the empty Default deck (ID 1) when another deck exists.
-The icon is an empty string for the default deck glyph or a single emoji of up to 10 Unicode code points supported by Noto Emoji 2.051 and Unicode 17.0.
+The icon is an empty string for the default deck glyph or one visible Unicode grapheme of up to 10 code points, such as a flag or an emoji with a skin tone. The browser renders it as text using the device's fonts.
 On creation, omitting `icon` selects the default glyph. On `PATCH /api/decks/{id}`, omitted properties retain their current values; send `icon: ""` to remove an icon.
-Invalid emoji sequences, non-string properties, and edits without a name or icon return HTTP 400.
+Invalid icon values, non-string properties, and edits without a name or icon return HTTP 400.
 
 Deck and template IDs are positive database-assigned integers. Card and field IDs are UUID strings.
 Field contents are HTML values in an object keyed by field UUID.
@@ -213,7 +213,9 @@ The optional `search` parameter matches a literal, case-insensitive phrase in th
 Combine it with one sidebar filter. Bulk selections expressed as filters use the same `search` parameter in the filter object.
 Use one optional filter: `deckId`, `templateId`, `tag`, `untagged=true` for cards with no tags, or `reviewPhase` (0 through 2).
 The `sort` parameter accepts `sortField`, `dueDate`, `dateModified`, `id`, `deckName`, `templateName`, `dateCreated`, `reviewPhase`, `learningStep`, `lastReviewDate`, `longStability`, `shortStability`, or `difficulty`.
-The `direction` parameter accepts `asc` or `desc`. Sorting applies to the full result set before pagination. Missing stability and difficulty values appear last in either direction.
+The `direction` parameter accepts `asc` or `desc`. Sorting applies to the full result set before pagination.
+Sort Field, Deck, and Template use Unicode case-insensitive ordering and preserve accent distinctions.
+Missing stability and difficulty values appear last in either direction.
 
 Rows include every sortable property plus `question`, `answer`, and `tags`. Question summarizes the configured front fields in definition order, or the first field when the front is unspecified. The three FSRS values are numbers or null. Full card fields are available from the individual card endpoint.
 Timestamps are Unix seconds; a missing due date is null.

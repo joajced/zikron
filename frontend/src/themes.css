@@ -55,7 +55,11 @@
   --m3v-bottom-offset: env(safe-area-inset-bottom, 0px);
 
   --m3c-primary-container-subtle: color-mix(in srgb, var(--m3c-primary) 12%, var(--m3c-surface));
-  --m3c-secondary-container-subtle: color-mix(in srgb, var(--m3c-secondary) 12%, var(--m3c-surface));
+  --m3c-secondary-container-subtle: color-mix(
+    in srgb,
+    var(--m3c-secondary) 12%,
+    var(--m3c-surface)
+  );
   --m3c-tertiary-container-subtle: color-mix(in srgb, var(--m3c-tertiary) 12%, var(--m3c-surface));
   --m3c-error-container-subtle: color-mix(in srgb, var(--m3c-error) 12%, var(--m3c-surface));
   --m3c-on-primary-container-subtle: var(--m3c-primary);
@@ -69,8 +73,12 @@
   --activity-3: color-mix(in srgb, var(--m3c-primary) 75%, var(--activity-0));
   --activity-4: var(--m3c-primary);
 }
-:root[data-theme='light'] { color-scheme: light; }
-:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
 
 /* Standard Material component density. */
 @function --m3-density(--size) {

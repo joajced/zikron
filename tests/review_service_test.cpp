@@ -805,6 +805,72 @@ TEST_F(ReviewServiceTest, RejectsStaleSubmissionsBeforeAnyWrite) {
   EXPECT_EQ(repository->findCardById(card.getId())->getDueDate(), second.dueDate);
 }
 
+TEST_F(ReviewServiceTest, BatchReservesDailySlotsAndRetainsEligibleDisplayedCard) {
+  const auto due = scheduledCard(ReviewPhase::Review, now, now - hours{25});
+  const auto learning = scheduledCard(ReviewPhase::Learning, now, now - minutes{10});
+  deckService->editDeckOptions(1, 2, 1);
+  auto batch = service->getReviewBatch(1, now, 11);
+  ASSERT_EQ(batch.size(), 2);
+  EXPECT_EQ(batch[0].getId(), learning);
+  EXPECT_EQ(batch[1].getId(), due);
+
+  batch = service->getReviewBatch(1, now, 11, due);
+  ASSERT_EQ(batch.size(), 2);
+  EXPECT_EQ(batch[0].getId(), due);
+  EXPECT_EQ(batch[1].getId(), learning);
+  service->submitReview(due, now, Grade::Easy);
+  batch = service->getReviewBatch(1, now, 11, learning);
+  ASSERT_EQ(batch.size(), 1);
+  EXPECT_EQ(batch[0].getId(), learning);
+}
+
+TEST_F(ReviewServiceTest, BatchKeepsLearningCardsAfterSpendingTheReviewBudget) {
+  deckService->editDeckOptions(1, 0, 1);
+  const auto displayed = scheduledCard(ReviewPhase::Review, now, now - hours{25});
+  for (int i = 0; i < 12; ++i) {
+    scheduledCard(ReviewPhase::Review, now - minutes{30}, now - hours{25});
+  }
+  const auto learning = scheduledCard(ReviewPhase::Learning, now, now - hours{25});
+  const auto batch = service->getReviewBatch(1, now, 11);
+  ASSERT_EQ(batch.size(), 2);
+  EXPECT_EQ(batch[1].getId(), learning);
+
+  const auto withDisplayed = service->getReviewBatch(1, now, 11, displayed);
+  ASSERT_EQ(withDisplayed.size(), 2);
+  EXPECT_EQ(withDisplayed[0].getId(), displayed);
+  EXPECT_EQ(withDisplayed[1].getId(), learning);
+}
+
+TEST_F(ReviewServiceTest, ReplayedReviewConfirmsExactlyOneSaveAcrossReopening) {
+  const auto id = Uuid::generateV4();
+  const ReviewPrecondition initial{std::nullopt};
+  const auto first = service->submitReview(card.getId(), now, Grade::Easy, initial, 1, id);
+  EXPECT_FALSE(first.replayed);
+  reopen();
+  const auto replay = service->submitReview(card.getId(), now + seconds{5}, Grade::Easy, initial, 1, id);
+  EXPECT_TRUE(replay.replayed);
+  EXPECT_EQ(replay.reviewDate, first.reviewDate);
+  EXPECT_EQ(replay.completedPhase, first.completedPhase);
+  EXPECT_EQ(historyCount(), 1);
+  EXPECT_EQ(cardService->getCardById(card.getId()).getDueDate(), first.dueDate);
+  EXPECT_THROW(service->submitReview(card.getId(), now + seconds{5}, Grade::Hard, initial, 1, id),
+               StaleReviewError);
+  EXPECT_EQ(historyCount(), 1);
+}
+
+TEST_F(ReviewServiceTest, KeyedSameSecondRepeatCanBeRetriedOnceTimeAdvances) {
+  service->submitReview(card.getId(), now, Grade::Again);
+  const auto next = service->getReviewBatch(1, now, 11);
+  ASSERT_EQ(next.size(), 1);
+  EXPECT_EQ(next.front().getId(), card.getId());
+  const auto id = Uuid::generateV4();
+  const ReviewPrecondition previous{now};
+  EXPECT_THROW(service->submitReview(card.getId(), now, Grade::Good, previous, 1, id), ReviewTooSoonError);
+  EXPECT_EQ(historyCount(), 1);
+  EXPECT_NO_THROW(service->submitReview(card.getId(), now + seconds{1}, Grade::Good, previous, 1, id));
+  EXPECT_EQ(historyCount(), 2);
+}
+
 TEST_F(ReviewServiceTest, CalculatesAllAnswersWithoutSaving) {
   const auto options = service->calculateIntervals(card.getId(), now);
   for (std::size_t i{0}; i < options.size(); ++i) {

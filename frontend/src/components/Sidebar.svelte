@@ -1,8 +1,12 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
 
-  let { active, height = $bindable(0) }: {
-    active: string; height?: number;
+  let {
+    active,
+    height = $bindable(0)
+  }: {
+    active: string;
+    height?: number;
   } = $props();
 
   const tabs = [
@@ -14,7 +18,10 @@
     { id: 'help', label: 'Help', icon: 'help' }
   ];
 
-  function navigateByKey(event: KeyboardEvent & {currentTarget: HTMLAnchorElement}, index: number) {
+  function navigateByKey(
+    event: KeyboardEvent & { currentTarget: HTMLAnchorElement },
+    index: number
+  ) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === ' ') {
       event.preventDefault();
@@ -48,19 +55,30 @@
 </script>
 
 <div class="app-navigation" bind:offsetHeight={height}>
-  <nav class="navigation-destinations" aria-label="Main navigation" style:--navigation-count={tabs.length}>
+  <nav
+    class="navigation-destinations"
+    aria-label="Main navigation"
+    style:--navigation-count={tabs.length}
+  >
     {#each tabs as tab, index (tab.id)}
       {@const selected = active === tab.id}
-      <a class="navigation-destination" href="#/{tab.id}" draggable={false}
-        aria-current={selected ? 'page' : undefined} onkeydown={event => navigateByKey(event, index)}>
-        <span class="navigation-icon m3-layer" class:strong-icon={selected && tab.icon === 'history'}>
+      <a
+        class="navigation-destination"
+        href="#/{tab.id}"
+        draggable={false}
+        aria-current={selected ? 'page' : undefined}
+        onkeydown={event => navigateByKey(event, index)}
+      >
+        <span
+          class="navigation-icon m3-layer"
+          class:strong-icon={selected && tab.icon === 'history'}
+        >
           <Icon name={tab.icon} filled={selected} />
         </span>
         <span class="navigation-label">{tab.label}</span>
       </a>
     {/each}
   </nav>
-
 </div>
 
 <style>
@@ -74,7 +92,9 @@
     padding-block-start: 24px;
     background: var(--m3c-surface-container);
     border-inline-end: 1px solid var(--m3c-outline-variant);
-    transition: background-color var(--m3-easing), border-color var(--m3-easing);
+    transition:
+      background-color var(--m3-easing),
+      border-color var(--m3-easing);
   }
 
   .navigation-destinations {
@@ -114,7 +134,8 @@
     border-radius: var(--m3-shape-full, 999px);
   }
 
-  .navigation-icon::before, .navigation-icon::after {
+  .navigation-icon::before,
+  .navigation-icon::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -127,7 +148,9 @@
     background: var(--m3c-primary-container);
     opacity: 0;
     transform: scaleX(0.35);
-    transition: transform var(--m3-easing-spatial), opacity var(--m3-easing-fast);
+    transition:
+      transform var(--m3-easing-spatial),
+      opacity var(--m3-easing-fast);
   }
 
   .navigation-icon::after {
@@ -137,27 +160,45 @@
   }
 
   @media (hover: hover) {
-    .navigation-destination:hover .navigation-icon::after { opacity: 0.08; }
+    .navigation-destination:hover .navigation-icon::after {
+      opacity: 0.08;
+    }
   }
 
   .navigation-destination:active .navigation-icon::after,
-  .navigation-destination:focus-visible .navigation-icon::after { opacity: 0.12; }
+  .navigation-destination:focus-visible .navigation-icon::after {
+    opacity: 0.12;
+  }
 
   .navigation-label {
     max-inline-size: 100%;
     overflow-wrap: anywhere;
-    font-size: .75rem;
+    font-size: 0.75rem;
     line-height: 1.35;
     font-weight: 500;
   }
 
-  .navigation-destination[aria-current="page"] .navigation-icon { color: var(--m3c-on-primary-container); }
-  .navigation-destination[aria-current="page"] .navigation-icon::before { opacity: 1; transform: scaleX(1); }
-  .navigation-destination[aria-current="page"] .navigation-label { color: var(--m3c-primary); font-weight: 600; }
-  .strong-icon :global(svg path) { stroke: currentColor; stroke-width: .8; stroke-linejoin: round; }
+  .navigation-destination[aria-current='page'] .navigation-icon {
+    color: var(--m3c-on-primary-container);
+  }
+  .navigation-destination[aria-current='page'] .navigation-icon::before {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  .navigation-destination[aria-current='page'] .navigation-label {
+    color: var(--m3c-primary);
+    font-weight: 600;
+  }
+  .strong-icon :global(svg path) {
+    stroke: currentColor;
+    stroke-width: 0.8;
+    stroke-linejoin: round;
+  }
 
   @media (max-height: 600px) {
-    .app-navigation { padding-block-start: 4px; }
+    .app-navigation {
+      padding-block-start: 4px;
+    }
   }
 
   @media (max-width: 600px) {

@@ -1,0 +1,38 @@
+= Build
+
+== Run locally
+
+On Linux, install CMake 4.3.x, Ninja, matching Clang and libc++ packages with C++23 module support, vcpkg, and Node.js 24 with npm. Run from the project directory:
+
+[source,bash]
+----
+cmake --preset debug
+cmake --build --preset debug --target zikron
+./build/debug/zikron
+----
+
+Open http://localhost:8080 in your browser.
+
+The build bundles the frontend into `frontend-dist` beside the executable. Keep the two together when copying a build to another machine.
+
+== Tests
+
+[source,bash]
+----
+cmake --build --preset debug --target zikron_tests
+ctest --preset debug
+----
+
+== Cross-build for ARM64 Linux
+
+On Fedora, install `llvm`, `lld`, `binutils`, `python3`, and `perl-core` alongside the native build tools. The setup script downloads the ARM64 sysroot into `build/arm64-linux-sdk`. The sysroot uses Ubuntu 24.04 ARM64 libraries and targets a glibc 2.39 baseline. The package is intended for AArch64 Linux systems with compatible glibc and runtime libraries.
+
+[source,bash]
+----
+bash scripts/setup-arm64-linux-toolchain.sh
+cmake --preset arm64-linux-release
+cmake --build --preset arm64-linux-release
+cmake --install build/arm64-linux-release
+----
+
+The executable and frontend assets are installed together in `build/arm64-linux-release/package`.

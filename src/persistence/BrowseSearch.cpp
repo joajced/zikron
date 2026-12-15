@@ -6,6 +6,18 @@
 namespace zikron::persistence::browse_search {
 namespace {
 
+std::string foldCase(std::string_view text) {
+  if (text.empty()) return {};
+  utf8proc_uint8_t* result{};
+  const auto length = utf8proc_map(reinterpret_cast<const utf8proc_uint8_t*>(text.data()),
+    static_cast<utf8proc_ssize_t>(text.size()), &result,
+    static_cast<utf8proc_option_t>(UTF8PROC_STABLE | UTF8PROC_COMPOSE | UTF8PROC_CASEFOLD));
+  const std::unique_ptr<utf8proc_uint8_t, decltype(&std::free)> allocated{result, std::free};
+  if (length == UTF8PROC_ERROR_NOMEM) throw std::bad_alloc{};
+  if (length < 0) throw std::invalid_argument{"Browse text must be valid UTF-8"};
+  return {reinterpret_cast<const char*>(allocated.get()), static_cast<std::size_t>(length)};
+}
+
 bool startsWithMark(std::string_view text) {
   if (text.empty()) return false;
   utf8proc_int32_t codePoint{};
@@ -38,25 +50,37 @@ void containsSql(sqlite3_context* context, int, sqlite3_value** arguments) {
     {reinterpret_cast<const char*>(phrase), static_cast<std::size_t>(sqlite3_value_bytes(arguments[1]))}));
 }
 
+void foldCaseSql(sqlite3_context* context, int, sqlite3_value** arguments) {
+  const auto* text = sqlite3_value_text(arguments[0]);
+  if (!text) {
+    sqlite3_result_error_nomem(context);
+    return;
+  }
+  try {
+    const auto key = foldCase(
+      {reinterpret_cast<const char*>(text), static_cast<std::size_t>(sqlite3_value_bytes(arguments[0]))});
+    sqlite3_result_text64(context, key.data(), key.size(), SQLITE_TRANSIENT, SQLITE_UTF8);
+  } catch (const std::bad_alloc&) {
+    sqlite3_result_error_nomem(context);
+  } catch (const std::invalid_argument&) {
+    // Keep imported text sortable even when it contains invalid UTF-8.
+    sqlite3_result_value(context, arguments[0]);
+  }
+}
+
 }
 
 void registerFunctions(sqlite3* connection) {
-  const int result = sqlite3_create_function_v2(connection, "browse_contains", 2,
+  int result = sqlite3_create_function_v2(connection, "browse_contains", 2,
     SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_DIRECTONLY, nullptr, containsSql, nullptr, nullptr, nullptr);
+  if (result != SQLITE_OK) throw SqliteError{result, sqlite3_errmsg(connection)};
+  result = sqlite3_create_function_v2(connection, "browse_casefold", 1,
+    SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_DIRECTONLY, nullptr, foldCaseSql, nullptr, nullptr, nullptr);
   if (result != SQLITE_OK) throw SqliteError{result, sqlite3_errmsg(connection)};
 }
 
 std::string normalize(std::string_view text) {
-  if (text.empty()) return {};
-  utf8proc_uint8_t* result{};
-  const auto length = utf8proc_map(reinterpret_cast<const utf8proc_uint8_t*>(text.data()),
-    static_cast<utf8proc_ssize_t>(text.size()), &result,
-    static_cast<utf8proc_option_t>(UTF8PROC_STABLE | UTF8PROC_COMPOSE | UTF8PROC_CASEFOLD));
-  const std::unique_ptr<utf8proc_uint8_t, decltype(&std::free)> allocated{result, std::free};
-  if (length == UTF8PROC_ERROR_NOMEM) throw std::bad_alloc{};
-  if (length < 0) throw std::invalid_argument{"Browse text must be valid UTF-8"};
-  return serialization::normalizeWhitespace(
-    {reinterpret_cast<const char*>(allocated.get()), static_cast<std::size_t>(length)});
+  return serialization::normalizeWhitespace(foldCase(text));
 }
 
 std::vector<Uuid> orderedFields(SqliteDatabase& database, std::int64_t templateId) {

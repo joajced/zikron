@@ -39,8 +39,13 @@ function records(text: string, separator: string, startLine: number): CsvRow[] {
     const character = text[i];
     if (quoted) {
       if (character === '"') {
-        if (text[i + 1] === '"') { cell += '"'; i++; }
-        else { quoted = false; closedQuote = true; }
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          quoted = false;
+          closedQuote = true;
+        }
       } else {
         cell += character;
         if (character === '\n') line++;
@@ -59,7 +64,8 @@ function records(text: string, separator: string, startLine: number): CsvRow[] {
     }
   }
 
-  if (quoted) throw new Error('An opening quote on or after line ' + rowLine + ' has no closing quote.');
+  if (quoted)
+    throw new Error('An opening quote on or after line ' + rowLine + ' has no closing quote.');
   finishRow();
   return rows;
 }
@@ -81,8 +87,11 @@ export function parseCsv(source: string, separatorOverride?: string): CsvFile {
       const key = match[1].toLowerCase();
       const value = match[2].trim();
       if (key === 'separator') {
-        declaredSeparator = csvSeparators.find(item => item.name.toLowerCase() === value.toLowerCase())?.value;
-        if (!declaredSeparator && !separatorOverride) throw new Error('This file declares an unsupported separator.');
+        declaredSeparator = csvSeparators.find(
+          item => item.name.toLowerCase() === value.toLowerCase()
+        )?.value;
+        if (!declaredSeparator && !separatorOverride)
+          throw new Error('This file declares an unsupported separator.');
       } else if (key === 'html') {
         allowHtml = value.toLowerCase() === 'true';
       } else {
@@ -98,7 +107,7 @@ export function parseCsv(source: string, separatorOverride?: string): CsvFile {
   const separator = separatorOverride ?? declaredSeparator ?? ',';
   const rows = records(text.slice(offset), separator, line);
   if (!rows.length) throw new Error('The file has no card rows.');
-  const names = header ? records(header.text, separator, header.line)[0]?.values ?? [] : [];
+  const names = header ? (records(header.text, separator, header.line)[0]?.values ?? []) : [];
   const count = names.length || rows[0].values.length;
   const columns = Array.from({ length: count }, (_, i) => names[i]?.trim() || 'Column ' + (i + 1));
   return { columns, namedColumns: names.length > 0, rows, separator, allowHtml };
@@ -106,5 +115,9 @@ export function parseCsv(source: string, separatorOverride?: string): CsvFile {
 
 export function fieldHtml(text: string, allowHtml: boolean): string {
   if (allowHtml) return text;
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br>');
 }

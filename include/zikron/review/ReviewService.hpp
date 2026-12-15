@@ -16,6 +16,7 @@ struct ScheduledReview {
   ReviewPhase nextPhase;
   std::optional<std::int32_t> learningStep;
   std::optional<ReviewPhase> completedPhase;
+  bool replayed{false};
 };
 
 struct ReviewPrecondition {
@@ -23,6 +24,11 @@ struct ReviewPrecondition {
 };
 
 class StaleReviewError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
+class ReviewTooSoonError : public std::runtime_error {
 public:
   using std::runtime_error::runtime_error;
 };
@@ -43,10 +49,13 @@ public:
 
   std::map<std::int64_t, ReviewCounts> getDeckReviewCounts(TimestampSecs now, std::optional<std::int64_t> deckId = std::nullopt) const;
   std::optional<cards::Card> getNextCard(std::int64_t deckId, TimestampSecs now) const;
+  std::vector<cards::Card> getReviewBatch(std::int64_t deckId, TimestampSecs now, std::int64_t limit,
+                                          std::optional<Uuid> displayedCard = std::nullopt) const;
   std::array<ScheduledReview, 4> calculateIntervals(const Uuid& cardId, TimestampSecs reviewDate) const;
   ScheduledReview submitReview(const Uuid& cardId, TimestampSecs reviewDate, Grade grade,
                                std::optional<ReviewPrecondition> precondition = std::nullopt,
-                               std::optional<std::int64_t> expectedDeckId = std::nullopt) const;
+                               std::optional<std::int64_t> expectedDeckId = std::nullopt,
+                               std::optional<Uuid> reviewId = std::nullopt) const;
 
 private:
   std::array<ScheduledReview, 4> calculateOutcomes(const cards::Card& card, TimestampSecs reviewDate) const;

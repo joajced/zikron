@@ -26,11 +26,11 @@ public:
   std::int64_t addTagsToCards(const std::vector<Uuid>& ids, const std::set<std::string>& tags);
   std::vector<std::string> getTags();
   Card getCardById(const Uuid& cardId);
-  std::optional<Card> getNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
-                                         TimestampSecs dueThrough, bool allowReviews);
-  std::optional<Card> getNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
-                                          TimestampSecs dayEnd, bool allowReviews);
-  std::optional<Card> getNextNewCard(std::int64_t deckId);
+  std::vector<Card> getNextIntradayCards(std::int64_t deckId, TimestampSecs dayStart,
+                                         TimestampSecs dueThrough, bool allowReviews, std::int64_t limit);
+  std::vector<Card> getNextScheduledCards(std::int64_t deckId, TimestampSecs dayStart,
+                                          TimestampSecs dayEnd, bool allowReviews, std::int64_t limit);
+  std::vector<Card> getNextNewCards(std::int64_t deckId, std::int64_t limit);
   void saveCard(Card& card);
   void saveCard(Card& card, const persistence::SqliteTransaction& transaction);
   std::vector<Card> getCardsByDeckId(std::int64_t deckId);

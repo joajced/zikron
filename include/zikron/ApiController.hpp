@@ -85,6 +85,8 @@ public:
   ADD_METHOD_TO(ApiController::getAllCardsInDeck,   "/api/decks/{id}/cards", drogon::Get);
   ADD_METHOD_TO(ApiController::getNextCardInDeck,   "/api/decks/{id}/next-card", drogon::Get);
 
+  ADD_METHOD_TO(ApiController::getReviewBatch, "/api/decks/{id}/review-batch", drogon::Get);
+
   /* Reviews */
 
   // TODO: Get review history should also be included here sometime
@@ -137,10 +139,13 @@ public:
   void editDeckOptions(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getAllCardsInDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
   void getNextCardInDeck(const drogon::HttpRequestPtr& request, Callback&& callback, std::int64_t id) const;
+  void getReviewBatch(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const;
   void submitReview(const drogon::HttpRequestPtr& request, Callback&& callback) const;
   void getAllTags(const drogon::HttpRequestPtr& request, Callback&& callback) const;
 
 private:
+  Json::Value reviewBatch(std::int64_t deckId, TimestampSecs now, std::optional<Uuid> displayedCard,
+                          const Json::Value& cachedCards, std::optional<Uuid> reviewedCard = std::nullopt) const;
   void enqueue(Callback callback, drogon::HttpStatusCode status, std::function<Json::Value()> operation) const;
 
   struct PendingCardDeletion {

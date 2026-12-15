@@ -1,5 +1,5 @@
-set(CMAKE_C_COMPILER clang-19)
-set(CMAKE_CXX_COMPILER clang++-19)
+set(CMAKE_C_COMPILER clang)
+set(CMAKE_CXX_COMPILER clang++)
 
 # Keep the location available in CMake's nested compiler checks.
 if(NOT DEFINED ZIKRON_VCPKG_SCRIPTS)

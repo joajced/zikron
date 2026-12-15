@@ -27,11 +27,11 @@ public:
   std::vector<std::size_t> findImportDuplicates(std::int64_t deckId, std::int64_t templateId,
                                                 const Uuid& fieldId, std::span<const std::string_view> values);
   std::optional<cards::Card> findCardById(const Uuid& id);
-  std::optional<cards::Card> findNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
-                                                TimestampSecs dueThrough, bool allowReviews);
-  std::optional<cards::Card> findNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
-                                                 TimestampSecs dayEnd, bool allowReviews);
-  std::optional<cards::Card> findNextNewCard(std::int64_t deckId);
+  std::vector<cards::Card> findNextIntradayCards(std::int64_t deckId, TimestampSecs dayStart,
+                                                TimestampSecs dueThrough, bool allowReviews, std::int64_t limit);
+  std::vector<cards::Card> findNextScheduledCards(std::int64_t deckId, TimestampSecs dayStart,
+                                                 TimestampSecs dayEnd, bool allowReviews, std::int64_t limit);
+  std::vector<cards::Card> findNextNewCards(std::int64_t deckId, std::int64_t limit);
   // Ordered by creation timestamp, then UUID. Empty when no cards match.
   std::vector<cards::Card> findCardsByDeckId(std::int64_t deckId);
   std::vector<cards::Card> findCardsByTemplateId(std::int64_t templateId);

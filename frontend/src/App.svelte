@@ -8,9 +8,18 @@
   import Activity from './components/Activity.svelte';
   import Dropdown from './components/Dropdown.svelte';
   const version = import.meta.env.VITE_ZIKRON_VERSION ?? 'development';
-  const tabs: Record<string, string> = { browse: 'Browse', templates: 'Templates', settings: 'Settings', help: 'Help' };
+  const tabs: Record<string, string> = {
+    browse: 'Browse',
+    templates: 'Templates',
+    settings: 'Settings',
+    help: 'Help'
+  };
   const themePreferenceKey = 'zikron.themePreference';
-  const themeOptions = [{ value: 'system', text: 'Follow system' }, { value: 'light', text: 'Light' }, { value: 'dark', text: 'Dark' }];
+  const themeOptions = [
+    { value: 'system', text: 'Follow system' },
+    { value: 'light', text: 'Light' },
+    { value: 'dark', text: 'Dark' }
+  ];
   function themeChoice(value: string | undefined) {
     return value === 'light' || value === 'dark' ? value : 'system';
   }
@@ -30,12 +39,20 @@
       // The choice still applies while this page is open.
     }
   }
+
   function route() {
     if (location.hash === '#main-content') return;
     const value = location.hash.replace(/^#\/?/, '').split('/')[0];
-    active = value === 'activity' || value === 'stats' ? 'activity' : Object.hasOwn(tabs, value) ? value : 'review';
-    document.title = 'Zikron · ' + (active === 'activity' ? 'Activity' : tabs[active] ?? 'Review');
+    active =
+      value === 'activity' || value === 'stats'
+        ? 'activity'
+        : Object.hasOwn(tabs, value)
+          ? value
+          : 'review';
+    document.title =
+      'Zikron · ' + (active === 'activity' ? 'Activity' : (tabs[active] ?? 'Review'));
   }
+
   async function editReviewCard(id: string) {
     reviewEditId ??= id;
     location.hash = '#/browse';
@@ -43,6 +60,7 @@
     await tick();
     document.getElementById('cancel-review-edit')?.focus();
   }
+
   async function returnToReview() {
     reviewEditId = undefined;
     location.hash = '#/review';
@@ -55,19 +73,29 @@
 
 <svelte:window onhashchange={route} />
 <a class="skip-link" href="#main-content">Skip to content</a>
-<div class="app-shell" style:--measured-navigation-height={navigationHeight ? navigationHeight + "px" : null}>
+<div
+  class="app-shell"
+  style:--measured-navigation-height={navigationHeight ? navigationHeight + 'px' : null}
+>
   <Sidebar {active} bind:height={navigationHeight} />
-  <div class="workspace" class:has-side-panel={(active === 'browse' && !reviewEditId) || active === 'templates'}>
+  <div
+    class="workspace"
+    class:has-side-panel={(active === 'browse' && !reviewEditId) || active === 'templates'}
+  >
     <main class:browse-active={active === 'browse'} id="main-content" tabindex="-1">
       <!-- Keep Review mounted: tab navigation must not discard the current session. -->
-      <div class="review-route" hidden={active !== 'review'}><Review active={active === 'review'} onEditCard={editReviewCard} /></div>
-      <div hidden={active !== 'browse' || !!reviewEditId}><Browse active={active === 'browse' && !reviewEditId} /></div>
+      <div class="review-route" hidden={active !== 'review'}>
+        <Review active={active === 'review'} onEditCard={editReviewCard} />
+      </div>
+      <div hidden={active !== 'browse' || !!reviewEditId}>
+        <Browse active={active === 'browse' && !reviewEditId} />
+      </div>
       {#if reviewEditId}
         <div hidden={active !== 'browse'}>
           <Browse active={active === 'browse'} {reviewEditId} onReviewEditDone={returnToReview} />
         </div>
       {/if}
-      <div hidden={active !== 'templates'}><Templates active={active === 'templates'}/></div>
+      <div hidden={active !== 'templates'}><Templates active={active === 'templates'} /></div>
       {#if active === 'activity'}
         <Activity />
       {:else if active === 'help'}
@@ -84,12 +112,20 @@
           <Card variant="outlined">
             <h2 id="appearance-heading">Appearance</h2>
             <div class="appearance-setting">
-              <Dropdown label="Theme" options={themeOptions} value={theme} inlineLabel onchange={setTheme}/>
+              <Dropdown
+                label="Theme"
+                options={themeOptions}
+                value={theme}
+                inlineLabel
+                onchange={setTheme}
+              />
             </div>
           </Card>
         </section>
       {/if}
     </main>
   </div>
-  <div class="notification-host" role="status" aria-live="polite" aria-atomic="true"><Snackbar /></div>
+  <div class="notification-host" role="status" aria-live="polite" aria-atomic="true">
+    <Snackbar />
+  </div>
 </div>

@@ -1,34 +1,27 @@
 = Zikron
 
-Better flashcards.
+Zikron is a self-hosted flashcard application built in C++.
 
-Zikron is a self-hosted flashcard application with a bundled Svelte frontend and a REST API over HTTP.
+image::docs/screenshots/review_1.png[Review tab]
 
-image::https://github.com/user-attachments/assets/8cbd8f3a-0ebc-44ae-a21e-fb9a3d917a71[Review tab]
+image::docs/screenshots/review_2.png[Review session]
 
-== Run locally
+== Features
 
-With the WSL toolchain, vcpkg, and Node.js 24 installed, run from the project directory:
+* State-of-the-art FSRS 7 scheduling algorithm
+* Modern, minimalistic and responsive UI
 
-[source,bash]
-----
-cmake --preset debug
-cmake --build --preset debug --target zikron
-./build/debug/zikron
-----
+[IMPORTANT]
+====
+The following features are yet to be implemented:
 
-Open http://localhost:8080 in your browser. In CLion, use the WSL toolchain and select the `zikron` target.
-
-The build bundles the frontend into `frontend-dist` beside the executable. Keep the two together when copying a build to another machine.
-
-== Tests
-
-[source,bash]
-----
-cmake --build --preset debug --target zikron_tests
-ctest --preset debug
-----
+* Media support
+* Custom flashcard templates
+* Review statistics
+* FSRS parameter optimization
+====
 
 == Documentation
 
-link:docs/api.adoc[API reference]
+* link:docs/api.adoc[API reference]
+* link:docs/build.adoc[How to build]

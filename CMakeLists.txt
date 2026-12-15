@@ -10,7 +10,7 @@ if(BUILD_TESTING)
   list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
 
-project(zikron VERSION 0.2.1 LANGUAGES CXX)
+project(zikron VERSION 0.2.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_MODULE_STD ON)
 
 if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
-  message(FATAL_ERROR "C++23 import std is unavailable. Use the WSL Clang 19/libc++ presets.")
+  message(FATAL_ERROR "C++23 import std is unavailable. Use a matching Clang and libc++ toolchain with the standard library module sources installed.")
 endif()
 
 find_package(unofficial-sqlite3 CONFIG REQUIRED)
@@ -31,11 +31,6 @@ find_package(Trantor CONFIG REQUIRED)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/persistence/schema.sql)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/schema.sql" ZIKRON_SCHEMA_SQL)
 configure_file(src/persistence/Schema.hpp.in generated/Schema.hpp @ONLY)
-
-set(emoji_manifest "${CMAKE_CURRENT_SOURCE_DIR}/frontend/src/assets/noto-emoji/manifest.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${emoji_manifest}")
-file(READ "${emoji_manifest}" ZIKRON_EMOJI_MANIFEST)
-configure_file(src/decks/EmojiManifest.hpp.in generated/EmojiManifest.hpp @ONLY)
 
 include_directories("${PROJECT_SOURCE_DIR}/include" "${PROJECT_BINARY_DIR}/generated")
 set(zikron_sources

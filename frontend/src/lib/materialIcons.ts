@@ -86,7 +86,7 @@ const icons: Record<string, typeof iconAdd> = {
   swap_vert: iconSwapVert,
   text_fields_alt: iconTextFieldsAlt,
   view_column: iconViewColumn,
-  visibility: iconVisibility,
+  visibility: iconVisibility
 };
 
 const filledIcons: Record<string, typeof iconAdd> = {
@@ -94,7 +94,7 @@ const filledIcons: Record<string, typeof iconAdd> = {
   database_search: iconDatabaseSearchFilled,
   help: iconHelpFilled,
   list_alt: iconListAltFilled,
-  settings: iconSettingsFilled,
+  settings: iconSettingsFilled
 };
 
 export function materialIcon(name: string, filled = false) {

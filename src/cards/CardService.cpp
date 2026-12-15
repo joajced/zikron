@@ -118,21 +118,21 @@ Card CardService::getCardById(const Uuid& cardId) {
   return std::move(*card);
 }
 
-std::optional<Card> CardService::getNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
-                                                       TimestampSecs dueThrough, bool allowReviews) {
+std::vector<Card> CardService::getNextIntradayCards(std::int64_t deckId, TimestampSecs dayStart,
+                                                       TimestampSecs dueThrough, bool allowReviews, std::int64_t limit) {
   if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
-  return repository_.findNextIntradayCard(deckId, dayStart, dueThrough, allowReviews);
+  return repository_.findNextIntradayCards(deckId, dayStart, dueThrough, allowReviews, limit);
 }
 
-std::optional<Card> CardService::getNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
-                                                        TimestampSecs dayEnd, bool allowReviews) {
+std::vector<Card> CardService::getNextScheduledCards(std::int64_t deckId, TimestampSecs dayStart,
+                                                        TimestampSecs dayEnd, bool allowReviews, std::int64_t limit) {
   if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
-  return repository_.findNextScheduledCard(deckId, dayStart, dayEnd, allowReviews);
+  return repository_.findNextScheduledCards(deckId, dayStart, dayEnd, allowReviews, limit);
 }
 
-std::optional<Card> CardService::getNextNewCard(std::int64_t deckId) {
+std::vector<Card> CardService::getNextNewCards(std::int64_t deckId, std::int64_t limit) {
   if (deckId <= 0) throw std::invalid_argument{"Deck ID must be positive"};
-  return repository_.findNextNewCard(deckId);
+  return repository_.findNextNewCards(deckId, limit);
 }
 
 std::vector<Card> CardService::getCardsByDeckId(std::int64_t deckId) {

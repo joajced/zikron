@@ -8,62 +8,41 @@
   "configurePresets": [
     {
       "name": "debug",
-      "displayName": "WSL Debug (Clang 19)",
+      "displayName": "Linux Debug (Clang and libc++)",
       "generator": "Ninja",
       "toolchainFile": "${sourceDir}/cmake/toolchains/vcpkg.cmake",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_C_COMPILER": "clang-19",
-        "CMAKE_CXX_COMPILER": "clang++-19",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_CXX_FLAGS": "-stdlib=libc++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": true,
-        "VCPKG_TARGET_TRIPLET": "x64-linux-clang19",
+        "VCPKG_TARGET_TRIPLET": "x64-linux-clang",
         "BUILD_TESTING": true
-      },
-      "vendor": {
-        "microsoft.com/VisualStudioSettings/CMake/1.0": {
-          "hostOS": [
-            "Linux"
-          ]
-        },
-        "microsoft.com/VisualStudioRemoteSettings/CMake/1.0": {
-          "sourceDir": "$env{HOME}/.vs/$ms{projectDirName}",
-          "copySourcesOptions": {
-            "exclusionList": [
-              ".vs",
-              ".git",
-              "out",
-              "build",
-              "vcpkg_installed",
-              "cmake-build-*"
-            ]
-          }
-        }
       }
     },
     {
       "name": "release",
-      "displayName": "WSL Release (Clang 19)",
+      "displayName": "Linux Release (Clang and libc++)",
       "inherits": "debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
-      "name": "raspi4-arm64-release",
+      "name": "arm64-linux-release",
       "inherits": "release",
       "cacheVariables": {
-        "VCPKG_HOST_TRIPLET": "x64-linux",
-        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/raspi4-arm64-release/package",
-        "VCPKG_TARGET_TRIPLET": "arm64-linux-clang19",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/arm64-linux-release/package",
+        "VCPKG_TARGET_TRIPLET": "arm64-linux-clang",
         "CMAKE_C_COMPILER": null,
         "CMAKE_CXX_COMPILER": null,
         "CMAKE_CXX_FLAGS": null,
         "BUILD_TESTING": false,
-        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/clang19-arm64-linux.cmake"
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/arm64-linux-clang.cmake"
       },
-      "displayName": "Raspberry Pi 4 Release (64-bit ARM, built in WSL)"
+      "displayName": "Linux ARM64 Release (cross-build)"
     }
   ],
   "buildPresets": [
@@ -76,8 +55,8 @@
       "configurePreset": "release"
     },
     {
-      "name": "raspi4-arm64-release",
-      "configurePreset": "raspi4-arm64-release",
+      "name": "arm64-linux-release",
+      "configurePreset": "arm64-linux-release",
       "jobs": 2
     }
   ],

@@ -76,25 +76,90 @@ std::map<std::int64_t, ReviewCounts> ReviewService::getDeckReviewCounts(
 }
 
 std::optional<cards::Card> ReviewService::getNextCard(std::int64_t deckId, TimestampSecs now) const {
+  auto batch = getReviewBatch(deckId, now, 1);
+  if (batch.empty()) return std::nullopt;
+  return std::move(batch.front());
+}
+
+std::vector<cards::Card> ReviewService::getReviewBatch(std::int64_t deckId, TimestampSecs now, std::int64_t limit,
+                                                       std::optional<Uuid> displayedCard) const {
+  if (limit < 1 || limit > 11) throw std::invalid_argument{"Invalid review batch size"};
   const auto options = deckService_.getDeckOptions(deckId);
   const auto day = reviewDay(now);
-  const auto counts = cardService_.getReviewCounts(day.end, deckId);
-  auto usage = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId);
-  const auto budget = remainingBudget(options, usage[deckId], counts.at(deckId).due);
-  const bool allowReviews = budget.reviews > 0;
+  auto dueToday = cardService_.getReviewCounts(day.end, deckId).at(deckId).due;
+  auto used = reviewHistoryRepository_.countDailyUsage(day.start, day.end, deckId)[deckId];
+  const auto allowReviews = [&] { return remainingBudget(options, used, dueToday).reviews > 0; };
 
-  if (auto card = cardService_.getNextIntradayCard(deckId, day.start, now, allowReviews)) {
-    return card;
-  }
-  if (auto card = cardService_.getNextScheduledCard(deckId, day.start, day.end, allowReviews)) {
-    return card;
-  }
-  if (budget.newCards > 0) {
-    if (auto card = cardService_.getNextNewCard(deckId)) return card;
-  }
+  std::vector<cards::Card> batch;
+  const auto append = [&](cards::Card card) {
+    switch (card.getReviewPhase()) {
+      case ReviewPhase::Review:
+        ++used.reviews;
+        --dueToday;
+        break;
+      case ReviewPhase::New:
+        ++used.reviews;
+        ++used.newCards;
+        break;
+      case ReviewPhase::Learning:
+        break;
+    }
+    batch.push_back(std::move(card));
+  };
 
-  const auto learnAheadThrough = std::min(now + DEFAULT_LEARN_AHEAD_LIMIT, day.end - std::chrono::seconds{1});
-  return cardService_.getNextIntradayCard(deckId, day.start, learnAheadThrough, allowReviews);
+  // Give the question already on screen its place before allocating the rest
+  // of today's budget. A newly due repeat can then be picked to follow it.
+  if (displayedCard) {
+    try {
+      auto card = cardService_.getCardById(*displayedCard);
+      const auto phase = card.getReviewPhase();
+      const auto due = card.getDueDate();
+      const auto lastReview = card.getLastReviewDate();
+      const bool scheduled = due && *due < day.end
+        && (!lastReview || *lastReview < day.start || *due <= now);
+      const bool available = phase == ReviewPhase::New
+        ? !due && remainingBudget(options, used, dueToday).newCards > 0
+        : scheduled && (phase == ReviewPhase::Learning || allowReviews());
+      if (card.getDeckId() == deckId && available) append(std::move(card));
+    } catch (const std::out_of_range&) {
+      // The card may have been deleted by another client.
+    }
+  }
+  const bool keptDisplayed = !batch.empty();
+  const auto slots = [&] { return limit - std::ssize(batch); };
+  const auto queryLimit = [&] { return slots() + keptDisplayed; };
+  const auto appendCandidates = [&](std::vector<cards::Card> candidates) {
+    for (auto& card : candidates) {
+      if (slots() == 0) break;
+      if (std::ranges::find(batch, card.getId(), &cards::Card::getId) != batch.end()) continue;
+      if (card.getReviewPhase() == ReviewPhase::Review && !allowReviews()) continue;
+      if (card.getReviewPhase() == ReviewPhase::New && remainingBudget(options, used, dueToday).newCards == 0) break;
+      append(std::move(card));
+    }
+  };
+  const auto appendGroup = [&](auto query) {
+    if (slots() == 0) return;
+    const bool includedReviews = allowReviews();
+    appendCandidates(query(includedReviews, queryLimit()));
+    // A block of ordinary reviews can fill the query limit even if the
+    // budget only admits a few. Fetch learning cards from this group first.
+    if (slots() > 0 && includedReviews && !allowReviews()) {
+      appendCandidates(query(false, limit));
+    }
+  };
+  appendGroup([&](bool reviews, std::int64_t count) {
+    return cardService_.getNextIntradayCards(deckId, day.start, now, reviews, count);
+  });
+  appendGroup([&](bool reviews, std::int64_t count) {
+    return cardService_.getNextScheduledCards(deckId, day.start, day.end, reviews, count);
+  });
+  const auto newSlots = std::min<std::int64_t>(slots(), remainingBudget(options, used, dueToday).newCards);
+  if (newSlots > 0) appendCandidates(cardService_.getNextNewCards(deckId, newSlots + keptDisplayed));
+  if (batch.empty()) {
+    const auto through = std::min(now + DEFAULT_LEARN_AHEAD_LIMIT, day.end - std::chrono::seconds{1});
+    batch = cardService_.getNextIntradayCards(deckId, day.start, through, allowReviews(), 1);
+  }
+  return batch;
 }
 
 std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& cardId, const TimestampSecs reviewDate) const {
@@ -105,16 +170,38 @@ std::array<ScheduledReview, 4> ReviewService::calculateIntervals(const Uuid& car
 
 ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampSecs reviewDate, const Grade grade,
                                              const std::optional<ReviewPrecondition> precondition,
-                                             const std::optional<std::int64_t> expectedDeckId) const {
+                                             const std::optional<std::int64_t> expectedDeckId,
+                                             const std::optional<Uuid> reviewId) const {
   auto transaction{database_.beginTransaction()};
+  if (reviewId) {
+    if (const auto entry = reviewHistoryRepository_.findEntry(*reviewId, transaction)) {
+      if (entry->getCardId() != cardId || entry->getGrade() != grade) {
+        throw StaleReviewError{"This review ID was already used for a different answer"};
+      }
+      ScheduledReview receipt{};
+      receipt.grade = entry->getGrade();
+      receipt.reviewDate = entry->getReviewDate();
+      receipt.completedPhase = entry->getCompletedPhase();
+      receipt.replayed = true;
+      transaction.commit();
+      return receipt;
+    }
+  }
   cards::Card card{cardService_.getCardById(cardId)};
 
   if (expectedDeckId && *expectedDeckId != card.getDeckId()) {
     throw StaleReviewError{"This card moved to another deck. Refresh to continue."};
   }
   const auto lastReviewDate = card.getLastReviewDate();
-  if (precondition && (precondition->lastReviewDate != lastReviewDate
-                       || (lastReviewDate && reviewDate <= *lastReviewDate))) {
+  if (precondition && precondition->lastReviewDate != lastReviewDate) {
+    throw StaleReviewError{"This card's review state has changed. Refresh and try again."};
+  }
+  if (precondition && lastReviewDate && reviewDate <= *lastReviewDate) {
+    // Learn-ahead can immediately return the card just answered. Preserve the
+    // strictly increasing timestamp and let a keyed submission wait a second.
+    if (reviewId && reviewDate == *lastReviewDate) {
+      throw ReviewTooSoonError{"Wait a moment before rating this card again"};
+    }
     throw StaleReviewError{"This card's review state has changed. Refresh and try again."};
   }
 
@@ -152,7 +239,9 @@ ScheduledReview ReviewService::submitReview(const Uuid& cardId, const TimestampS
   card.setDueDate(result.dueDate);
 
   cardService_.saveCard(card, transaction);
-  reviewHistoryRepository_.addEntry(ReviewHistoryEntry{cardId, reviewDate, grade, previousPhase, result.completedPhase}, transaction);
+  ReviewHistoryEntry entry{cardId, reviewDate, grade, previousPhase, result.completedPhase};
+  if (reviewId) entry.setId(*reviewId);
+  reviewHistoryRepository_.addEntry(entry, transaction);
   transaction.commit();
 
   return result;

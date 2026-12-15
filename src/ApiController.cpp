@@ -759,6 +759,63 @@ void ApiController::getNextCardInDeck(const drogon::HttpRequestPtr&, Callback&& 
   });
 }
 
+Json::Value ApiController::reviewBatch(std::int64_t deckId, TimestampSecs now, std::optional<Uuid> displayedCard,
+                                      const Json::Value& cachedCards, std::optional<Uuid> reviewedCard) const {
+  auto cards = reviewService_.getReviewBatch(deckId, now, 11, displayedCard);
+  Json::Value result;
+  result["currentId"] = cards.empty() ? Json::Value{} : Json::Value{cards.front().getId().toString()};
+  result["nextId"] = cards.size() < 2 ? Json::Value{} : Json::Value{cards[1].getId().toString()};
+  // Keep the freshly rescheduled repeat in a spare cache slot. The next ID
+  // above still comes exclusively from eligible cards.
+  if (reviewedCard && !cards.empty() && cards.size() < 11
+      && std::ranges::find(cards, *reviewedCard, &cards::Card::getId) == cards.end()) {
+    try {
+      auto repeat = cardService_.getCardById(*reviewedCard);
+      if (repeat.getDeckId() == deckId && repeat.getReviewPhase() == review::ReviewPhase::Learning) {
+        cards.push_back(std::move(repeat));
+      }
+    } catch (const std::out_of_range&) {
+      // A replayed receipt can refer to a card that is no longer available.
+    }
+  }
+  result["cards"] = Json::Value{Json::arrayValue};
+  result["templates"] = Json::Value{Json::arrayValue};
+  result["intervals"] = Json::Value{Json::objectValue};
+  std::set<std::int64_t> templates;
+  Json::StreamWriterBuilder writer;
+  writer["indentation"] = "";
+  writer["precision"] = 17;
+  for (const auto& card : cards) {
+    const auto id = card.getId().toString();
+    auto content = toJson(card);
+    // This token only avoids retransmitting identical display data. Review writes
+    // use the actual card state and their own preconditions.
+    const auto version = std::to_string(std::hash<std::string>{}(Json::writeString(writer, content)));
+    Json::Value entry;
+    entry["id"] = id;
+    entry["version"] = version;
+    if (cachedCards[id] != Json::Value{version}) entry["card"] = std::move(content);
+    result["cards"].append(std::move(entry));
+    if (templates.insert(card.getTemplateId()).second) {
+      result["templates"].append(toJson(templateService_.getTemplateById(card.getTemplateId())));
+    }
+    if (result["currentId"] == Json::Value{id} || result["nextId"] == Json::Value{id}) {
+      Json::Value estimates{Json::arrayValue};
+      for (const auto& estimate : reviewService_.calculateIntervals(card.getId(), now)) estimates.append(toJson(estimate));
+      result["intervals"][id] = std::move(estimates);
+    }
+  }
+  result["progress"] = toJson(reviewService_.getDeckReviewCounts(now, deckId).at(deckId));
+  return result;
+}
+
+void ApiController::getReviewBatch(const drogon::HttpRequestPtr&, Callback&& callback, std::int64_t id) const {
+  enqueue(std::move(callback), drogon::k200OK, [this, id] {
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    return reviewBatch(id, now, std::nullopt, Json::Value{Json::objectValue});
+  });
+}
+
 void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback&& callback) const {
   enqueue(std::move(callback), drogon::k200OK, [this, body = requestBody(request)] {
     requireObject(body);
@@ -788,10 +845,29 @@ void ApiController::submitReview(const drogon::HttpRequestPtr& request, Callback
 
     const auto expectedDeckId = body.isMember("expectedDeckId")
       ? std::optional{readId(body, "expectedDeckId")} : std::nullopt;
-    const auto outcome = reviewService_.submitReview(Uuid::fromString(body["cardId"].asString()), reviewDate, grade,
-                                                    precondition, expectedDeckId);
-    auto result = toJson(outcome);
+    const auto reviewIdText = readOptionalString(body, "reviewId");
+    const auto reviewId = reviewIdText ? std::optional{Uuid::fromString(*reviewIdText)} : std::nullopt;
+    const auto displayedText = readOptionalString(body, "displayedCardId");
+    const auto displayedCard = displayedText ? std::optional{Uuid::fromString(*displayedText)} : std::nullopt;
+    if (body.isMember("cachedCards")
+        && (!body["cachedCards"].isObject() || body["cachedCards"].size() > 11 || !expectedDeckId)) {
+      throw std::invalid_argument{"Expected a deck and at most eleven cached cards"};
+    }
+    const auto cardId = Uuid::fromString(body["cardId"].asString());
+    const auto outcome = reviewService_.submitReview(cardId, reviewDate, grade,
+                                                    precondition, expectedDeckId, reviewId);
+    Json::Value result;
+    if (outcome.replayed) {
+      result["grade"] = static_cast<Json::UInt>(outcome.grade);
+      result["reviewDate"] = Json::Int64{outcome.reviewDate.time_since_epoch().count()};
+      result["replayed"] = true;
+    } else {
+      result = toJson(outcome);
+    }
     result["completedPhase"] = outcome.completedPhase ? Json::Value{static_cast<Json::Int>(*outcome.completedPhase)} : Json::Value{};
+    if (body.isMember("cachedCards")) {
+      result["batch"] = reviewBatch(*expectedDeckId, reviewDate, displayedCard, body["cachedCards"], cardId);
+    }
     return result;
   });
 }
@@ -824,6 +900,8 @@ void ApiController::enqueue(Callback callback, drogon::HttpStatusCode status,
       error(callback, drogon::k409Conflict, exception.what());
     } catch (const review::ReviewLimitError& exception) {
       error(callback, drogon::k409Conflict, exception.what());
+    } catch (const review::ReviewTooSoonError& exception) {
+      error(callback, drogon::k429TooManyRequests, exception.what());
     } catch (const review::StaleReviewError& exception) {
       error(callback, drogon::k409Conflict, exception.what());
     } catch (const std::exception& exception) {
