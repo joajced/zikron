@@ -7,6 +7,23 @@ ReviewHistoryRepository::ReviewHistoryRepository(SqliteDatabase& database) noexc
   : database_{database}
 {}
 
+std::optional<review::ReviewHistoryEntry> ReviewHistoryRepository::findEntry(
+    const Uuid& id, const SqliteTransaction& transaction) {
+  transaction.requireActiveFor(database_);
+  auto statement = database_.prepare(
+    "SELECT card_id, review_date, grade, previous_phase, completed_phase FROM review_history WHERE id=?1");
+  statement.bindText(1, id.toString());
+  if (!statement.step()) return std::nullopt;
+  std::optional<review::ReviewPhase> completed;
+  if (!statement.isNull(4)) completed = static_cast<review::ReviewPhase>(statement.columnInt64(4));
+  review::ReviewHistoryEntry entry{Uuid::fromString(statement.columnText(0)),
+    TimestampSecs{std::chrono::seconds{statement.columnInt64(1)}},
+    static_cast<review::Grade>(statement.columnInt64(2)),
+    static_cast<review::ReviewPhase>(statement.columnInt64(3)), completed};
+  entry.setId(id);
+  return entry;
+}
+
 void ReviewHistoryRepository::addEntry(const review::ReviewHistoryEntry& entry, const SqliteTransaction& transaction) {
   transaction.requireActiveFor(database_);
   auto statement = database_.prepare(R"sql(

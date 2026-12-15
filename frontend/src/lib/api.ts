@@ -22,6 +22,18 @@ export type ScheduledReview = {
   memoryState: NonNullable<Card['memoryState']>;
   completedPhase?: 0 | 2 | null;
 };
+export type ReviewBatch = {
+  currentId: string | null;
+  nextId: string | null;
+  cards: { id: string; version: string; card?: Card }[];
+  templates: Template[];
+  intervals: Record<string, ScheduledReview[]>;
+  progress: ReviewCounts;
+};
+export type ReviewReceipt = { completedPhase: 0 | 2 | null; batch: ReviewBatch };
+export class HttpError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
+}
 export type FieldDefinition = { id: string; name: string };
 export type Template = {
   id: string; name: string; fieldDefinitions: FieldDefinition[]; sortFieldId: string | null; frontFieldIds: string[];
@@ -51,7 +63,7 @@ export async function request<T>(path: string, body?: unknown, method: 'GET' | '
       ? 'Zikron is temporarily unavailable. Try again.'
       : 'Request failed (' + response.status + ').';
     try { message = JSON.parse(text).error ?? message; } catch { /* Keep the status message. */ }
-    throw new Error(message);
+    throw new HttpError(response.status, message);
   }
   if (response.status === 204) return undefined as T;
   // Preserve SQLite's 64-bit identifiers without rounding in JavaScript.

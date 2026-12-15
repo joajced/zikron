@@ -245,45 +245,51 @@ std::optional<cards::Card> CardRepository::findCardById(const Uuid& id) {
   return readCard(statement);
 }
 
-std::optional<cards::Card> CardRepository::findNextIntradayCard(std::int64_t deckId, TimestampSecs dayStart,
-                                                               TimestampSecs dueThrough, bool allowReviews) {
+std::vector<cards::Card> CardRepository::findNextIntradayCards(std::int64_t deckId, TimestampSecs dayStart,
+                                                               TimestampSecs dueThrough, bool allowReviews, std::int64_t limit) {
   const auto sql = std::string{selectCard} + R"sql(
     WHERE deck_id=?1 AND due_date<=?2 AND last_review_date>=?3
       AND (review_phase=1 OR (?4 AND review_phase=2))
-    ORDER BY due_date, id LIMIT 1
+    ORDER BY due_date, id LIMIT ?5
   )sql";
   auto statement = database_.prepare(sql.c_str());
   statement.bindInt64(1, deckId);
   statement.bindInt64(2, dueThrough.time_since_epoch().count());
   statement.bindInt64(3, dayStart.time_since_epoch().count());
   statement.bindInt64(4, allowReviews);
-  if (!statement.step()) return std::nullopt;
-  return readCard(statement);
+  statement.bindInt64(5, limit);
+  std::vector<cards::Card> cards;
+  while (statement.step()) cards.push_back(readCard(statement));
+  return cards;
 }
 
-std::optional<cards::Card> CardRepository::findNextScheduledCard(std::int64_t deckId, TimestampSecs dayStart,
-                                                                TimestampSecs dayEnd, bool allowReviews) {
+std::vector<cards::Card> CardRepository::findNextScheduledCards(std::int64_t deckId, TimestampSecs dayStart,
+                                                                TimestampSecs dayEnd, bool allowReviews, std::int64_t limit) {
   const auto sql = std::string{selectCard} + R"sql(
     WHERE deck_id=?1 AND due_date<?2 AND (last_review_date IS NULL OR last_review_date<?3)
       AND (review_phase=1 OR (?4 AND review_phase=2))
-    ORDER BY due_date, id LIMIT 1
+    ORDER BY due_date, id LIMIT ?5
   )sql";
   auto statement = database_.prepare(sql.c_str());
   statement.bindInt64(1, deckId);
   statement.bindInt64(2, dayEnd.time_since_epoch().count());
   statement.bindInt64(3, dayStart.time_since_epoch().count());
   statement.bindInt64(4, allowReviews);
-  if (!statement.step()) return std::nullopt;
-  return readCard(statement);
+  statement.bindInt64(5, limit);
+  std::vector<cards::Card> cards;
+  while (statement.step()) cards.push_back(readCard(statement));
+  return cards;
 }
 
-std::optional<cards::Card> CardRepository::findNextNewCard(std::int64_t deckId) {
+std::vector<cards::Card> CardRepository::findNextNewCards(std::int64_t deckId, std::int64_t limit) {
   const auto sql = std::string{selectCard}
-    + " WHERE deck_id=?1 AND due_date IS NULL AND review_phase=0 ORDER BY date_created, id LIMIT 1";
+    + " WHERE deck_id=?1 AND due_date IS NULL AND review_phase=0 ORDER BY date_created, id LIMIT ?2";
   auto statement = database_.prepare(sql.c_str());
   statement.bindInt64(1, deckId);
-  if (!statement.step()) return std::nullopt;
-  return readCard(statement);
+  statement.bindInt64(2, limit);
+  std::vector<cards::Card> cards;
+  while (statement.step()) cards.push_back(readCard(statement));
+  return cards;
 }
 
 std::vector<cards::Card> CardRepository::findCards(const char* sql, std::int64_t id) {

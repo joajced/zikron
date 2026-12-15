@@ -7,7 +7,7 @@
   import Icon from './Icon.svelte';
   import Emoji from './Emoji.svelte';
   import CsvImportDialog from './CsvImportDialog.svelte';
-  import { encodeIntegerId, request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview } from '../lib/api';
+  import { encodeIntegerId, request, readStored, writeStored, type Deck, type DeckOptionsGroup, type ReviewCounts, type Card, type Template, type ScheduledReview, type ReviewBatch, type ReviewReceipt, HttpError } from '../lib/api';
 
   let { active = true, onEditCard }: { active?: boolean; onEditCard: (id: string) => void } = $props();
   type Session = {
@@ -20,13 +20,24 @@
     completedNew?: number; completedDue?: number; progress?: ReviewCounts | null;
     endReason?: Session['endReason'] | 'manual';
   };
-  type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>;
+  type CardPosition = Pick<SavedSession, 'cardId' | 'lastReviewDate' | 'revealed'>
+    & { version?: string; templateRevision?: string };
   let decks = $state<Deck[]>([]);
   const deckNameOrder = new Intl.Collator(undefined, { sensitivity: 'accent' });
   const orderedDecks = $derived([...decks].sort((a, b) => deckNameOrder.compare(a.name, b.name)));
   let counts = $state<Record<string, ReviewCounts> | null>(null);
   let countsVersion = 0;
-  let types = $state<Record<string, Template>>({});
+  type CachedCard = { card: Card; version: string };
+  type GradeInput = { id: string; card: Card; version: string; templateRevision?: string; grade: number };
+  type Submission = { input: GradeInput; body: string; cache: Map<string, CachedCard> };
+  let cache = new Map<string, CachedCard>();
+  let templates = new Map<string, Template>();
+  let nextId: string | null = null;
+  let nextIntervals: ScheduledReview[] = [];
+  let cacheGeneration = 0;
+  let queuedGrade = $state<GradeInput | null>(null);
+  let pendingSubmission = $state.raw<Submission | null>(null);
+  const reviewLocked = $derived(submittingReview || pendingSubmission !== null);
   let presentedType = $state<Template | undefined>(undefined);
   let loading = $state(true);
   let loadFailed = $state(false);
@@ -161,7 +172,7 @@
     if (submittingReview || loadingCard) return;
     openMenu = null;
     resetReviewRequests();
-    types = {};
+    clearBatch();
     const validCount = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value! : 0;
     const endReason = saved?.endReason === 'finished' ? saved.endReason : null;
     session = {
@@ -182,21 +193,15 @@
     if (session) view = 'study';
   }
 
-  async function loadSessionProgress(currentSession: Session, version: number) {
-    try {
-      const result = await request<ReviewCounts>('/api/decks/' + currentSession.deck.id + '/review-counts');
-      if (session !== currentSession || version !== cardVersion) return;
-      currentSession.progress = result;
-      if (counts) counts = { ...counts, [currentSession.deck.id]: result };
-    } catch (error) {
-      if (session !== currentSession || version !== cardVersion) return;
-      currentSession.progress = null;
-      if (active) snackbar('Could not refresh review progress', undefined, true);
-    }
+  function clearBatch() {
+    cache = new Map();
+    templates = new Map();
+    nextId = null;
+    nextIntervals = [];
+    ++cacheGeneration;
   }
 
   function finishSession(currentSession: Session) {
-    if (currentSession.endReason !== null) return;
     currentSession.endReason = 'finished';
     currentSession.card = null;
     currentSession.revealed = false;
@@ -204,33 +209,55 @@
 
   function backToDecks() {
     resetReviewRequests();
+    clearBatch();
+    queuedGrade = null;
     session = null;
     view = 'decks';
   }
 
+  function showCard(currentSession: Session, current: Card | null, estimates: ScheduledReview[], revealed: boolean) {
+    ++intervalVersion;
+    loadingIntervals = false;
+    reviewFailure = null;
+    presentedType = current ? templates.get(current.templateId) : undefined;
+    currentSession.card = current;
+    currentSession.revealed = revealed;
+    intervals = estimates;
+  }
+
+  function applyBatch(currentSession: Session, batch: ReviewBatch, previous: Map<string, CachedCard>,
+                      position?: CardPosition) {
+    const updated = new Map<string, CachedCard>();
+    for (const entry of batch.cards) {
+      const existing = previous.get(entry.id);
+      if (entry.card) updated.set(entry.id, { card: entry.card, version: entry.version });
+      else if (existing?.version === entry.version) updated.set(entry.id, existing);
+      else throw new Error('Review data changed. Refresh the card to continue.');
+    }
+    cache = updated;
+    templates = new Map(batch.templates.map(type => [type.id, type]));
+    nextId = batch.nextId;
+    nextIntervals = nextId ? batch.intervals[nextId] ?? [] : [];
+    currentSession.progress = batch.progress;
+    if (counts) counts = { ...counts, [currentSession.deck.id]: batch.progress };
+    const current = batch.currentId ? cache.get(batch.currentId)?.card ?? null : null;
+    const revealed = !!current && position?.revealed === true
+      && position.cardId === current.id && position.lastReviewDate === current.lastReviewDate
+      && (position.version === undefined || cache.get(current.id)?.version === position.version)
+      && (position.templateRevision === undefined || templates.get(current.templateId)?.revision === position.templateRevision);
+    showCard(currentSession, current, current ? batch.intervals[current.id] ?? [] : [], revealed);
+    if (!current && view === 'study') finishSession(currentSession);
+  }
+
   async function loadNextCard(position?: CardPosition) {
-    if (!session || session.endReason !== null || loadingCard || submittingReview) return;
+    if (!session || session.endReason !== null || loadingCard || reviewLocked) return;
     resetReviewRequests();
     const version = cardVersion;
     const currentSession = session;
-    currentSession.card = null;
-    currentSession.revealed = false;
     loadingCard = true;
     try {
-      const next = await request<Card | null>('/api/decks/' + currentSession.deck.id + '/next-card');
-      if (version !== cardVersion) return;
-      if (next && !types[next.templateId]) {
-        const type = await request<Template>('/api/templates/' + next.templateId);
-        if (version !== cardVersion) return;
-        types[next.templateId] = type;
-      }
-      await loadSessionProgress(currentSession, version);
-      if (version !== cardVersion) return;
-      presentedType = next ? types[next.templateId] : undefined;
-      currentSession.card = next;
-      currentSession.revealed = !!next && position?.revealed === true
-        && position.cardId === next.id && position.lastReviewDate === next.lastReviewDate;
-      if (!next && view === 'study') finishSession(currentSession);
+      const batch = await request<ReviewBatch>('/api/decks/' + currentSession.deck.id + '/review-batch');
+      if (version === cardVersion) applyBatch(currentSession, batch, new Map(), position);
     } catch (error) {
       if (version === cardVersion) {
         reviewFailure = 'card';
@@ -239,18 +266,15 @@
     } finally {
       if (version === cardVersion) loadingCard = false;
     }
-    if (version === cardVersion && currentSession.revealed) await loadIntervals();
   }
 
   async function loadIntervals() {
-    if (!session?.revealed || !card || loadingCard || loadingIntervals || submittingReview) return;
-    const currentCard = card;
+    if (!card || loadingCard || loadingIntervals || intervals.length === ratings.length) return;
     const version = ++intervalVersion;
     loadingIntervals = true;
     reviewFailure = null;
-    intervals = [];
     try {
-      const outcomes = await request<ScheduledReview[]>('/api/cards/' + currentCard.id + '/intervals');
+      const outcomes = await request<ScheduledReview[]>('/api/cards/' + card.id + '/intervals');
       if (version !== intervalVersion) return;
       if (outcomes.length !== ratings.length || outcomes.some((outcome, index) =>
         outcome.grade !== ratings[index].grade || !Number.isFinite(outcome.interval) || outcome.interval <= 0)) {
@@ -260,7 +284,7 @@
     } catch (error) {
       if (version === intervalVersion) {
         reviewFailure = 'intervals';
-        if (active) snackbar(message(error), { Retry: () => { if (version === intervalVersion) refreshCard(); } }, true, 8000);
+        if (active) snackbar(message(error), { Retry: () => { if (version === intervalVersion) void loadIntervals(); } }, true, 8000);
       }
     } finally {
       if (version === intervalVersion) loadingIntervals = false;
@@ -268,44 +292,124 @@
   }
 
   function refreshCard() {
-    if (!card) { void loadNextCard(); return; }
-    void loadNextCard({ cardId: card.id, lastReviewDate: card.lastReviewDate, revealed: true });
+    if (reviewLocked) return;
+    void loadNextCard(card ? { cardId: card.id, lastReviewDate: card.lastReviewDate, revealed: true } : undefined);
   }
 
-  async function rateAnswer(key: string) {
+  function newReviewId() {
+    // Loopback HTTP and private HTTPS both support getRandomValues.
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  }
+
+  function rateAnswer(key: string) {
     const rating = ratings.find(rating => rating.key === key);
-    if (!session?.revealed || !card || !rating || loadingCard || loadingIntervals || submittingReview
-        || reviewFailure || intervals.length !== ratings.length) return;
-    const currentSession = session;
-    const currentCard = card;
+    if (!session?.revealed || !card || !rating || loadingCard || loadingIntervals
+        || reviewFailure || queuedGrade || intervals.length !== ratings.length) return;
+    if (pendingSubmission?.input.card.id === card.id || (pendingSubmission && !submittingReview)) return;
+    const snapshot = cache.get(card.id);
+    if (!snapshot) return;
+    const input = { id: newReviewId(), card: snapshot.card, version: snapshot.version,
+      templateRevision: presentedType?.revision, grade: rating.grade };
+    if (submittingReview) queuedGrade = input;
+    else beginSubmission(session, input);
+  }
+
+  function beginSubmission(currentSession: Session, input: GradeInput) {
     studyMenuOpen = false;
-    submittingReview = true;
-    try {
-      const body = `{"cardId":${JSON.stringify(currentCard.id)},"grade":${rating.grade}`
-        + `,"expectedLastReviewDate":${JSON.stringify(currentCard.lastReviewDate)}`
-        + `,"expectedDeckId":${encodeIntegerId(currentSession.deck.id)}}`;
-      const result = await request<ScheduledReview>('/api/reviews', undefined, 'POST', undefined, body);
-      if (result.completedPhase === 0) currentSession.completedNew++;
-      else if (result.completedPhase === 2) currentSession.completedDue++;
-      currentSession.card = null;
-      currentSession.revealed = false;
-      intervals = [];
-    } catch (error) {
-      if (currentSession.card) {
-        reviewFailure = 'submission';
-        if (active) snackbar(message(error), { Refresh: () => { if (session === currentSession && reviewFailure === 'submission') refreshCard(); } }, true, 8000);
-        return;
+    const next = nextId ? cache.get(nextId)?.card : undefined;
+    if (next) showCard(currentSession, next, nextIntervals, false);
+    nextId = null;
+    nextIntervals = [];
+    const cachedCards = Object.fromEntries([...cache].map(([id, entry]) => [id, entry.version]));
+    const body = '{"cardId":' + JSON.stringify(input.card.id) + ',"grade":' + input.grade
+      + ',"expectedLastReviewDate":' + JSON.stringify(input.card.lastReviewDate)
+      + ',"expectedDeckId":' + encodeIntegerId(currentSession.deck.id)
+      + ',"reviewId":' + JSON.stringify(input.id)
+      + (next ? ',"displayedCardId":' + JSON.stringify(next.id) : '')
+      + ',"cachedCards":' + JSON.stringify(cachedCards) + '}';
+    pendingSubmission = { input, body, cache };
+    void sendGrade(currentSession, pendingSubmission);
+  }
+
+  async function submitWithRetry(body: string) {
+    const retryDelays = [300, 900];
+    for (let attempt = 0; ; ++attempt) {
+      try {
+        return await request<ReviewReceipt>('/api/reviews', undefined, 'POST', AbortSignal.timeout(6000), body);
+      } catch (error) {
+        const delay = retryDelays[attempt];
+        if (!isRetryable(error) || delay === undefined) throw error;
+        await new Promise(resolve => setTimeout(resolve, delay));
       }
+    }
+  }
+
+  function isRetryable(error: unknown) {
+    return !(error instanceof HttpError) || error.status >= 500 || error.status === 408 || error.status === 429;
+  }
+
+  async function sendGrade(currentSession: Session, submission: Submission) {
+    if (submittingReview) return;
+    submittingReview = true;
+    reviewFailure = null;
+    const generation = cacheGeneration;
+    let receipt: ReviewReceipt;
+    try {
+      receipt = await submitWithRetry(submission.body);
+    } catch (error) {
+      if (session === currentSession) {
+        if (!isRetryable(error)) {
+          pendingSubmission = null;
+          queuedGrade = null;
+        }
+        reviewFailure = 'submission';
+        if (active) snackbar(message(error), { [pendingSubmission ? 'Retry' : 'Refresh']: retryOrRefresh }, true, 8000);
+      }
+      return;
     } finally {
       submittingReview = false;
     }
-    await loadNextCard();
+    if (session !== currentSession) return;
+    pendingSubmission = null;
+    if (receipt.completedPhase === 0) currentSession.completedNew++;
+    else if (receipt.completedPhase === 2) currentSession.completedDue++;
+    const shown = { cardId: card?.id, lastReviewDate: card?.lastReviewDate, revealed: currentSession.revealed,
+      version: card ? submission.cache.get(card.id)?.version : undefined, templateRevision: presentedType?.revision };
+    try {
+      if (generation === cacheGeneration) applyBatch(currentSession, receipt.batch, submission.cache, shown);
+      else await loadNextCard(shown);
+    } catch (error) {
+      queuedGrade = null;
+      reviewFailure = 'card';
+      if (active) snackbar(message(error), { Refresh: refreshCard }, true, 8000);
+      return;
+    }
+    if (session !== currentSession) return;
+    const pending = queuedGrade;
+    queuedGrade = null;
+    if (pending && !reviewFailure) {
+      if (card?.id === pending.card.id && cache.get(card.id)?.version === pending.version
+          && presentedType?.revision === pending.templateRevision && currentSession.revealed) {
+        beginSubmission(currentSession, pending);
+      } else if (active) {
+        snackbar('The next card changed. Please rate it again.', undefined, true);
+      }
+    }
+  }
+
+  function retryOrRefresh() {
+    if (session && pendingSubmission) void sendGrade(session, pendingSubmission);
+    else refreshCard();
   }
 
   function revealAnswer() {
-    if (!session || !card || loadingCard || submittingReview || session.revealed) return;
+    if (!session || !card || loadingCard || session.revealed || reviewFailure === 'submission') return;
     session.revealed = true;
-    void loadIntervals();
+    if (!intervals.length && !reviewFailure) void loadIntervals();
   }
 
   function formatInterval(seconds: number) {
@@ -316,7 +420,7 @@
     return days + (days === 1 ? ' day' : ' days');
   }
   function editCurrentCard() {
-    if (!card || submittingReview) return;
+    if (!card || reviewLocked) return;
     studyMenuOpen = false;
     onEditCard(card.id);
   }
@@ -363,7 +467,7 @@
   async function submit() {
     if (saving || (modal === 'options' && (loadingOptions || !options))) return;
     if (modal === 'end') {
-      if (submittingReview || !session) return;
+      if (reviewLocked || !session) return;
       dialogOpen = false;
       backToDecks();
       return;
@@ -498,44 +602,33 @@
   });
 
   onMount(() => {
+    const refreshBatch = () => {
+      clearBatch();
+      if (!session || session.endReason !== null || reviewLocked) return;
+      const position = { cardId: card?.id, lastReviewDate: card?.lastReviewDate, revealed: session.revealed };
+      if (loadingCard) resetReviewRequests();
+      void loadNextCard(position);
+    };
     const deleted = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
-      if (card?.id === id && !submittingReview) void loadNextCard();
+      if (cache.has(id) || loadingCard || pendingSubmission) refreshBatch();
     };
     const updated = (event: Event) => {
       const changed = (event as CustomEvent<Card>).detail;
-      if (!session || card?.id !== changed.id) return;
-      if (card.lastReviewDate !== changed.lastReviewDate || card.deckId !== changed.deckId) {
-        if (!submittingReview) void loadNextCard();
-      } else {
-        session.card = changed;
-      }
+      if (cache.has(changed.id) || loadingCard || pendingSubmission) refreshBatch();
     };
-    const templateChanged = (event: Event) => {
-      const {id, deleted} = (event as CustomEvent<{id: string; deleted: boolean}>).detail;
-      delete types[id];
-      if (!session || session.endReason !== null) return;
-      const removedCurrentCard = deleted && card?.templateId === id;
-      if (submittingReview) {
-        if (removedCurrentCard) {
-          session.card = null;
-          session.revealed = false;
-        }
-        return;
-      }
-      if (loadingCard || removedCurrentCard) {
-        resetReviewRequests();
-        void loadNextCard();
-      } else if (deleted) {
-        void loadSessionProgress(session, cardVersion);
-      }
+    const templateChanged = () => refreshBatch();
+    const resume = () => {
+      if (active && session && session.endReason === null && !reviewLocked && !loadingCard && !queuedGrade) refreshBatch();
     };
+    window.addEventListener('focus', resume);
     window.addEventListener('zikron-template-changed', templateChanged);
     window.addEventListener('zikron-card-deleted', deleted);
     window.addEventListener('zikron-card-updated', updated);
     savedSession = readStored<SavedSession | null>(sessionStorage, 'zikron.review-session', null);
     void loadDecks();
     return () => {
+      window.removeEventListener('focus', resume);
       window.removeEventListener('zikron-template-changed', templateChanged);
       window.removeEventListener('zikron-card-deleted', deleted);
       window.removeEventListener('zikron-card-updated', updated);
@@ -687,7 +780,7 @@
                 {#if studyMenuOpen}
                   <div id="study-options-menu" class="context-menu action-menu" role="group" aria-label="Review options" tabindex="-1">
                     <Menu>
-                      <MenuItem icon={materialIcon('edit')} disabled={submittingReview} onclick={editCurrentCard}>Edit card</MenuItem>
+                      <MenuItem icon={materialIcon('edit')} disabled={reviewLocked} onclick={editCurrentCard}>Edit card</MenuItem>
                       <MenuItem icon={materialIcon('archive')} disabled onclick={() => {}}>Bury card</MenuItem>
                       <MenuItem icon={materialIcon('pause_circle')} disabled onclick={() => {}}>Suspend card</MenuItem>
                       <Divider />
@@ -698,7 +791,7 @@
               </div>
             {/if}
             <Button variant="text" iconType="full" aria-label="End session" title="End session"
-              disabled={submittingReview} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
+              disabled={reviewLocked} onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button>
           </div>
         </div>
       {/if}
@@ -738,12 +831,12 @@
       </div>
       <footer class="study-footer">
         <div class="study-rating-controls">
-          {#if !session.revealed}
+          {#if reviewFailure === 'submission'}
+            <Button onclick={retryOrRefresh}>{pendingSubmission ? 'Retry review' : 'Refresh card'}</Button>
+          {:else if !session.revealed}
             <Button onclick={revealAnswer} aria-keyshortcuts="Space">Show answer</Button>
-          {:else if reviewFailure === 'submission'}
-            <Button onclick={refreshCard}>Refresh card</Button>
           {:else if reviewFailure === 'intervals'}
-            <Button onclick={refreshCard}>Retry intervals</Button>
+            <Button onclick={loadIntervals}>Retry intervals</Button>
           {:else if loadingIntervals || intervals.length !== ratings.length}
             <p role="status" class="muted">Calculating intervals…</p>
           {:else}
@@ -752,7 +845,7 @@
                 {@const interval = formatInterval(intervals[rating.grade - 1].interval)}
                 <div class="study-rating">
                   <span class="rating-interval">{interval}</span>
-                  <Button variant="tonal" style="width: 100%; min-width: 0; padding-inline: 8px;" aria-label={rating.label + ', ' + interval} title={rating.label + ' (' + rating.key + (rating.key === '3' ? ' or Space' : '') + ')'} aria-keyshortcuts={rating.key + (rating.key === '3' ? ' Space' : '')} disabled={submittingReview} onclick={() => rateAnswer(rating.key)}>{rating.label}</Button>
+                  <Button variant="tonal" style="width: 100%; min-width: 0; padding-inline: 8px;" aria-label={rating.label + ', ' + interval} title={rating.label + ' (' + rating.key + (rating.key === '3' ? ' or Space' : '') + ')'} aria-keyshortcuts={rating.key + (rating.key === '3' ? ' Space' : '')} disabled={!!queuedGrade || pendingSubmission?.input.card.id === card?.id} onclick={() => rateAnswer(rating.key)}>{rating.label}</Button>
                 </div>
               {/each}
             </div>
