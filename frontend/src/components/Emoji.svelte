@@ -11,6 +11,17 @@
 </span>
 
 <style>
-  .emoji-graphic { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; vertical-align: middle; }
-  img { width: 100%; height: 100%; object-fit: contain; }
+  .emoji-graphic {
+    display: inline-flex;
+    width: 24px;
+    height: 24px;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+  }
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
 </style>
