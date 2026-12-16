@@ -1,4 +1,5 @@
 use crate::review::ReviewPhase;
+use fsrs::MemoryState;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::string::String;
@@ -22,7 +23,7 @@ pub struct Card
   /* Scheduling information */
   review_phase: ReviewPhase,
   learning_step: Option<i32>,
-  //memory_state: Option<MemoryState>
+  memory_state: Option<MemoryState>,
   due_date: Option<SystemTime>,
   last_review_date: Option<SystemTime>,
 }
@@ -44,6 +45,7 @@ impl Card
       sort_field: String::new(),
       review_phase: ReviewPhase::New,
       learning_step: None,
+      memory_state: None,
       due_date: None,
       last_review_date: None,
     }
