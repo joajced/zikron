@@ -1,6 +1,7 @@
 use std::time::SystemTime;
 use uuid::Uuid;
 
+#[derive(Copy, Clone)]
 pub enum ReviewPhase
 {
   New = 0,
