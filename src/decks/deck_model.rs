@@ -63,4 +63,18 @@ impl Deck
   {
     self.date_modified
   }
+  pub fn set_group_id(&mut self, group_id: i64)
+  {
+    self.group_id = group_id;
+  }
+
+  pub fn set_name(&mut self, name: String)
+  {
+    self.name = name;
+  }
+
+  pub fn set_icon(&mut self, icon: String)
+  {
+    self.icon = icon;
+  }
 }
