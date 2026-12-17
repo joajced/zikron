@@ -1,6 +1,6 @@
 = Zikron
 
-Zikron is a self-hosted flashcard application built in C++.
+Zikron is a self-hosted flashcard application built in Rust.
 
 image::docs/screenshots/review_1.png[Review tab]
 

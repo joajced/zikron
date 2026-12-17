@@ -1,8 +1,0 @@
-set(zikron_vcpkg_root "$ENV{VCPKG_ROOT}")
-if(NOT zikron_vcpkg_root)
-  set(zikron_vcpkg_root "$ENV{HOME}/.local/share/vcpkg")
-endif()
-if(NOT EXISTS "${zikron_vcpkg_root}/scripts/buildsystems/vcpkg.cmake")
-  message(FATAL_ERROR "Bootstrap vcpkg at ~/.local/share/vcpkg or set VCPKG_ROOT to its location.")
-endif()
-include("${zikron_vcpkg_root}/scripts/buildsystems/vcpkg.cmake")

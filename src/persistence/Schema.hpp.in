@@ -1,5 +1,0 @@
-#pragma once
-
-namespace zikron::persistence {
-inline constexpr char schemaSql[] = R"zikron_sql(@ZIKRON_SCHEMA_SQL@)zikron_sql";
-}
