@@ -1449,6 +1449,7 @@
   onscroll={closeCardMenu}
   onkeydown={browseWindowKey}
   onpointerdown={closeOutsideColumnMenu}
+  ontouchstart={closeOutsideColumnMenu}
   onfocusin={closeOutsideColumnMenu}
   onpointermove={trackColumnMove}
   onpointerup={finishColumnMove}

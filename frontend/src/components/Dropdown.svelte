@@ -19,6 +19,7 @@
   } = $props();
 
   const id = $props.id();
+  const nativePopovers = CSS.supports('selector(:popover-open)');
   let trigger = $state<HTMLButtonElement>();
   let popup = $state<HTMLDivElement>();
   let expanded = $state(false);
@@ -99,57 +100,71 @@
 <div class="field" class:inline-label={inlineLabel}>
   <label id={id + '-label'} for={id}>{label}</label>
   <div class="control">
-    <button
-      {id}
-      bind:this={trigger}
-      type="button"
-      class="trigger m3-layer"
-      {disabled}
-      aria-labelledby={id + '-label ' + id + '-value'}
-      aria-haspopup="listbox"
-      aria-expanded={expanded}
-      aria-controls={id + '-options'}
-      popovertarget={id + '-options'}
-      onkeydown={onTriggerKey}
-    >
-      <span class="value" id={id + '-value'}><bdi>{labelText}</bdi></span>
-      <span class="arrow" class:expanded><Icon name="arrow_drop_down" /></span>
-    </button>
-    <div
-      class="popup"
-      id={id + '-options'}
-      bind:this={popup}
-      popover="auto"
-      role="listbox"
-      aria-labelledby={id + '-label'}
-      tabindex="-1"
-      onbeforetoggle={event => {
-        if (event.newState === 'open') event.currentTarget.style.visibility = 'hidden';
-      }}
-      ontoggle={position}
-      onkeydown={onOptionKey}
-      onfocusout={event => {
-        if (
-          event.relatedTarget instanceof Node &&
-          !event.currentTarget.contains(event.relatedTarget) &&
-          event.relatedTarget !== trigger
-        )
-          close();
-      }}
-    >
-      <Menu>
+    {#if !nativePopovers}
+      <select
+        {id}
+        class="native-select"
+        {disabled}
+        {value}
+        onchange={event => choose(event.currentTarget.value)}
+      >
         {#each options as option (option.value)}
-          <button
-            type="button"
-            role="option"
-            class="option m3-layer"
-            aria-selected={value === option.value}
-            tabindex="-1"
-            onclick={() => choose(option.value)}><bdi>{option.text}</bdi></button
-          >
+          <option value={option.value}>{option.text}</option>
         {/each}
-      </Menu>
-    </div>
+      </select>
+    {:else}
+      <button
+        {id}
+        bind:this={trigger}
+        type="button"
+        class="trigger m3-layer"
+        {disabled}
+        aria-labelledby={id + '-label ' + id + '-value'}
+        aria-haspopup="listbox"
+        aria-expanded={expanded}
+        aria-controls={id + '-options'}
+        popovertarget={id + '-options'}
+        onkeydown={onTriggerKey}
+      >
+        <span class="value" id={id + '-value'}><bdi>{labelText}</bdi></span>
+        <span class="arrow" class:expanded><Icon name="arrow_drop_down" /></span>
+      </button>
+      <div
+        class="popup"
+        id={id + '-options'}
+        bind:this={popup}
+        popover="auto"
+        role="listbox"
+        aria-labelledby={id + '-label'}
+        tabindex="-1"
+        onbeforetoggle={event => {
+          if (event.newState === 'open') event.currentTarget.style.visibility = 'hidden';
+        }}
+        ontoggle={position}
+        onkeydown={onOptionKey}
+        onfocusout={event => {
+          if (
+            event.relatedTarget instanceof Node &&
+            !event.currentTarget.contains(event.relatedTarget) &&
+            event.relatedTarget !== trigger
+          )
+            close();
+        }}
+      >
+        <Menu>
+          {#each options as option (option.value)}
+            <button
+              type="button"
+              role="option"
+              class="option m3-layer"
+              aria-selected={value === option.value}
+              tabindex="-1"
+              onclick={() => choose(option.value)}><bdi>{option.text}</bdi></button
+            >
+          {/each}
+        </Menu>
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -169,6 +184,16 @@
   }
   label {
     color: var(--m3c-on-surface-variant);
+  }
+  .native-select {
+    width: 100%;
+    min-height: 56px;
+    padding-inline: 16px;
+    font-size: 16px;
+    border: 1px solid var(--m3c-outline);
+    border-radius: var(--m3-field-outlined-shape, 4px);
+    background: var(--m3v-background, var(--m3c-surface));
+    color: var(--m3c-on-surface);
   }
   .trigger {
     display: flex;

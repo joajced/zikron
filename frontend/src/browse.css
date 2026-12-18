@@ -76,6 +76,8 @@ main.browse-active > div:not([hidden]) {
   color: inherit;
   font: inherit;
   font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .browse-search-bar input::placeholder {
@@ -84,6 +86,14 @@ main.browse-active > div:not([hidden]) {
 }
 
 .browse-search-bar input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.browse-search-bar input::-webkit-search-decoration {
+  display: none;
+}
+
+.browse-search-bar input::-webkit-search-results-decoration {
   display: none;
 }
 
@@ -551,6 +561,27 @@ main.browse-active > div:not([hidden]) {
 
 .browse-field-box.editing:focus-within > label {
   color: var(--m3c-primary);
+}
+
+@media (max-width: 600px), (hover: none) and (pointer: coarse) {
+  /* iOS zooms the viewport when focusing smaller form controls. */
+  #browse-add-form :is(input, textarea, select) {
+    font-size: max(16px, 1rem);
+  }
+
+  .browse-search-bar:focus-within {
+    outline-width: 1px;
+    outline-offset: -1px;
+  }
+
+  .browse-field-box.editing:focus-within {
+    outline: none;
+  }
+
+  .browse-field-box.editing,
+  .browse-field-box.editing > label {
+    transition: none;
+  }
 }
 
 .browse-field-box > .browse-field-content,

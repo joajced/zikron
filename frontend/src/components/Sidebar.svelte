@@ -14,8 +14,7 @@
     { id: 'browse', label: 'Browse', icon: 'database_search' },
     { id: 'templates', label: 'Templates', icon: 'list_alt' },
     { id: 'activity', label: 'Activity', icon: 'history' },
-    { id: 'settings', label: 'Settings', icon: 'settings' },
-    { id: 'help', label: 'Help', icon: 'help' }
+    { id: 'settings', label: 'Settings', icon: 'settings' }
   ];
 
   function navigateByKey(
@@ -216,14 +215,14 @@
     .navigation-destinations {
       flex: 1;
       min-inline-size: 0;
-      flex-direction: row;
+      display: grid;
+      grid-template-columns: repeat(var(--navigation-count), minmax(0, 1fr));
       gap: 0;
       overflow: visible;
     }
 
     .navigation-destination {
-      flex: 1 1 auto;
-      min-inline-size: min(48px, calc(100% / var(--navigation-count)));
+      min-inline-size: 0;
       min-block-size: 64px;
       padding: 6px 0;
     }
