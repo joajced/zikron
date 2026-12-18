@@ -7,15 +7,15 @@ use uuid::Uuid;
 
 pub struct Card
 {
-  id: Uuid,
-  deck_id: i64,
-  template_id: i64,
-  date_created: SystemTime,
-  date_modified: SystemTime,
-  fields: HashMap<Uuid, String>, // global field UUID -> field content (HTML)
-  sort_field: String,
-  tags: BTreeSet<String>,
-  review_phase: ReviewPhase,
+  pub(super) id: Uuid,
+  pub(super) deck_id: i64,
+  pub(super) template_id: i64,
+  pub(super) date_created: SystemTime,
+  pub(super) date_modified: SystemTime,
+  pub(super) fields: HashMap<Uuid, String>, // global field UUID -> field content (HTML)
+  pub(super) sort_field: String,
+  pub(super) tags: BTreeSet<String>,
+  pub(super) review_phase: ReviewPhase,
 }
 
 impl Card

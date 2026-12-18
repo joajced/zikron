@@ -5,12 +5,12 @@ const MAX_ICON_CODE_POINTS: usize = 10;
 
 pub struct Deck
 {
-  id: i64,
-  group_id: i64,
-  name: String,
-  icon: Option<String>,
-  date_created: SystemTime,
-  date_modified: SystemTime,
+  pub(super) id: i64,
+  pub(super) group_id: i64,
+  pub(super) name: String,
+  pub(super) icon: Option<String>,
+  pub(super) date_created: SystemTime,
+  pub(super) date_modified: SystemTime,
 }
 
 impl Deck
@@ -62,19 +62,5 @@ impl Deck
   pub fn date_modified(&self) -> SystemTime
   {
     self.date_modified
-  }
-  pub fn set_group_id(&mut self, group_id: i64)
-  {
-    self.group_id = group_id;
-  }
-
-  pub fn set_name(&mut self, name: String)
-  {
-    self.name = name;
-  }
-
-  pub fn set_icon(&mut self, icon: String)
-  {
-    self.icon = icon;
   }
 }
