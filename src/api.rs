@@ -22,3 +22,23 @@ pub async fn get_card(Path(id): Path<String>) // TODO: Check Deserialize for Uui
 {
 
 }
+
+pub async fn edit_card(Path(id): Path<String>)
+{
+
+}
+
+pub async fn delete_card(Path(id): Path<String>)
+{
+
+}
+
+pub async fn move_card(Path(id): Path<String>)
+{
+
+}
+
+pub async fn get_card_intervals(Path(id): Path<String>)
+{
+
+}
