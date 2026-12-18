@@ -3,7 +3,6 @@ mod cards;
 mod persistence;
 mod review;
 
-use std::net::TcpListener;
 use axum::{
   extract::Path,
   routing::{ get, post, put, patch, delete },
