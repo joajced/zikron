@@ -1,5 +1,4 @@
 use crate::review::ReviewPhase;
-use fsrs::MemoryState;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::string::String;
@@ -8,24 +7,15 @@ use uuid::Uuid;
 
 pub struct Card
 {
-  /* Metadata */
   id: Uuid,
   deck_id: i64,
   template_id: i64,
   date_created: SystemTime,
   date_modified: SystemTime,
-
-  /* Content */
   fields: HashMap<Uuid, String>, // global field UUID -> field content (HTML)
   sort_field: String,
   tags: BTreeSet<String>,
-
-  /* Scheduling information */
   review_phase: ReviewPhase,
-  last_review_date: Option<SystemTime>,
-  due_date: Option<SystemTime>,
-  memory_state: Option<MemoryState>,
-  learning_step: Option<i32>,
 }
 
 impl Card
@@ -44,10 +34,6 @@ impl Card
       sort_field: String::new(),
       tags: BTreeSet::new(),
       review_phase: ReviewPhase::New,
-      last_review_date: None,
-      due_date: None,
-      memory_state: None,
-      learning_step: None,
     }
   }
 
@@ -94,22 +80,5 @@ impl Card
   pub fn review_phase(&self) -> ReviewPhase
   {
     self.review_phase
-  }
-
-  pub fn last_review_date(&self) -> Option<SystemTime>
-  {
-    self.last_review_date
-  }
-
-  pub fn due_date(&self) -> Option<SystemTime>
-  {
-    self.due_date
-  }
-
-  // TODO: Getter for MemoryState
-
-  pub fn learning_step(&self) -> Option<i32>
-  {
-    self.learning_step
   }
 }

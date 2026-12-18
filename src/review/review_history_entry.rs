@@ -1,12 +1,28 @@
+use fsrs::MemoryState;
 use std::time::SystemTime;
 use uuid::Uuid;
 
 #[derive(Copy, Clone)]
 pub enum ReviewPhase
 {
-  New = 0,
-  Learning = 1,
-  Review = 2,
+  New,
+  Learning
+  {
+    step: i32,
+    review_state: ReviewState,
+  },
+  Review
+  {
+    review_state: ReviewState,
+  },
+} // TODO: Enforce new constraints in the schema
+
+#[derive(Copy, Clone)]
+struct ReviewState
+{
+  last_review_date: SystemTime,
+  due_date: SystemTime,
+  memory_state: MemoryState,
 }
 
 pub struct ReviewHistoryEntry
