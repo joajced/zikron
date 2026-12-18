@@ -1,42 +1,42 @@
 /* Material 3 tonal spot theme, generated from the fixed blue seed #346fb9. */
 :root {
-  color-scheme: light dark;
-  --m3c-surface: light-dark(#f9f9ff, #111318);
-  --m3c-surface-dim: light-dark(#d9dae0, #111318);
-  --m3c-surface-bright: light-dark(#f9f9ff, #37393e);
-  --m3c-surface-container-lowest: light-dark(#ffffff, #0c0e13);
-  --m3c-surface-container-low: light-dark(#f3f3fa, #191c20);
-  --m3c-surface-container: light-dark(#ededf4, #1d2024);
-  --m3c-surface-container-high: light-dark(#e7e8ee, #282a2f);
-  --m3c-surface-container-highest: light-dark(#e1e2e9, #32353a);
-  --m3c-on-surface: light-dark(#191c20, #e1e2e9);
-  --m3c-surface-variant: light-dark(#e0e2ec, #43474e);
-  --m3c-on-surface-variant: light-dark(#43474e, #c4c6cf);
-  --m3c-inverse-surface: light-dark(#2e3035, #e1e2e9);
-  --m3c-inverse-on-surface: light-dark(#f0f0f7, #2e3035);
-  --m3c-outline: light-dark(#74777f, #8d9199);
-  --m3c-outline-variant: light-dark(#c4c6cf, #43474e);
+  color-scheme: light;
+  --m3c-surface: #f9f9ff;
+  --m3c-surface-dim: #d9dae0;
+  --m3c-surface-bright: #f9f9ff;
+  --m3c-surface-container-lowest: #ffffff;
+  --m3c-surface-container-low: #f3f3fa;
+  --m3c-surface-container: #ededf4;
+  --m3c-surface-container-high: #e7e8ee;
+  --m3c-surface-container-highest: #e1e2e9;
+  --m3c-on-surface: #191c20;
+  --m3c-surface-variant: #e0e2ec;
+  --m3c-on-surface-variant: #43474e;
+  --m3c-inverse-surface: #2e3035;
+  --m3c-inverse-on-surface: #f0f0f7;
+  --m3c-outline: #74777f;
+  --m3c-outline-variant: #c4c6cf;
   --m3c-shadow: #000000;
   --m3c-scrim: #000000;
-  --m3c-surface-tint: light-dark(#3d5f90, #a6c8ff);
-  --m3c-primary: light-dark(#3d5f90, #a6c8ff);
-  --m3c-on-primary: light-dark(#ffffff, #03305f);
-  --m3c-primary-container: light-dark(#d5e3ff, #234776);
-  --m3c-on-primary-container: light-dark(#234776, #d5e3ff);
-  --m3c-inverse-primary: light-dark(#a6c8ff, #3d5f90);
-  --m3c-secondary: light-dark(#555f71, #bdc7dc);
-  --m3c-on-secondary: light-dark(#ffffff, #273141);
-  --m3c-secondary-container: light-dark(#d9e3f8, #3d4758);
-  --m3c-on-secondary-container: light-dark(#3d4758, #d9e3f8);
-  --m3c-tertiary: light-dark(#6e5676, #dbbde2);
-  --m3c-on-tertiary: light-dark(#ffffff, #3e2846);
-  --m3c-tertiary-container: light-dark(#f8d8ff, #553f5d);
-  --m3c-on-tertiary-container: light-dark(#553f5d, #f8d8ff);
-  --m3c-error: light-dark(#ba1a1a, #ffb4ab);
-  --m3c-on-error: light-dark(#ffffff, #690005);
-  --m3c-error-container: light-dark(#ffdad6, #93000a);
-  --m3c-on-error-container: light-dark(#93000a, #ffdad6);
-  --status-success: light-dark(#27613d, #91d5a5);
+  --m3c-surface-tint: #3d5f90;
+  --m3c-primary: #3d5f90;
+  --m3c-on-primary: #ffffff;
+  --m3c-primary-container: #d5e3ff;
+  --m3c-on-primary-container: #234776;
+  --m3c-inverse-primary: #a6c8ff;
+  --m3c-secondary: #555f71;
+  --m3c-on-secondary: #ffffff;
+  --m3c-secondary-container: #d9e3f8;
+  --m3c-on-secondary-container: #3d4758;
+  --m3c-tertiary: #6e5676;
+  --m3c-on-tertiary: #ffffff;
+  --m3c-tertiary-container: #f8d8ff;
+  --m3c-on-tertiary-container: #553f5d;
+  --m3c-error: #ba1a1a;
+  --m3c-on-error: #ffffff;
+  --m3c-error-container: #ffdad6;
+  --m3c-on-error-container: #93000a;
+  --status-success: #27613d;
   --m3c-primary-fixed: #d5e3ff;
   --m3c-primary-fixed-dim: #a6c8ff;
   --m3c-on-primary-fixed: #001c3b;
@@ -73,11 +73,54 @@
   --activity-3: color-mix(in srgb, var(--m3c-primary) 75%, var(--activity-0));
   --activity-4: var(--m3c-primary);
 }
-:root[data-theme='light'] {
-  color-scheme: light;
-}
-:root[data-theme='dark'] {
+
+/* Expand the same palette for explicit and system dark mode at build time. */
+@mixin --zikron-dark-theme {
   color-scheme: dark;
+  --m3c-surface: #111318;
+  --m3c-surface-dim: #111318;
+  --m3c-surface-bright: #37393e;
+  --m3c-surface-container-lowest: #0c0e13;
+  --m3c-surface-container-low: #191c20;
+  --m3c-surface-container: #1d2024;
+  --m3c-surface-container-high: #282a2f;
+  --m3c-surface-container-highest: #32353a;
+  --m3c-on-surface: #e1e2e9;
+  --m3c-surface-variant: #43474e;
+  --m3c-on-surface-variant: #c4c6cf;
+  --m3c-inverse-surface: #e1e2e9;
+  --m3c-inverse-on-surface: #2e3035;
+  --m3c-outline: #8d9199;
+  --m3c-outline-variant: #43474e;
+  --m3c-surface-tint: #a6c8ff;
+  --m3c-primary: #a6c8ff;
+  --m3c-on-primary: #03305f;
+  --m3c-primary-container: #234776;
+  --m3c-on-primary-container: #d5e3ff;
+  --m3c-inverse-primary: #3d5f90;
+  --m3c-secondary: #bdc7dc;
+  --m3c-on-secondary: #273141;
+  --m3c-secondary-container: #3d4758;
+  --m3c-on-secondary-container: #d9e3f8;
+  --m3c-tertiary: #dbbde2;
+  --m3c-on-tertiary: #3e2846;
+  --m3c-tertiary-container: #553f5d;
+  --m3c-on-tertiary-container: #f8d8ff;
+  --m3c-error: #ffb4ab;
+  --m3c-on-error: #690005;
+  --m3c-error-container: #93000a;
+  --m3c-on-error-container: #ffdad6;
+  --status-success: #91d5a5;
+}
+
+:root[data-theme='dark'] {
+  @apply --zikron-dark-theme;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    @apply --zikron-dark-theme;
+  }
 }
 
 /* Standard Material component density. */
