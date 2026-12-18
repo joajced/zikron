@@ -1,4 +1,5 @@
 mod card_model;
+mod card_repository;
 mod card_serialization;
 mod card_service;
 
