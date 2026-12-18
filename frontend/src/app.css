@@ -523,15 +523,38 @@ main:focus {
   color: var(--m3c-on-surface);
 }
 
-.appearance-setting {
-  margin-block-start: 16px;
+.settings {
+  display: grid;
+  gap: 24px;
+}
+
+.settings section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--m3c-outline-variant);
+  border-radius: 12px;
+}
+
+/* Material draws its animated focus ring as a shadow on the control. */
+.settings :is(.trigger, .native-select, .option):focus {
+  outline: none;
+  animation: none;
+  box-shadow: none;
+}
+
+.settings .native-select:focus {
+  border-color: var(--m3c-outline);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .settings :is(.trigger, .option):focus-visible {
+    text-decoration: underline;
+  }
 }
 
 .placeholder-actions {
-  margin-top: 8px;
-}
-
-.about-panel p {
   margin-top: 8px;
 }
 
@@ -561,6 +584,11 @@ main:focus {
 
 .session-progress.progress-endpoint [role='progressbar'] {
   gap: 0;
+}
+
+/* Older WebKit cannot parse the library's linear() easing function. */
+.session-progress [role='progressbar'] .percent {
+  transition: width 250ms ease-out;
 }
 
 .session-progress-unavailable {
@@ -627,6 +655,13 @@ main:focus {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* Keep the button disabled during a save without flashing its disabled fill. */
+#end-session[aria-busy='true'] {
+  background-color: transparent;
+  color: var(--m3c-primary);
+  opacity: 1;
 }
 
 .study-content {
@@ -723,6 +758,34 @@ main:focus {
 .study-empty p {
   color: var(--m3c-on-surface-variant);
   line-height: 1.5;
+}
+
+@keyframes popup-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Fade the whole dialog together, including its action row. */
+dialog[open].m3-container,
+dialog[open]::backdrop,
+#template-layout-preview[open],
+.context-menu,
+.browse-column-menu,
+.review-fab-actions:not([hidden]),
+[popover] > .m3-container {
+  animation: popup-fade 150ms ease-out;
+}
+
+dialog[open].m3-container {
+  transition: none;
+}
+
+dialog[open].m3-container > :is(.headline, .content, .buttons) {
+  animation: none;
 }
 
 dialog#review-dialog,
@@ -1013,6 +1076,22 @@ dialog#browse-dialog {
     padding: 0 0 var(--navigation-height);
   }
 
+  .workspace.settings-active {
+    min-height: 100dvh;
+    background: var(--m3c-surface-container-low);
+    padding-inline: 16px;
+  }
+
+  .settings {
+    gap: 32px;
+  }
+
+  .settings section {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
   .review-page-actions,
   .empty-deck-action {
     display: none;
@@ -1113,14 +1192,38 @@ dialog#browse-dialog {
 }
 
 @media (max-width: 600px), (hover: none) and (pointer: coarse) {
-  main:has(.review-route:not([hidden]) .deck-panel) {
+  :root {
     -webkit-tap-highlight-color: transparent;
   }
 
-  .review-route:has(.deck-panel):focus,
-  .deck-panel:focus,
-  .deck-table:focus,
-  .deck-table-body:focus {
+  /* The Material focus animation paints a box shadow even on the page itself. */
+  :where(html, body, main, div, section, input, textarea, select, [contenteditable]):focus-visible {
+    animation: none;
+  }
+
+  :where(html, body, main, div, section):focus:not([tabindex='0']) {
     outline: none;
+  }
+
+  .deck-option-row :is(input, textarea):focus-visible {
+    border-color: var(--m3c-primary);
+    outline: none;
+  }
+
+  .m3-container > :is(input, textarea, select) ~ .layer,
+  .m3-container > :is(input, textarea, select) ~ label {
+    transition: none;
+  }
+
+  .m3-container > :is(input, textarea):enabled:focus ~ .layer {
+    border-width: 1px;
+  }
+
+  .m3-container.enabled:focus-within > select ~ .layer {
+    border-width: 1px;
+  }
+
+  .native-select:focus-visible {
+    border-color: var(--m3c-primary);
   }
 }

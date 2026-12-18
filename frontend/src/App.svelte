@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { Card, Snackbar } from 'm3-svelte';
+  import { Snackbar } from 'm3-svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Review from './components/Review.svelte';
   import Browse from './components/Browse.svelte';
@@ -8,11 +8,11 @@
   import Activity from './components/Activity.svelte';
   import Dropdown from './components/Dropdown.svelte';
   const version = import.meta.env.VITE_ZIKRON_VERSION ?? 'development';
+  const nativePopovers = CSS.supports('selector(:popover-open)');
   const tabs: Record<string, string> = {
     browse: 'Browse',
     templates: 'Templates',
-    settings: 'Settings',
-    help: 'Help'
+    settings: 'Settings'
   };
   const themePreferenceKey = 'zikron.themePreference';
   const themeOptions = [
@@ -38,6 +38,16 @@
     } catch {
       // The choice still applies while this page is open.
     }
+  }
+
+  // A tap on blank space in older WebKit may never move focus or send a click.
+  function dismissOutsidePopover(event: TouchEvent) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const menu = document.querySelector<HTMLElement>('[popover="auto"]:popover-open');
+    if (!menu || menu.contains(target)) return;
+    const trigger = target.closest('[popovertarget]');
+    if (trigger?.getAttribute('popovertarget') !== menu.id) menu.hidePopover();
   }
 
   function route() {
@@ -71,7 +81,10 @@
   onMount(route);
 </script>
 
-<svelte:window onhashchange={route} />
+<svelte:window
+  onhashchange={route}
+  ontouchstart={nativePopovers ? undefined : dismissOutsidePopover}
+/>
 <a class="skip-link" href="#main-content">Skip to content</a>
 <div
   class="app-shell"
@@ -80,6 +93,7 @@
   <Sidebar {active} bind:height={navigationHeight} />
   <div
     class="workspace"
+    class:settings-active={active === 'settings'}
     class:has-side-panel={(active === 'browse' && !reviewEditId) || active === 'templates'}
   >
     <main class:browse-active={active === 'browse'} id="main-content" tabindex="-1">
@@ -98,30 +112,24 @@
       <div hidden={active !== 'templates'}><Templates active={active === 'templates'} /></div>
       {#if active === 'activity'}
         <Activity />
-      {:else if active === 'help'}
-        <h1 class="sr-only">Help</h1>
-        <section class="about-panel" aria-labelledby="about-zikron">
-          <Card variant="outlined">
-            <h2 id="about-zikron">About Zikron</h2>
-            <p class="muted">Version {version}</p>
-          </Card>
-        </section>
       {:else if active === 'settings'}
         <h1 class="sr-only">Settings</h1>
-        <section aria-labelledby="appearance-heading">
-          <Card variant="outlined">
+        <div class="settings">
+          <section aria-labelledby="appearance-heading">
             <h2 id="appearance-heading">Appearance</h2>
-            <div class="appearance-setting">
-              <Dropdown
-                label="Theme"
-                options={themeOptions}
-                value={theme}
-                inlineLabel
-                onchange={setTheme}
-              />
-            </div>
-          </Card>
-        </section>
+            <Dropdown
+              label="Theme"
+              options={themeOptions}
+              value={theme}
+              inlineLabel
+              onchange={setTheme}
+            />
+          </section>
+          <section aria-labelledby="about-zikron">
+            <h2 id="about-zikron">About Zikron</h2>
+            <p class="muted">Version {version}</p>
+          </section>
+        </div>
       {/if}
     </main>
   </div>

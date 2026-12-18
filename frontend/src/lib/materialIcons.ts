@@ -26,7 +26,6 @@ import iconFiberNew from '@ktibow/iconset-material-symbols/fiber-new';
 import iconFileExport from '@ktibow/iconset-material-symbols/file-export-outline';
 import iconFilterList from '@ktibow/iconset-material-symbols/filter-list';
 import iconHelp from '@ktibow/iconset-material-symbols/help-outline';
-import iconHelpFilled from '@ktibow/iconset-material-symbols/help';
 import iconHistory from '@ktibow/iconset-material-symbols/history';
 import iconInfo from '@ktibow/iconset-material-symbols/info-outline';
 import iconLabel from '@ktibow/iconset-material-symbols/label-outline';
@@ -70,7 +69,6 @@ const icons: Record<string, typeof iconAdd> = {
   fiber_new: iconFiberNew,
   file_export: iconFileExport,
   filter_list: iconFilterList,
-  help: iconHelp,
   history: iconHistory,
   info: iconInfo,
   label: iconLabel,
@@ -92,7 +90,6 @@ const icons: Record<string, typeof iconAdd> = {
 const filledIcons: Record<string, typeof iconAdd> = {
   cards_stack: iconCardsStackFilled,
   database_search: iconDatabaseSearchFilled,
-  help: iconHelpFilled,
   list_alt: iconListAltFilled,
   settings: iconSettingsFilled
 };

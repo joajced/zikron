@@ -746,7 +746,8 @@
     document.getElementById('review-add-trigger')?.focus();
   }
 
-  function outsideMenu(event: PointerEvent) {
+  function outsideMenu(event: PointerEvent | TouchEvent) {
+    if (!openMenu && !deckActionsOpen && !studyMenuOpen) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest('.deck-menu')) openMenu = null;
     if (!target?.closest('.review-fab')) deckActionsOpen = false;
@@ -947,7 +948,7 @@
   </div>
 {/snippet}
 
-<svelte:window onpointerdown={outsideMenu} onkeydown={keydown} />
+<svelte:window onpointerdown={outsideMenu} ontouchstart={outsideMenu} onkeydown={keydown} />
 {#if view === 'decks'}
   <h1 class="sr-only">Review</h1>
   <div class="page-header review-page-actions">
@@ -1181,8 +1182,10 @@
             <Button
               variant="text"
               iconType="full"
+              id="end-session"
               aria-label="End session"
               title="End session"
+              aria-busy={submittingReview}
               disabled={reviewLocked}
               onclick={() => openDialog('end')}><Icon name="close" size={22} /></Button
             >
