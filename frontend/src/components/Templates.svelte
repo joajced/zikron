@@ -9,6 +9,7 @@
     FAB,
     Menu,
     RadioAnim1,
+    Tabs,
     TextFieldOutlined,
     snackbar
   } from 'm3-svelte';
@@ -24,7 +25,7 @@
     | { kind: 'remove'; counts: Record<string, number>; fields: Template['fieldDefinitions'] }
     | { kind: 'create' }
     | { kind: 'delete'; type: ListedTemplate }
-    | { kind: 'discard'; action: () => void }
+    | { kind: 'discard'; action?: () => void }
     | { kind: 'duplicate' | 'rename'; type: ListedTemplate }
     | { kind: 'add-field' | 'rename-field'; fieldKey?: string };
 
@@ -44,6 +45,14 @@
   let busy = $state(false);
   let loadFailed = $state(false);
   let mobileDetail = $state(false);
+  const sections = [
+    { name: 'Fields', value: 'fields' },
+    { name: 'Layout', value: 'layout' }
+  ];
+  let section = $state('fields');
+  let viewportWidth = $state<number>();
+  const compact = $derived(viewportWidth !== undefined && viewportWidth <= 1000);
+  let layout = $state<ReturnType<typeof TemplateLayout>>();
   let draft = $state<{ original: ListedTemplate; fields: DraftField[]; sortKey: string } | null>(
     null
   );
@@ -143,17 +152,21 @@
     }));
     fieldKey = fields.find(field => field.key === selectedField?.key)?.key ?? fields[0]?.key ?? '';
     draft = { original: type, fields, sortKey: type.sortFieldId ?? fields[0]?.key ?? '' };
+    section = 'fields';
     mobileDetail = true;
-    void tick().then(() => document.getElementById('fields-heading')?.focus());
+    const focusTarget = compact ? 'field-select-' + fieldKey : 'fields-heading';
+    void tick().then(() => document.getElementById(focusTarget)?.focus());
+  }
+
+  function editOrSaveFields() {
+    if (section !== 'fields' || !selected) return;
+    if (draft) void prepareSave();
+    else beginEdit(selected);
   }
 
   function newTemplate() {
     actionName = '';
     showDialog({ kind: 'create' });
-  }
-
-  function cancelEdit() {
-    if (!busy) draft = null;
   }
 
   function draftPayload(current: NonNullable<typeof draft>) {
@@ -186,18 +199,23 @@
     );
   });
 
-  function canLeave(action: () => void) {
+  function leaveEditor(action?: () => void) {
     if (busy) return;
-    if (draft) showDialog({ kind: 'discard', action });
-    else action();
+    if (hasChanges) {
+      showDialog({ kind: 'discard', action });
+      return;
+    }
+    draft = null;
+    action?.();
   }
 
   function selectTemplate(id: string) {
     if (id === selectedTemplateId && draft) return;
-    canLeave(() => {
+    leaveEditor(() => {
       closeMenu();
       if (id !== selectedTemplateId) fieldKey = '';
       selectedTemplateId = id;
+      section = 'fields';
       mobileDetail = true;
     });
   }
@@ -288,8 +306,8 @@
     if (!busy) dialogOpen = false;
   }
 
-  async function prepareSave(event: SubmitEvent) {
-    event.preventDefault();
+  async function prepareSave(event?: SubmitEvent) {
+    event?.preventDefault();
     if (!draft || !valid || !hasChanges || busy) return;
     const original = draft.original;
     const fields = original.fieldDefinitions.filter(
@@ -354,7 +372,7 @@
     if (intent.kind === 'discard') {
       draft = null;
       dialogOpen = false;
-      intent.action();
+      intent.action?.();
       return;
     }
     const name = actionName.trim();
@@ -379,12 +397,14 @@
         templates = [...templates, { ...created, cardCount: 0 }];
         selectedTemplateId = created.id;
         fieldKey = created.fieldDefinitions[0]?.id ?? '';
+        section = 'fields';
         mobileDetail = true;
         await load(created.id);
         snackbar('Template created');
       } else if (intent.kind === 'duplicate') {
         const created = await request<Template>(path(intent.type.id) + '/duplicate', { name });
         await load(created.id);
+        section = 'fields';
         mobileDetail = true;
         if (!loadFailed) snackbar('Template duplicated');
       } else if (intent.kind === 'rename') {
@@ -452,7 +472,7 @@
 
   function templateAction(action: () => void) {
     closeMenu();
-    canLeave(action);
+    leaveEditor(action);
   }
 
   function fieldAction(action: () => void) {
@@ -521,7 +541,12 @@
   }
 </script>
 
-<svelte:window onresize={closeMenu} onscroll={closeMenu} onfocusin={closeOutsideMenu} />
+<svelte:window
+  bind:innerWidth={viewportWidth}
+  onresize={closeMenu}
+  onscroll={closeMenu}
+  onfocusin={closeOutsideMenu}
+/>
 
 {#snippet templateMenu(type: ListedTemplate)}
   {@const triggerId = 'template-options-' + type.id}
@@ -602,7 +627,7 @@
         variant="filled"
         iconType="left"
         disabled={busy}
-        onclick={() => canLeave(newTemplate)}
+        onclick={() => leaveEditor(newTemplate)}
       >
         <Icon name="add" size={20} /> New template
       </Button>
@@ -613,7 +638,7 @@
         icon={materialIcon('add')}
         text="New template"
         disabled={busy}
-        onclick={() => canLeave(newTemplate)}
+        onclick={() => leaveEditor(newTemplate)}
       />
     </div>
     <div class="type-list-content" onscroll={closeMenu}>
@@ -650,54 +675,89 @@
     {#if selected}
       {@const type = selected}
       <header class="type-detail-header">
-        <div class="type-back">
-          <Button
-            variant="text"
-            iconType="full"
-            aria-label="Back to templates"
-            title="Back to templates"
-            onclick={() =>
-              canLeave(() => {
-                mobileDetail = false;
-              })}
-          >
-            <Icon name="arrow_back" size={24} />
-          </Button>
-        </div>
+        {#if compact}
+          <div class="type-back">
+            {#if draft && section === 'fields'}
+              <Button
+                variant="text"
+                iconType="full"
+                aria-label="Cancel editing"
+                title="Cancel editing"
+                disabled={busy}
+                onclick={() => leaveEditor()}
+              >
+                <Icon name="close" size={24} />
+              </Button>
+            {:else}
+              <Button
+                variant="text"
+                iconType="full"
+                aria-label="Back to templates"
+                title="Back to templates"
+                onclick={() =>
+                  leaveEditor(() => {
+                    mobileDetail = false;
+                  })}
+              >
+                <Icon name="arrow_back" size={24} />
+              </Button>
+            {/if}
+          </div>
+        {/if}
         <h2 class="type-detail-name"><bdi>{templateName}</bdi></h2>
-        <div class="type-header-menu">{@render templateMenu(type)}</div>
+        <div class="type-header-menu">
+          {#if compact}
+            <Button
+              variant="text"
+              iconType="full"
+              aria-label="Preview"
+              title="Preview"
+              onclick={event => layout?.openPreview(event)}
+            >
+              <Icon name="visibility" size={24} />
+            </Button>
+          {/if}
+          {@render templateMenu(type)}
+        </div>
       </header>
     {/if}
     {#if selected || draft}
-      <section class="type-fields-panel" aria-labelledby="fields-heading">
+      {#if compact}
+        <div class="type-tabs" role="group" aria-label="Template sections">
+          <Tabs items={sections} bind:tab={section} />
+        </div>
+      {/if}
+      <section class="type-fields-panel" aria-label="Fields" hidden={compact && section !== 'fields'}>
         <Card variant="outlined">
-          <div class="type-heading editor-header">
-            <h3 id="fields-heading" tabindex="-1">Fields</h3>
-            <div class="type-actions">
-              {#if draft}
-                <Button variant="text" type="button" disabled={busy} onclick={cancelEdit}
-                  >Cancel</Button
-                >
-                <Button
-                  variant="filled"
-                  type="submit"
-                  form="template-fields-form"
-                  iconType="left"
-                  disabled={!valid || !hasChanges || busy}
-                  ><Icon name="save" size={20} /> Save</Button
-                >
-              {:else if selected}
-                <Button
-                  variant="tonal"
-                  iconType="left"
-                  disabled={busy || loading}
-                  onclick={() => beginEdit(selected!)}
-                >
-                  <Icon name="edit" size={20} /> Edit fields
-                </Button>
-              {/if}
+          {#if !compact}
+            <div class="type-heading editor-header">
+              <h3 id="fields-heading" tabindex="-1">Fields</h3>
+              <div class="type-actions">
+                {#if draft}
+                  <Button variant="text" type="button" disabled={busy} onclick={() => leaveEditor()}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="filled"
+                    type="submit"
+                    form="template-fields-form"
+                    iconType="left"
+                    disabled={!valid || !hasChanges || busy}
+                    ><Icon name="save" size={20} /> Save</Button
+                  >
+                {:else if selected}
+                  <Button
+                    variant="tonal"
+                    iconType="left"
+                    disabled={busy || loading}
+                    onclick={() => beginEdit(selected!)}
+                  >
+                    <Icon name="edit" size={20} /> Edit fields
+                  </Button>
+                {/if}
+              </div>
             </div>
-          </div>
+          {/if}
           <form id="template-fields-form" class="type-form" onsubmit={prepareSave}>
             <div class="type-fields-split">
               <div class="type-field-list" onscroll={closeMenu}>
@@ -887,11 +947,27 @@
         </Card>
       </section>
       {#if selected}
-        <section class="type-layout" aria-labelledby="layout-heading">
-          {#key selected.id}
-            <TemplateLayout template={selected} {active} {mobileDetail} />
-          {/key}
-        </section>
+        {#key selected.id}
+          <TemplateLayout
+            bind:this={layout}
+            template={selected}
+            visible={active && (!compact || mobileDetail)}
+            showPanel={!compact || section === 'layout'}
+            {compact}
+          />
+        {/key}
+        {#if compact && mobileDetail}
+          {@const editing = section === 'fields' && !!draft}
+          <div class="type-edit-fab">
+            <FAB
+              color="primary-container"
+              icon={materialIcon(editing ? 'save' : 'edit')}
+              text={section === 'layout' ? 'Edit layout' : editing ? 'Save' : 'Edit fields'}
+              disabled={section === 'layout' || busy || (editing ? !valid || !hasChanges : loading)}
+              onclick={editOrSaveFields}
+            />
+          </div>
+        {/if}
       {/if}
     {/if}
   </div>
@@ -943,8 +1019,9 @@
   {/if}
   {#if dialogError}<p class="form-error" role="alert">{dialogError}</p>{/if}
   {#snippet buttons()}
-    <Button id="template-cancel" variant="text" disabled={busy} onclick={closeDialog}>Cancel</Button
-    >
+    <Button id="template-cancel" variant="text" disabled={busy} onclick={closeDialog}>
+      {confirmation?.kind === 'discard' ? 'Keep editing' : 'Cancel'}
+    </Button>
     {#if naming}
       <Button type="submit" form="template-name-form" disabled={busy || !actionName.trim()}>
         {confirmation?.kind === 'create'
@@ -1079,24 +1156,19 @@
     grid-template-rows: auto auto minmax(160px, 1fr);
     gap: 16px;
   }
-  .type-detail > section > :global(div.m3-container) {
+  .type-detail > :global(section > div.m3-container) {
     --m3v-background: var(--m3c-surface-container-low);
     background-color: var(--m3v-background);
     min-height: 0;
+    padding: 0;
   }
-  .type-fields-panel,
-  .type-layout {
+  .type-detail > :global(section) {
     display: grid;
     min-height: 0;
-  }
-  .type-fields-panel > :global(div.m3-container),
-  .type-layout > :global(div.m3-container) {
-    padding: 0;
   }
   .type-fields-panel .type-heading {
     margin: 0;
   }
-  .type-back,
   .type-chevron,
   .type-mobile-create {
     display: none;
@@ -1264,9 +1336,13 @@
       padding-block-end: 12px;
     }
     .type-field-settings {
-      padding: 12px 24px 16px;
+      padding: 24px 16px 16px;
       border-inline-start: 0;
       border-top: 1px solid var(--m3c-outline-variant);
+    }
+    .type-field-settings h3,
+    .type-field-settings label {
+      padding-inline-start: 0;
     }
   }
   @media (min-width: 1001px) and (min-height: 640px) {
@@ -1281,7 +1357,7 @@
       overflow: visible;
     }
     .type-list {
-      padding: 8px 0 84px;
+      padding: 0 0 84px;
       border: 0;
       border-radius: 0;
       background: transparent;
@@ -1314,12 +1390,30 @@
       margin-inline-start: auto;
       color: var(--m3c-on-surface-variant);
     }
-    .type-mobile-create {
+    .type-mobile-create,
+    .type-edit-fab {
       display: block;
       position: fixed;
       z-index: 20;
       inset-inline-end: calc(16px + env(safe-area-inset-right, 0px));
       bottom: calc(var(--navigation-height) + 16px);
+    }
+    .type-edit-fab > :global(button.size-normal) {
+      padding-inline: 1rem 1.25rem;
+    }
+    .type-edit-fab > :global(button.size-normal > svg + span) {
+      margin-inline-start: 0.75rem;
+    }
+    .type-edit-fab > :global(button:disabled) {
+      background: var(--m3c-surface-container-highest);
+      color: var(--m3c-on-surface-variant);
+      box-shadow: none;
+      cursor: default;
+    }
+    .type-header-menu {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     .type-header-menu > :global(button),
     .type-back > :global(button) {
@@ -1334,13 +1428,16 @@
     }
     .detail-open .type-detail {
       display: grid;
-      padding-block-end: 16px;
+      min-height: calc(100dvh - var(--navigation-height) - env(safe-area-inset-top, 0px));
+      gap: 0;
+      background: var(--m3c-surface-container-low);
+    }
+    .type-tabs > :global(.m3-container) {
+      background: transparent;
     }
     .type-detail-header {
-      min-height: 64px;
-      padding: 8px;
-      background: var(--m3c-surface-container-low);
-      border-bottom: 1px solid var(--m3c-outline-variant);
+      min-height: 72px;
+      padding: 12px 8px;
     }
     .type-detail-name {
       flex: 1;
@@ -1349,9 +1446,17 @@
       display: flex;
       flex-shrink: 0;
     }
-    .type-fields-panel,
-    .type-layout {
-      margin-inline: 16px;
+    .type-detail > :global(section > div.m3-container) {
+      border: 0;
+      border-radius: 0;
+      padding-block-end: 88px;
+    }
+    .type-fields-split {
+      align-content: start;
+    }
+    /* Keep both tab indicators inside their destination without the Material overshoot. */
+    .type-detail :global(.m3-container > .bar) {
+      --m3-easing-fast-spatial: 220ms ease-out;
     }
   }
   @media (hover: none) {

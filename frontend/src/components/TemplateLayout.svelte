@@ -7,15 +7,15 @@
 
   let {
     template,
-    active,
-    mobileDetail
-  }: { template: Template; active: boolean; mobileDetail: boolean } = $props();
+    visible,
+    showPanel,
+    compact
+  }: { template: Template; visible: boolean; showPanel: boolean; compact: boolean } = $props();
   const tabs = [
     { name: 'Front', value: 'front' },
     { name: 'Back', value: 'back' },
     { name: 'Styling', value: 'styling' }
   ];
-  let width = $state(0);
   let tab = $state('front');
   let stylingBack = $state(false);
   let sample = $state<Flashcard | null>(null);
@@ -24,8 +24,7 @@
   let dialogOpen = $state(false);
   let previewDialog: HTMLDialogElement;
   let revealed = $state(false);
-  let previewButton = $state<HTMLDivElement>();
-  const visible = $derived(active && (mobileDetail || width > 1000));
+  let previewButton: HTMLButtonElement | undefined;
   const showingBack = $derived(tab === 'back' || (tab === 'styling' && stylingBack));
   const presentation = $derived(cardPresentation(template));
   const sideFields = $derived(presentation.filter(field => field.answer === (tab === 'back')));
@@ -63,14 +62,15 @@
     if (event.currentTarget.value !== 'styling') stylingBack = event.currentTarget.value === 'back';
   }
 
-  function openPreview() {
+  export function openPreview(event: MouseEvent) {
+    if (event.currentTarget instanceof HTMLButtonElement) previewButton = event.currentTarget;
     revealed = showingBack;
     dialogOpen = true;
   }
 
   function closePreview() {
     dialogOpen = false;
-    if (visible) previewButton?.querySelector('button')?.focus({ preventScroll: true });
+    if (visible) previewButton?.focus({ preventScroll: true });
   }
 
   function advancePreview() {
@@ -94,8 +94,6 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={width} />
-
 {#snippet preview(back: boolean)}
   {#if status === 'loading'}
     <p class="muted" role="status">Loading preview…</p>
@@ -109,48 +107,50 @@
   {/if}
 {/snippet}
 
-<Card variant="outlined">
-  <header class="layout-header editor-header">
-    <h3 id="layout-heading">Layout</h3>
-    <div class="layout-actions">
-      <div bind:this={previewButton}>
-        <Button variant="outlined" iconType="left" onclick={openPreview}>
-          <Icon name="visibility" size={20} /> Open preview
-        </Button>
-      </div>
-      <Button variant="tonal" iconType="left" disabled title="Custom layout editing is unavailable">
-        <Icon name="edit" size={20} /> Edit layout
-      </Button>
-    </div>
-  </header>
+<section aria-label="Layout" hidden={!showPanel}>
+  <Card variant="outlined">
+    {#if !compact}
+      <header class="layout-header editor-header">
+        <h3>Layout</h3>
+        <div class="layout-actions">
+          <Button variant="outlined" iconType="left" onclick={openPreview}>
+            <Icon name="visibility" size={20} /> Preview
+          </Button>
+          <Button variant="tonal" iconType="left" disabled title="Custom layout editing is unavailable">
+            <Icon name="edit" size={20} /> Edit layout
+          </Button>
+        </div>
+      </header>
+    {/if}
 
-  <div class="layout-body">
-    <div class="layout-panes">
-      <div class="layout-inspector">
-        <div role="group" aria-label="Layout sections">
-          <Tabs secondary items={tabs} bind:tab onchange={changeTab} />
+    <div class="layout-body">
+      <div class="layout-panes">
+        <div class="layout-inspector">
+          <div role="group" aria-label="Layout sections">
+            <Tabs secondary items={tabs} bind:tab onchange={changeTab} />
+          </div>
+          <div class="layout-fields">
+            {#if tab === 'styling'}
+              <p class="muted">Uses Zikron’s default card styling.</p>
+            {:else if sideFields.length}
+              <ul aria-label={tab === 'front' ? 'Front fields' : 'Back fields'}>
+                {#each sideFields as field (field.id)}
+                  <li><bdi>{field.name}</bdi></li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="muted">No fields on this side.</p>
+            {/if}
+          </div>
         </div>
-        <div class="layout-fields">
-          {#if tab === 'styling'}
-            <p class="muted">Uses Zikron’s default card styling.</p>
-          {:else if sideFields.length}
-            <ul aria-label={tab === 'front' ? 'Front fields' : 'Back fields'}>
-              {#each sideFields as field (field.id)}
-                <li><bdi>{field.name}</bdi></li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="muted">No fields on this side.</p>
-          {/if}
-        </div>
+        <section class="layout-inline-preview" aria-label="Card preview">
+          <h4>Preview</h4>
+          {@render preview(showingBack)}
+        </section>
       </div>
-      <section class="layout-inline-preview" aria-label="Card preview">
-        <h4>Preview</h4>
-        {@render preview(showingBack)}
-      </section>
     </div>
-  </div>
-</Card>
+  </Card>
+</section>
 
 <dialog
   id="template-layout-preview"

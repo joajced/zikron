@@ -932,6 +932,8 @@ dialog#browse-dialog {
   }
 
   .workspace:has(> main > div:not([hidden]) > .type-manager:not(.detail-open)) {
+    /* Screens without an app bar use the standard workspace top inset. */
+    padding-block-start: var(--workspace-top);
     background: var(--m3c-surface-container-low);
   }
 
