@@ -93,7 +93,7 @@
   <Sidebar {active} bind:height={navigationHeight} />
   <div
     class="workspace"
-    class:settings-active={active === 'settings'}
+    class:mobile-surface={active === 'settings' || active === 'activity'}
     class:has-side-panel={(active === 'browse' && !reviewEditId) || active === 'templates'}
   >
     <main class:browse-active={active === 'browse'} id="main-content" tabindex="-1">

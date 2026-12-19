@@ -49,6 +49,7 @@
 }
 
 :root,
+.activity-panel,
 .deck-panel,
 .study-panel,
 .deck-table-head,
@@ -262,9 +263,30 @@ main:focus {
   min-height: 48px;
 }
 
-/* Activity heatmap */
-.heatmap-panel {
-  padding: 8px;
+.activity-panel,
+.deck-panel,
+.study-panel {
+  background: var(--m3c-surface-container-low);
+  border: 1px solid var(--m3c-outline-variant);
+  border-radius: 12px;
+}
+
+/* Activity */
+.activity-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 24px;
+}
+
+@media (min-width: 601px) {
+  .activity-panel {
+    min-height: calc(100dvh - var(--workspace-top) - var(--navigation-height) - 24px);
+  }
+}
+
+.activity-panel h2 {
+  margin-bottom: 16px;
 }
 
 .heatmap-scroll {
@@ -372,13 +394,6 @@ main:focus {
 }
 
 /* Deck overview */
-.deck-panel,
-.study-panel {
-  background: var(--m3c-surface-container-low);
-  border: 1px solid var(--m3c-outline-variant);
-  border-radius: 12px;
-}
-
 .deck-grid {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) repeat(3, minmax(40px, 0.22fr)) 120px 136px 40px;
@@ -1078,18 +1093,19 @@ dialog#browse-dialog {
     padding: 0 0 var(--navigation-height);
   }
 
-  .workspace.settings-active {
+  .workspace.mobile-surface {
     min-height: 100dvh;
     background: var(--m3c-surface-container-low);
     padding-inline: 16px;
+    /* Match the top padding inside the first Templates row. */
+    padding-block-start: calc(var(--workspace-top) + 8px);
   }
 
   .settings {
-    /* Match the top padding inside the first Templates row. */
-    padding-block-start: 8px;
     gap: 32px;
   }
 
+  .activity-panel,
   .settings section {
     padding: 0;
     border: 0;
