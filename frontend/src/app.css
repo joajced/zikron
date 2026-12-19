@@ -49,6 +49,8 @@
 }
 
 :root,
+.activity-panel,
+.settings,
 .deck-panel,
 .study-panel,
 .deck-table-head,
@@ -262,9 +264,33 @@ main:focus {
   min-height: 48px;
 }
 
-/* Activity heatmap */
-.heatmap-panel {
-  padding: 8px;
+.activity-panel,
+.settings,
+.deck-panel,
+.study-panel {
+  background: var(--m3c-surface-container-low);
+  border: 1px solid var(--m3c-outline-variant);
+  border-radius: 12px;
+}
+
+.activity-panel,
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 24px;
+}
+
+@media (min-width: 601px) {
+  .activity-panel,
+  .settings {
+    min-height: calc(100dvh - var(--workspace-top) - var(--navigation-height) - 24px);
+  }
+}
+
+/* Activity */
+.activity-panel h2 {
+  margin-bottom: 16px;
 }
 
 .heatmap-scroll {
@@ -372,13 +398,6 @@ main:focus {
 }
 
 /* Deck overview */
-.deck-panel,
-.study-panel {
-  background: var(--m3c-surface-container-low);
-  border: 1px solid var(--m3c-outline-variant);
-  border-radius: 12px;
-}
-
 .deck-grid {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) repeat(3, minmax(40px, 0.22fr)) 120px 136px 40px;
@@ -523,18 +542,10 @@ main:focus {
   color: var(--m3c-on-surface);
 }
 
-.settings {
-  display: grid;
-  gap: 24px;
-}
-
 .settings section {
   display: grid;
   gap: 16px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--m3c-outline-variant);
-  border-radius: 12px;
 }
 
 /* Material draws its animated focus ring as a shadow on the control. */
@@ -618,15 +629,26 @@ main:focus {
 }
 
 .study-phase-badge {
+  position: relative;
   display: inline-flex;
   gap: 6px;
   align-items: center;
   padding: 6px 10px;
   font-size: 13px;
+  font-weight: 500;
   border-radius: 16px;
-  background: var(--m3c-surface-container-high);
-  color: var(--m3c-on-surface);
   white-space: nowrap;
+}
+
+/* Tint the background without fading the label or requiring color-mix on older iOS. */
+.study-phase-badge::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0.12;
+  pointer-events: none;
 }
 
 .study-empty .session-progress-labels {
@@ -655,6 +677,11 @@ main:focus {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+#study-options-trigger,
+#end-session {
+  --m3c-primary: var(--m3c-on-surface-variant);
 }
 
 /* Keep the button disabled during a save without flashing its disabled fill. */
@@ -932,6 +959,8 @@ dialog#browse-dialog {
   }
 
   .workspace:has(> main > div:not([hidden]) > .type-manager:not(.detail-open)) {
+    /* Screens without an app bar use the standard workspace top inset. */
+    padding-block-start: var(--workspace-top);
     background: var(--m3c-surface-container-low);
   }
 
@@ -1076,17 +1105,16 @@ dialog#browse-dialog {
     padding: 0 0 var(--navigation-height);
   }
 
-  .workspace.settings-active {
+  .workspace.mobile-surface {
     min-height: 100dvh;
     background: var(--m3c-surface-container-low);
     padding-inline: 16px;
+    /* Match the top padding inside the first Templates row. */
+    padding-block-start: calc(var(--workspace-top) + 8px);
   }
 
+  .activity-panel,
   .settings {
-    gap: 32px;
-  }
-
-  .settings section {
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -1105,7 +1133,7 @@ dialog#browse-dialog {
     border: 0;
     border-radius: 0;
     min-height: calc(100dvh - var(--navigation-height));
-    padding-block: env(safe-area-inset-top, 0px) 84px;
+    padding-block: var(--workspace-top) 84px;
   }
 
   .review-fab {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import {
     Button,
     Checkbox,
@@ -152,6 +152,8 @@
   let searchInput = $state('');
   let appliedSearch = $state('');
   let searchField = $state<HTMLInputElement>();
+  let searchOpen = $state(false);
+  let searchTrigger = $state<HTMLDivElement>();
 
   const batchSize = 50;
   let rows = $state<Row[]>([]);
@@ -931,10 +933,25 @@
     await resetResults();
   }
 
+  function openSearch() {
+    // Focus within the tap handler so iOS opens the keyboard.
+    flushSync(() => {
+      searchOpen = true;
+    });
+    searchField?.focus();
+  }
+
+  function closeSearch() {
+    searchInput = appliedSearch;
+    searchOpen = false;
+    void tick().then(() => searchTrigger?.querySelector('button')?.focus({ preventScroll: true }));
+  }
+
   async function submitSearch(event: SubmitEvent) {
     event.preventDefault();
     if (!canLeave()) return;
     appliedSearch = searchInput.trim();
+    if (compactEditor) closeSearch();
     await resetResults();
   }
 
@@ -1413,6 +1430,13 @@
     }
   });
   $effect(() => {
+    if (!active || !compactEditor || mobileDetail) {
+      showFilters = false;
+      searchOpen = false;
+    }
+  });
+
+  $effect(() => {
     const viewport = window.visualViewport;
     if (!active || !compactEditor || !editing || !viewport) {
       keyboardInset = 0;
@@ -1468,22 +1492,46 @@
   </p>
   <div class="page-header browse-header" bind:clientHeight={headerHeight}>
     <h1 class="sr-only">Browse</h1>
-    <form class="browse-search-bar" role="search" aria-label="Card search" onsubmit={submitSearch}>
-      <Button
-        type="submit"
-        variant="text"
-        iconType="full"
-        aria-label="Search"
-        title="Search"
-        disabled={busy}
-      >
-        <Icon name="search" size={24} />
-      </Button>
+    <form
+      class="browse-search-bar"
+      role="search"
+      aria-label="Card search"
+      hidden={compactEditor && !searchOpen}
+      onsubmit={submitSearch}
+    >
+      {#if compactEditor}
+        <Button
+          type="button"
+          variant="text"
+          iconType="full"
+          aria-label="Close search"
+          onclick={closeSearch}
+        >
+          <Icon name="arrow_back" />
+        </Button>
+      {:else}
+        <Button
+          type="submit"
+          variant="text"
+          iconType="full"
+          aria-label="Search"
+          title="Search"
+          disabled={busy}
+        >
+          <Icon name="search" size={24} />
+        </Button>
+      {/if}
       <input
         type="search"
         aria-label="Search cards"
         placeholder="Search cards"
         enterkeyhint="search"
+        onkeydown={event => {
+          if (compactEditor && event.key === 'Escape') {
+            event.preventDefault();
+            closeSearch();
+          }
+        }}
         bind:this={searchField}
         bind:value={searchInput}
         dir="auto"
@@ -1501,15 +1549,26 @@
           <Icon name="close" size={24} />
         </Button>
       {/if}
+      {#if compactEditor}
+        <Button type="submit" variant="text" iconType="full" aria-label="Search" disabled={busy}>
+          <Icon name="search" />
+        </Button>
+      {/if}
     </form>
-    <div class="browse-summary">
+    <div class="browse-summary" hidden={compactEditor && searchOpen}>
       <div class="browse-summary-status">
         <p class="browse-result-count" role="status">
-          {loading && !rows.length
-            ? 'Loading cards…'
-            : listFailed && !rows.length
-              ? 'Results unavailable'
-              : `${selectionCount.toLocaleString()} of ${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'} selected`}
+          {#if loading && !rows.length}
+            Loading cards…
+          {:else if listFailed && !rows.length}
+            Results unavailable
+          {:else if compactEditor}
+            <span>{selectionCount.toLocaleString()} selected</span>
+            <small>{total.toLocaleString()} {total === 1 ? 'card' : 'cards'}</small>
+          {:else}
+            {selectionCount.toLocaleString()} of {total.toLocaleString()}
+            {total === 1 ? 'card' : 'cards'} selected
+          {/if}
         </p>
         {#if selectionCount > 1}
           <div class="browse-bulk-actions" role="group" aria-label="Actions for selected cards">
@@ -1540,20 +1599,37 @@
         {/if}
       </div>
       <div class="browse-summary-actions">
-        <div class="mobile-filters">
-          <Button
-            variant="outlined"
-            iconType="left"
-            aria-expanded={showFilters}
-            onclick={() => (showFilters = !showFilters)}
-          >
-            <Icon name="filter_list" size={20} /> Filters
-          </Button>
-        </div>
+        {#if compactEditor}
+          <div bind:this={searchTrigger} class:active-action={!!appliedSearch}>
+            <Button
+              variant="text"
+              iconType="full"
+              aria-label={appliedSearch ? 'Search cards: ' + appliedSearch : 'Search cards'}
+              title="Search cards"
+              onclick={openSearch}
+            >
+              <Icon name="search" />
+            </Button>
+          </div>
+          <div class:active-action={filter.kind !== 'all'}>
+            <Button
+              variant="text"
+              iconType="full"
+              aria-label="Filters"
+              title="Filters"
+              aria-haspopup="dialog"
+              aria-expanded={showFilters}
+              aria-controls="browse-filter-dialog"
+              onclick={() => (showFilters = true)}
+            >
+              <Icon name="filter_list" />
+            </Button>
+          </div>
+        {/if}
         <div class="browse-column-picker" bind:this={columnPicker}>
           <Button
-            variant="outlined"
-            iconType="left"
+            variant={compactEditor ? 'text' : 'outlined'}
+            iconType={compactEditor ? 'full' : 'left'}
             aria-label="Choose columns"
             title="Choose columns"
             aria-haspopup="menu"
@@ -1563,7 +1639,8 @@
             onkeydown={columnPickerKey}
             onclick={() => toggleColumnMenu()}
           >
-            <Icon name="view_column" size={20} /> Columns
+            <Icon name="view_column" size={compactEditor ? 24 : 20} />
+            {#if !compactEditor}Columns{/if}
           </Button>
           {#if columnMenuOpen}
             <div
@@ -1595,79 +1672,42 @@
             </div>
           {/if}
         </div>
-        <Button
-          iconType="left"
-          onclick={() => openCardDialog('add')}
-          disabled={busy || !decks.length || !templates.length}
-        >
-          <Icon name="add" size={20} /> Add card
-        </Button>
+        {#if !compactEditor}
+          <Button
+            iconType="left"
+            onclick={() => openCardDialog('add')}
+            disabled={busy || !decks.length || !templates.length}
+          >
+            <Icon name="add" size={20} /> Add card
+          </Button>
+        {/if}
       </div>
     </div>
   </div>
   <div
     class="browse-layout"
     class:mobile-detail={mobileDetail && selectionCount === 1}
-    class:filters-visible={showFilters}
     style:--browse-header-height={headerHeight + 'px'}
   >
-    <aside
-      class="workspace-side-panel browse-filters"
-      class:filters-open={showFilters}
-      aria-label="Card filters"
-    >
-      <h2 class="filter-title"><Icon name="filter_list" size={24} /> Filters</h2>
-      <ul class="filter-grid" role="list">
-        <li>
-          <Chip
-            variant="general"
-            selected={filter.kind === 'all'}
-            aria-pressed={filter.kind === 'all'}
-            onclick={() => setFilter('all')}>All Cards</Chip
-          >
-        </li>
-      </ul>
-      {#each filterGroups as group}
-        <details open>
-          <summary class="m3-layer"
-            ><Icon name={group.icon} />{group.title}<span class="filter-expand"
-              ><Icon name="expand_more" /></span
-            ></summary
-          >
-          <ul class="filter-grid" role="list">
-            {#if group.kind === 'tag'}
-              <li>
-                <Chip
-                  variant="general"
-                  icon={materialIcon('label_off')}
-                  selected={filter.kind === 'untagged'}
-                  aria-pressed={filter.kind === 'untagged'}
-                  onclick={() => setFilter('untagged')}>Untagged</Chip
-                >
-              </li>
-            {/if}
-            {#each group.items as item (item.id)}
-              {@const chosen = filter.kind === group.kind && filter.value === item.id}
-              {@const icon =
-                group.kind === 'tag'
-                  ? 'label'
-                  : group.kind === 'reviewPhase'
-                    ? phases.find(phase => phase.id === item.id)?.icon
-                    : undefined}
-              <li>
-                <Chip
-                  variant="general"
-                  icon={icon ? materialIcon(icon) : undefined}
-                  selected={chosen}
-                  aria-pressed={chosen}
-                  onclick={() => setFilter(group.kind, item.id)}>{item.name || '(empty tag)'}</Chip
-                >
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {/each}
-    </aside>
+    {#if compactEditor}
+      <Dialog
+        id="browse-filter-dialog"
+        headline="Filters"
+        aria-label="Card filters"
+        bind:open={showFilters}
+        onclose={() => (showFilters = false)}
+      >
+        <div class="browse-filters">{@render filterOptions()}</div>
+        {#snippet buttons()}
+          <Button variant="text" onclick={() => (showFilters = false)}>Cancel</Button>
+        {/snippet}
+      </Dialog>
+    {:else}
+      <aside class="workspace-side-panel browse-filters" aria-label="Card filters">
+        <h2 class="filter-title"><Icon name="filter_list" size={24} /> Filters</h2>
+        {@render filterOptions()}
+      </aside>
+    {/if}
     <div class="browse-main">
       <section class="browse-list" class:expanded={selectionCount !== 1} aria-label="Cards">
         <div
@@ -1817,11 +1857,76 @@
             </div>
           {/if}
         </div>
+        {#if compactEditor}
+          <div class="browse-add-fab">
+            <FAB
+              color="primary-container"
+              icon={materialIcon('add')}
+              aria-label="Add card"
+              title="Add card"
+              onclick={() => openCardDialog('add')}
+              disabled={busy || !decks.length || !templates.length}
+            />
+          </div>
+        {/if}
       </section>
       {#if selectionCount === 1}{@render cardEditor()}{/if}
     </div>
   </div>
 {/if}
+
+{#snippet filterOptions()}
+  <ul class="filter-grid" role="list">
+    <li>
+      <Chip
+        variant="general"
+        selected={filter.kind === 'all'}
+        aria-pressed={filter.kind === 'all'}
+        onclick={() => setFilter('all')}>All Cards</Chip
+      >
+    </li>
+  </ul>
+  {#each filterGroups as group}
+    <details open>
+      <summary class="m3-layer"
+        ><Icon name={group.icon} />{group.title}<span class="filter-expand"
+          ><Icon name="expand_more" /></span
+        ></summary
+      >
+      <ul class="filter-grid" role="list">
+        {#if group.kind === 'tag'}
+          <li>
+            <Chip
+              variant="general"
+              icon={materialIcon('label_off')}
+              selected={filter.kind === 'untagged'}
+              aria-pressed={filter.kind === 'untagged'}
+              onclick={() => setFilter('untagged')}>Untagged</Chip
+            >
+          </li>
+        {/if}
+        {#each group.items as item (item.id)}
+          {@const chosen = filter.kind === group.kind && filter.value === item.id}
+          {@const icon =
+            group.kind === 'tag'
+              ? 'label'
+              : group.kind === 'reviewPhase'
+                ? phases.find(phase => phase.id === item.id)?.icon
+                : undefined}
+          <li>
+            <Chip
+              variant="general"
+              icon={icon ? materialIcon(icon) : undefined}
+              selected={chosen}
+              aria-pressed={chosen}
+              onclick={() => setFilter(group.kind, item.id)}>{item.name || '(empty tag)'}</Chip
+            >
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/each}
+{/snippet}
 
 {#snippet templateLabel()}
   <span class="browse-template-label muted">
@@ -2133,7 +2238,7 @@
             value={newCardFields[field.id] ?? ''}
             oninput={e => (newCardFields[field.id] = e.currentTarget.value)}
             disabled={busy}
-            rows={3}
+            rows={compactEditor ? 1 : 3}
           />
         {/each}
         <TextFieldOutlined
