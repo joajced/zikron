@@ -119,15 +119,10 @@
   let dialogOpen = $state(false);
   let importOpen = $state(false);
   const dialogTitle = $derived(dialogTitles[modal ?? 'edit']);
-  const countColumns = [
-    { label: 'New', key: 'newCards' },
-    { label: 'Learning', key: 'learning' },
-    { label: 'Due', key: 'due' }
-  ] as const;
   const cardPhases = [
-    { label: 'New card', icon: 'fiber_new' },
-    { label: 'Learning', icon: 'school' },
-    { label: 'Due review', icon: 'calendar_clock' }
+    { label: 'New', key: 'newCards', icon: 'fiber_new', color: 'var(--review-new)' },
+    { label: 'Learning', key: 'learning', icon: 'school', color: 'var(--review-learning)' },
+    { label: 'Due', key: 'due', icon: 'calendar_clock', color: 'var(--review-due)' }
   ] as const;
   const ratings = [
     { key: '1', grade: 1, label: 'Again' },
@@ -1009,7 +1004,7 @@
       <div role="rowgroup">
         <div class="deck-grid deck-table-head" role="row">
           <span role="columnheader" class="deck-column-heading">Deck</span>
-          {#each countColumns as column}<span role="columnheader">{column.label}</span>{/each}
+          {#each cardPhases as column}<span role="columnheader">{column.label}</span>{/each}
           <span role="columnheader" class="blank-heading"><span class="sr-only">Study</span></span>
           <span role="columnheader" class="blank-heading"
             ><span class="sr-only">Custom study</span></span
@@ -1048,7 +1043,7 @@
                 </span>
                 <span class="deck-title" dir="auto">{deck.name}</span>
               </div>
-              {#each countColumns as column}
+              {#each cardPhases as column}
                 <span role="cell" class="deck-count" data-label={column.label}>
                   {dailyCount(counts?.[deck.id], column.key)}
                 </span>
@@ -1132,11 +1127,10 @@
       {#if session.endReason === null}
         <div class="study-header-actions">
           {#if card}
-            <span class="study-phase-badge"
-              ><Icon name={cardPhases[card.reviewPhase].icon} size={18} />{cardPhases[
-                card.reviewPhase
-              ].label}</span
-            >
+            {@const phase = cardPhases[card.reviewPhase]}
+            <span class="study-phase-badge" style:color={phase.color}>
+              <Icon name={phase.icon} size={18} />{phase.label}
+            </span>
           {/if}
           <div class="study-header-buttons">
             {#if card && !loadingCard && reviewFailure !== 'card'}

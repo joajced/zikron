@@ -629,15 +629,26 @@ main:focus {
 }
 
 .study-phase-badge {
+  position: relative;
   display: inline-flex;
   gap: 6px;
   align-items: center;
   padding: 6px 10px;
   font-size: 13px;
+  font-weight: 500;
   border-radius: 16px;
-  background: var(--m3c-surface-container-high);
-  color: var(--m3c-on-surface);
   white-space: nowrap;
+}
+
+/* Tint the background without fading the label or requiring color-mix on older iOS. */
+.study-phase-badge::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0.12;
+  pointer-events: none;
 }
 
 .study-empty .session-progress-labels {
@@ -666,6 +677,11 @@ main:focus {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+#study-options-trigger,
+#end-session {
+  --m3c-primary: var(--m3c-on-surface-variant);
 }
 
 /* Keep the button disabled during a save without flashing its disabled fill. */
