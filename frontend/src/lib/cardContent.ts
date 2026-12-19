@@ -8,6 +8,7 @@ export function sanitize(html: string) {
     FORBID_ATTR: ['style', 'id']
   });
 }
+
 export async function createCard(
   deckId: string,
   templateId: string,

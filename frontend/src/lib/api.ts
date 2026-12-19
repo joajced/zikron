@@ -1,4 +1,10 @@
-export type Deck = { id: string; name: string; icon: string; deckOptionsGroupId: string };
+export type Deck = {
+  id: string;
+  name: string;
+  icon: string;
+  deckOptionsGroupId: string
+};
+
 export type DeckOptionsGroup = {
   id: string;
   name: string;
@@ -10,6 +16,7 @@ export type DeckOptionsGroup = {
     fsrsParameters: number[];
   };
 };
+
 export type ReviewCounts = {
   newCards: number;
   learning: number;
@@ -19,6 +26,7 @@ export type ReviewCounts = {
   dueCompleted: number;
   dueTotal: number;
 };
+
 export type Card = {
   id: string;
   deckId: string;
@@ -34,6 +42,7 @@ export type Card = {
   lastReviewDate: number | null;
   memoryState: { s_long: number; s_short: number; d: number } | null;
 };
+
 export type ScheduledReview = {
   grade: number;
   reviewDate: number;
@@ -42,6 +51,7 @@ export type ScheduledReview = {
   memoryState: NonNullable<Card['memoryState']>;
   completedPhase?: 0 | 2 | null;
 };
+
 export type ReviewBatch = {
   currentId: string | null;
   nextId: string | null;
@@ -50,7 +60,12 @@ export type ReviewBatch = {
   intervals: Record<string, ScheduledReview[]>;
   progress: ReviewCounts;
 };
-export type ReviewReceipt = { completedPhase: 0 | 2 | null; batch: ReviewBatch };
+
+export type ReviewReceipt = {
+  completedPhase: 0 | 2 | null;
+  batch: ReviewBatch
+};
+
 export class HttpError extends Error {
   constructor(
     public readonly status: number,
@@ -59,7 +74,12 @@ export class HttpError extends Error {
     super(message);
   }
 }
-export type FieldDefinition = { id: string; name: string };
+
+export type FieldDefinition = {
+  id: string;
+  name: string
+};
+
 export type Template = {
   id: string;
   name: string;
@@ -88,8 +108,10 @@ export async function request<T>(
     headers: { 'Content-Type': 'application/json' },
     body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body))
   };
+
   let response: Response;
   let responseText: string;
+
   try {
     response = await fetch(path, options);
     responseText = await response.text();
@@ -97,6 +119,7 @@ export async function request<T>(
     if (signal?.aborted) throw error;
     throw new Error('Could not connect to Zikron. Check your connection.', { cause: error });
   }
+
   if (!response.ok) {
     let message = [502, 503, 504].includes(response.status)
       ? 'Zikron is temporarily unavailable. Try again.'
@@ -108,6 +131,7 @@ export async function request<T>(
     }
     throw new HttpError(response.status, message);
   }
+
   if (response.status === 204) return undefined as T;
   // Preserve SQLite's 64-bit identifiers without rounding in JavaScript.
   return JSON.parse(responseText, (key: string, value: unknown, context?: { source?: string }) => {
@@ -130,6 +154,7 @@ export function readStored<T>(storage: Storage, key: string, fallback: T): T {
     return fallback;
   }
 }
+
 export function writeStored(storage: Storage, key: string, value: unknown) {
   try {
     if (value === null) storage.removeItem(key);
