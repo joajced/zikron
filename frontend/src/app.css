@@ -50,6 +50,7 @@
 
 :root,
 .activity-panel,
+.settings,
 .deck-panel,
 .study-panel,
 .deck-table-head,
@@ -264,6 +265,7 @@ main:focus {
 }
 
 .activity-panel,
+.settings,
 .deck-panel,
 .study-panel {
   background: var(--m3c-surface-container-low);
@@ -271,8 +273,8 @@ main:focus {
   border-radius: 12px;
 }
 
-/* Activity */
-.activity-panel {
+.activity-panel,
+.settings {
   display: flex;
   flex-direction: column;
   gap: 32px;
@@ -280,11 +282,13 @@ main:focus {
 }
 
 @media (min-width: 601px) {
-  .activity-panel {
+  .activity-panel,
+  .settings {
     min-height: calc(100dvh - var(--workspace-top) - var(--navigation-height) - 24px);
   }
 }
 
+/* Activity */
 .activity-panel h2 {
   margin-bottom: 16px;
 }
@@ -538,18 +542,10 @@ main:focus {
   color: var(--m3c-on-surface);
 }
 
-.settings {
-  display: grid;
-  gap: 24px;
-}
-
 .settings section {
   display: grid;
   gap: 16px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--m3c-outline-variant);
-  border-radius: 12px;
 }
 
 /* Material draws its animated focus ring as a shadow on the control. */
@@ -1101,12 +1097,8 @@ dialog#browse-dialog {
     padding-block-start: calc(var(--workspace-top) + 8px);
   }
 
-  .settings {
-    gap: 32px;
-  }
-
   .activity-panel,
-  .settings section {
+  .settings {
     padding: 0;
     border: 0;
     border-radius: 0;
