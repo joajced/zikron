@@ -1085,6 +1085,8 @@ dialog#browse-dialog {
   }
 
   .settings {
+    /* Match the top padding inside the first Templates row. */
+    padding-block-start: 8px;
     gap: 32px;
   }
 
@@ -1107,7 +1109,7 @@ dialog#browse-dialog {
     border: 0;
     border-radius: 0;
     min-height: calc(100dvh - var(--navigation-height));
-    padding-block: env(safe-area-inset-top, 0px) 84px;
+    padding-block: var(--workspace-top) 84px;
   }
 
   .review-fab {
